@@ -110,6 +110,28 @@ Stream URLs are built by `StreamUrlBuilder`:
 - `/movie/{user}/{pass}/{id}.{ext}`
 - `/series/...`
 
+## Startup performance (Baseline Profile)
+
+Android first runs app code in an interpreter and compiles only the parts it sees used
+often. On a slow Fire TV Stick, that makes the first screens after install or a cold start
+stutter. A **Baseline Profile** lists code to compile ahead of time instead.
+
+- `app/src/main/baseline-prof.txt` is **hand-written** with wildcards. It covers all of
+  `dev.jbos.*` and ExoPlayer. AndroidX libraries and Coil ship their own profiles, which
+  the build merges in. The usual way to make a profile is a Macrobenchmark generator, but
+  that needs Android 9+ with root or Android 13+, which rules out older Fire TV Sticks.
+  The app is small enough that compiling all of its code costs little, and the rules
+  never go stale.
+- `androidx.profileinstaller` writes the profile on first launch, so sideloaded APKs
+  benefit without the Play Store. Android then compiles in the background when the device
+  is idle. To compile right away after installing:
+  `adb shell cmd package compile -f -m speed-profile dev.jbos.tv`.
+- **Debug builds never use it.** Android doesn't pre-compile debuggable apps, so measure
+  performance on a release build.
+- To check the rules still match after a refactor, compare the uncompressed size in the
+  header of `app/build/intermediates/binary_art_profile/release/compileReleaseArtProfile/baseline.prof`
+  with and without `baseline-prof.txt`. Adding the rules raised it from about 180 KB to 232 KB.
+
 ## Hooks for later phases
 
 | Feature | Where it plugs in |

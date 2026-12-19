@@ -168,9 +168,10 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 
 - Tested with automated, simulated-TV tests, and run on one real device: a Fire TV Stick 4K
   (2018, Fire OS on Android 7.1). Please report anything odd about focus or playback.
-- On that stick, the first screens after a cold start still drop some frames while
-  Compose builds them. Debug builds make this worse. Baseline Profiles, which
-  pre-compile the startup code, are the usual fix.
+- On that stick, debug builds drop frames on the first screens after a cold start while
+  Compose builds them. Release builds include a Baseline Profile that pre-compiles the
+  app (see [docs/architecture.md](docs/architecture.md#startup-performance-baseline-profile)),
+  so **use a release build to judge smoothness**.
 - Typing in text fields uses the Fire TV on-screen keyboard. Moving between fields with
   the D-pad relies on Compose's built-in TV behaviour.
 - One active account at a time. The database is already keyed per account.

@@ -90,6 +90,9 @@ dependencies {
     implementation(libs.androidx.tv.material)       // TV components: focus scale, tabs, cards
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    // Writes the Baseline Profile (src/main/baseline-prof.txt) on first launch, so sideloaded
+    // release builds get pre-compiled without the Play Store. See docs/architecture.md.
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

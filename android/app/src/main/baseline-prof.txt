@@ -1,0 +1,18 @@
+# Baseline Profile: code that Android compiles ahead of time instead of interpreting it on first use.
+#
+# Flags: H = hot (called often), S = used during startup, P = used after startup.
+# Wildcards: ** matches anything, including '/'.
+#
+# These rules are hand-written, not generated. They cover all of JBOS's own code (app and
+# core modules): it is small, so pre-compiling all of it costs little and never goes stale
+# when screens change. AndroidX libraries (Compose, TV Material, Navigation, Lifecycle,
+# Room...) and Coil ship their own profiles, which the build merges in automatically.
+#
+# Only release (non-debuggable) builds use this. Debug builds are never pre-compiled.
+
+HSPLdev/jbos/**;->**(**)**
+Ldev/jbos/**;
+
+# Media3 ships no profile, and the player startup path is mostly ExoPlayer.
+HSPLandroidx/media3/exoplayer/**;->**(**)**
+Landroidx/media3/exoplayer/**;
