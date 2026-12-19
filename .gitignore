@@ -1,0 +1,31 @@
+# ---- Secrets: never commit ----
+*.jks
+*.keystore
+keystore.properties
+local.properties
+*.env
+.env*
+credentials*.json
+secrets/
+
+# ---- Gradle / Android build output ----
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+output-metadata.json
+
+# ---- IDEs ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# ---- Node (future /server, /pwa) ----
+node_modules/
+dist/
