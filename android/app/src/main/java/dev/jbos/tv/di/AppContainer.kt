@@ -7,6 +7,7 @@ import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.store.CredentialStore
 import dev.jbos.data.store.SettingsStore
+import dev.jbos.data.store.StringCipher
 import dev.jbos.data.sync.SyncManager
 import dev.jbos.tv.BuildConfig
 import kotlinx.coroutines.CoroutineScope
@@ -24,7 +25,11 @@ import java.util.concurrent.TimeUnit
  * If the graph grows, every class here already takes its dependencies through its constructor,
  * so moving to Hilt is mechanical.
  */
-class AppContainer(val app: Application) {
+class AppContainer(
+    val app: Application,
+    /** Tests pass a fake; production uses the Android Keystore. */
+    private val credentialCipher: StringCipher? = null,
+) {
 
     /** Lives as long as the process; used for work that must outlive a screen (sync). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -45,7 +50,9 @@ class AppContainer(val app: Application) {
     }
 
     val database: JbosDatabase by lazy { JbosDatabase.create(app) }
-    val credentialStore: CredentialStore by lazy { CredentialStore(app) }
+    val credentialStore: CredentialStore by lazy {
+        credentialCipher?.let { CredentialStore(app, it) } ?: CredentialStore(app)
+    }
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }

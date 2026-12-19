@@ -9,6 +9,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Encrypts small strings. Swappable so JVM tests (no Android Keystore) can use a fake. */
+interface StringCipher {
+    fun encrypt(plain: String): String
+    fun decrypt(encoded: String): String?
+}
+
 /**
  * AES-256-GCM encryption with a key that lives in the Android Keystore.
  *
@@ -19,7 +25,7 @@ import javax.crypto.spec.GCMParameterSpec
  * (Jetpack's EncryptedSharedPreferences did this for you, but it is deprecated, so this is the
  * small hand-rolled replacement Google now recommends.)
  */
-internal class KeystoreCipher(private val keyAlias: String) {
+class KeystoreCipher(private val keyAlias: String) : StringCipher {
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -37,7 +43,7 @@ internal class KeystoreCipher(private val keyAlias: String) {
     }
 
     /** Returns base64(iv || ciphertext). */
-    fun encrypt(plain: String): String {
+    override fun encrypt(plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val iv = cipher.iv
@@ -46,7 +52,7 @@ internal class KeystoreCipher(private val keyAlias: String) {
     }
 
     /** Returns null if the data cannot be decrypted (e.g. key was wiped). */
-    fun decrypt(encoded: String): String? = runCatching {
+    override fun decrypt(encoded: String): String? = runCatching {
         val bytes = Base64.decode(encoded, Base64.NO_WRAP)
         val iv = bytes.copyOfRange(0, IV_SIZE)
         val body = bytes.copyOfRange(IV_SIZE, bytes.size)

@@ -38,6 +38,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Channel
+import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
@@ -50,13 +51,17 @@ import dev.jbos.tv.ui.theme.JbosColors
  * Live TV: categories on the left, channels on the right. Focusing a category shows its channels;
  * selecting a channel plays it full-screen.
  *
- * Focus: entering from the tab bar lands on the selected category (or wherever you last were).
+ * Focus: Down from the tab bar lands on the selected category, or on the last focused channel
+ * if you were in the channel list.
  * Right moves into the channel list, Left goes back to the categories.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LiveScreen(
+    entry: EntryFocus,
     restoreFocus: Boolean,
+    /** Changes each time Home is shown again; re-triggers the restore attempt. */
+    restoreKey: Int,
     onFocusRestored: () -> Unit,
     onPlay: (Channel) -> Unit,
 ) {
@@ -86,9 +91,9 @@ fun LiveScreen(
     Row(
         Modifier
             .fillMaxSize()
-            .padding(start = 48.dp, end = 48.dp)
-            // Entering this tab from the tab bar: go to the last focused item, else the selected category.
-            .focusRestorer { categoryEntry.orDefault() },
+            .padding(start = 48.dp, end = 48.dp),
+        // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+        // Left/Right between them. The tab bar's Down target (entry) does that job instead.
     ) {
         LazyColumn(
             state = categoryListState,
@@ -105,8 +110,14 @@ fun LiveScreen(
                     selected = isSelected,
                     onClick = { focusManager.moveFocus(FocusDirection.Right) },
                     modifier = Modifier
-                        .onFocusChanged { if (it.isFocused) vm.selectCategory(category.id) }
-                        .entryFocus(categoryEntry, active = isSelected),
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                vm.selectCategory(category.id)
+                                vm.focusInChannels = false
+                            }
+                        }
+                        .entryFocus(categoryEntry, active = isSelected)
+                        .entryFocus(entry, active = isSelected && !vm.focusInChannels),
                 ) {
                     Text(
                         category.name,
@@ -127,16 +138,19 @@ fun LiveScreen(
                 list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
                 else -> {
                     // Restore focus to the channel we came back from (player -> Back).
-                    LaunchedEffect(restoreFocus, list) {
+                    LaunchedEffect(restoreFocus, restoreKey, list) {
                         if (!restoreFocus) return@LaunchedEffect
+                        var restored = false
                         val index = list.channels.indexOfFirst { it.id == vm.lastFocusedChannelId }
                         if (index >= 0) {
                             val visible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == index }
                             if (!visible) channelListState.scrollToItem(index)
-                            withFrameNanos { }
-                            restoreEntry.tryFocus()
+                            // Wait until the item is laid out and its requester attached.
+                            repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
                         }
-                        onFocusRestored()
+                        if (!restored) restored = categoryEntry.tryFocus()
+                        // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
+                        if (restored) onFocusRestored()
                     }
                     LazyColumn(
                         state = channelListState,
@@ -149,8 +163,14 @@ fun LiveScreen(
                                 channel = channel,
                                 onClick = { onPlay(channel) },
                                 modifier = Modifier
-                                    .onFocusChanged { if (it.isFocused) vm.lastFocusedChannelId = channel.id }
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            vm.lastFocusedChannelId = channel.id
+                                            vm.focusInChannels = true
+                                        }
+                                    }
                                     .entryFocus(firstChannelEntry, active = index == 0)
+                                    .entryFocus(entry, active = vm.focusInChannels && channel.id == vm.lastFocusedChannelId)
                                     .entryFocus(restoreEntry, active = channel.id == vm.lastFocusedChannelId),
                             )
                         }

@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.movies
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
@@ -48,7 +51,12 @@ class MoviesViewModel(repo: CatalogRepository) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    var lastFocusedMovieId: Long? = null
+    /** Last item that had focus: restored after returning from the player/details, and the tab's
+     * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */
+    var lastFocusedMovieId by mutableStateOf<Long?>(null)
+
+    /** Whether focus was last in the item list (true) or the category list (false). */
+    var focusInGrid by mutableStateOf(false)
 
     fun selectCategory(id: String) {
         requestedCategory.value = id

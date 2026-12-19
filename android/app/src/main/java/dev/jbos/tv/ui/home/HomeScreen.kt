@@ -14,14 +14,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
 import androidx.tv.material3.TabDefaults
@@ -30,9 +35,9 @@ import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
-import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.live.LiveScreen
 import dev.jbos.tv.ui.movies.MoviesScreen
@@ -47,7 +52,8 @@ import java.time.format.DateTimeFormatter
  *
  * Focus model (tvOS-like):
  *  - Initial focus is the selected tab. Moving left/right over tabs switches content immediately.
- *  - Down enters the content; Up from the top of the content returns to the selected tab.
+ *  - Down enters the content at the tab's entry point (where you last were in it, else the
+ *    selected category); Up from the top of the content returns to the selected tab.
  *  - Back inside the content jumps to the tab bar; Back on the tab bar exits the app.
  *  - Returning from the player/detail screen restores focus to the item you left from.
  */
@@ -64,8 +70,25 @@ fun HomeScreen(
     val tabs = HomeTab.entries
     val tabRequesters = remember { tabs.map { FocusRequester() } }
     var contentHasFocus by remember { mutableStateOf(false) }
+    // Where Down from the tab bar lands; each tab decides (see LiveScreen / MoviesScreen / SettingsScreen).
+    val contentEntry = rememberEntryFocus()
 
-    InitialFocus(tabRequesters[vm.selectedTab], enabled = !vm.restoreContentFocus)
+    // Home's visibility (RESUMED) drives focus decisions, so they also run on every return from
+    // the player or a detail screen, however Navigation keeps Home's composition during transitions.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.onResumed() }
+    }
+    val restoring = vm.shouldRestoreContentFocus
+
+    // Initial focus: the selected tab, on each resume, unless the content is restoring its focus.
+    // Keyed only on the resume count: it must not re-fire when the restore finishes.
+    LaunchedEffect(vm.resumeCount) {
+        if (vm.resumeCount > 0 && !vm.shouldRestoreContentFocus) {
+            withFrameNanos { }
+            tabRequesters[vm.selectedTab].tryRequestFocus()
+        }
+    }
     BackHandler(enabled = contentHasFocus) { tabRequesters[vm.selectedTab].tryRequestFocus() }
 
     Column(Modifier.fillMaxSize()) {
@@ -92,7 +115,9 @@ fun HomeScreen(
                         Tab(
                             selected = index == vm.selectedTab,
                             onFocus = { vm.selectedTab = index },
-                            modifier = Modifier.focusRequester(tabRequesters[index]),
+                            modifier = Modifier
+                                .focusProperties { down = contentEntry.orDefault() }
+                                .focusRequester(tabRequesters[index]),
                             colors = TabDefaults.pillIndicatorTabColors(
                                 contentColor = JbosColors.Muted,
                                 selectedContentColor = JbosColors.OnBackground,
@@ -118,35 +143,39 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .onFocusChanged { contentHasFocus = it.hasFocus },
         ) {
-            val restore = vm.restoreContentFocus
-            val onRestored = { vm.restoreContentFocus = false }
+            val onRestored = { vm.onRestoreDone() }
             when (tabs[vm.selectedTab]) {
                 HomeTab.LIVE -> LiveScreen(
-                    restoreFocus = restore,
+                    entry = contentEntry,
+                    restoreFocus = restoring,
+                    restoreKey = vm.resumeCount,
                     onFocusRestored = onRestored,
-                    onPlay = { vm.restoreContentFocus = true; onPlayChannel(it) },
+                    onPlay = { vm.requestRestoreOnReturn(); onPlayChannel(it) },
                 )
                 HomeTab.MOVIES -> MoviesScreen(
-                    restoreFocus = restore,
+                    entry = contentEntry,
+                    restoreFocus = restoring,
+                    restoreKey = vm.resumeCount,
                     onFocusRestored = onRestored,
-                    onOpen = { vm.restoreContentFocus = true; onOpenMovie(it) },
+                    onOpen = { vm.requestRestoreOnReturn(); onOpenMovie(it) },
                 )
                 HomeTab.SERIES -> MessageState(
                     title = "Series are coming soon",
                     message = "Seasons and episodes arrive in the next phase. Live TV and Movies are ready now.",
                 )
                 HomeTab.SETTINGS -> SettingsScreen(
-                    onChangeAccount = { vm.restoreContentFocus = true; onChangeAccount() },
+                    entry = contentEntry,
+                    onChangeAccount = { vm.requestRestoreOnReturn(); onChangeAccount() },
                     onResync = onResync,
                     onSignedOut = onSignedOut,
                 )
             }
-            // Safety net: if a tab had nothing to restore to, fall back to the tab bar.
-            LaunchedEffect(restore) {
-                if (restore) {
+            // Safety net: if a tab couldn't restore focus after we came back, fall back to the tab bar.
+            LaunchedEffect(vm.resumeCount) {
+                if (restoring) {
                     delay(600)
-                    if (vm.restoreContentFocus) {
-                        vm.restoreContentFocus = false
+                    if (vm.shouldRestoreContentFocus) {
+                        vm.onRestoreDone()
                         if (!contentHasFocus) tabRequesters[vm.selectedTab].tryRequestFocus()
                     }
                 }

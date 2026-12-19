@@ -19,9 +19,11 @@ private val Context.credentialDataStore by preferencesDataStore(name = "credenti
  * Stores the provider credentials *encrypted* (see [KeystoreCipher]) in a DataStore file.
  * Nothing is ever hardcoded or written in plain text.
  */
-class CredentialStore(context: Context) {
+class CredentialStore(
+    context: Context,
+    private val cipher: StringCipher = KeystoreCipher("jbos_credentials_v1"),
+) {
     private val dataStore = context.applicationContext.credentialDataStore
-    private val cipher = KeystoreCipher("jbos_credentials_v1")
     private val key = stringPreferencesKey("account_v1")
 
     val credentials: Flow<XtreamCredentials?> = dataStore.data

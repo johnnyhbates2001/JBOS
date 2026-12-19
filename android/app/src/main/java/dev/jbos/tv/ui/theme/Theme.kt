@@ -4,11 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
@@ -75,7 +77,10 @@ fun JbosTheme(content: @Composable () -> Unit) {
         ),
     ) {
         MaterialTheme(colorScheme = tvColors, typography = tvTypography) {
-            Box(Modifier.fillMaxSize().background(JbosColors.Background)) { content() }
+            // Default text colour for TV Text outside a Surface (otherwise it falls back to black).
+            CompositionLocalProvider(LocalContentColor provides JbosColors.OnBackground) {
+                Box(Modifier.fillMaxSize().background(JbosColors.Background)) { content() }
+            }
         }
     }
 }

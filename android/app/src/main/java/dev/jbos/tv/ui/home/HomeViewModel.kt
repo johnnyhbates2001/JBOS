@@ -10,11 +10,29 @@ import androidx.lifecycle.ViewModel
 class HomeViewModel : ViewModel() {
     var selectedTab by mutableIntStateOf(0)
 
+    /** How many times Home has become visible (RESUMED). Survives Home leaving composition. */
+    var resumeCount by mutableIntStateOf(0)
+        private set
+
+    private var restoreRequested by mutableStateOf(false)
+    private var restoreRequestedAt by mutableIntStateOf(-1)
+
     /**
-     * Set when we navigate away from a tab's content (to the player or a detail page). When Home is
-     * shown again, the tab puts focus back on the item the user left from instead of the tab bar.
+     * True right after returning to Home from a screen opened from the tab content: the tab
+     * should put focus back on the item the user left from (instead of the tab bar).
      */
-    var restoreContentFocus by mutableStateOf(false)
+    val shouldRestoreContentFocus: Boolean
+        get() = restoreRequested && resumeCount > restoreRequestedAt
+
+    fun onResumed() { resumeCount++ }
+
+    /** Call when navigating away from the tab content (to the player, details…). */
+    fun requestRestoreOnReturn() {
+        restoreRequested = true
+        restoreRequestedAt = resumeCount
+    }
+
+    fun onRestoreDone() { restoreRequested = false }
 }
 
 enum class HomeTab(val title: String) { LIVE("Live"), MOVIES("Movies"), SERIES("Series"), SETTINGS("Settings") }

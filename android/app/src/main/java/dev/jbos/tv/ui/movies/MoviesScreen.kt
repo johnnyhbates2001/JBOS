@@ -49,6 +49,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Movie
+import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
@@ -61,7 +62,10 @@ import dev.jbos.tv.ui.theme.JbosColors
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MoviesScreen(
+    entry: EntryFocus,
     restoreFocus: Boolean,
+    /** Changes each time Home is shown again; re-triggers the restore attempt. */
+    restoreKey: Int,
     onFocusRestored: () -> Unit,
     onOpen: (Movie) -> Unit,
 ) {
@@ -89,8 +93,9 @@ fun MoviesScreen(
     Row(
         Modifier
             .fillMaxSize()
-            .padding(start = 48.dp, end = 48.dp)
-            .focusRestorer { categoryEntry.orDefault() },
+            .padding(start = 48.dp, end = 48.dp),
+        // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+        // Left/Right between them. The tab bar's Down target (entry) does that job instead.
     ) {
         LazyColumn(
             state = rememberLazyListState(),
@@ -107,8 +112,14 @@ fun MoviesScreen(
                     selected = isSelected,
                     onClick = { focusManager.moveFocus(FocusDirection.Right) },
                     modifier = Modifier
-                        .onFocusChanged { if (it.isFocused) vm.selectCategory(category.id) }
-                        .entryFocus(categoryEntry, active = isSelected),
+                        .onFocusChanged {
+                            if (it.isFocused) {
+                                vm.selectCategory(category.id)
+                                vm.focusInGrid = false
+                            }
+                        }
+                        .entryFocus(categoryEntry, active = isSelected)
+                        .entryFocus(entry, active = isSelected && !vm.focusInGrid),
                 ) {
                     Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -123,16 +134,19 @@ fun MoviesScreen(
                 list == null || list.categoryId != selectedId -> LoadingState()
                 list.movies.isEmpty() -> MessageState(title = "No movies in this category", message = null)
                 else -> {
-                    LaunchedEffect(restoreFocus, list) {
+                    LaunchedEffect(restoreFocus, restoreKey, list) {
                         if (!restoreFocus) return@LaunchedEffect
+                        var restored = false
                         val index = list.movies.indexOfFirst { it.id == vm.lastFocusedMovieId }
                         if (index >= 0) {
                             val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
                             if (!visible) gridState.scrollToItem(index)
-                            withFrameNanos { }
-                            restoreEntry.tryFocus()
+                            // Wait until the item is laid out and its requester attached.
+                            repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
                         }
-                        onFocusRestored()
+                        if (!restored) restored = categoryEntry.tryFocus()
+                        // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
+                        if (restored) onFocusRestored()
                     }
                     LazyVerticalGrid(
                         state = gridState,
@@ -148,8 +162,14 @@ fun MoviesScreen(
                                 movie = movie,
                                 onClick = { onOpen(movie) },
                                 modifier = Modifier
-                                    .onFocusChanged { if (it.isFocused) vm.lastFocusedMovieId = movie.id }
+                                    .onFocusChanged {
+                                        if (it.hasFocus) {
+                                            vm.lastFocusedMovieId = movie.id
+                                            vm.focusInGrid = true
+                                        }
+                                    }
                                     .entryFocus(firstPosterEntry, active = index == 0)
+                                    .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedMovieId)
                                     .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedMovieId),
                             )
                         }

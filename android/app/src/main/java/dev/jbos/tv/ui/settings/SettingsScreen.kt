@@ -20,7 +20,9 @@ import androidx.tv.material3.Text
 import dev.jbos.domain.AccountStatus
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.ui.common.Format
+import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.theme.JbosColors
 import dev.jbos.xtream.LiveFormat
@@ -31,6 +33,7 @@ import dev.jbos.xtream.LiveFormat
  */
 @Composable
 fun SettingsScreen(
+    entry: EntryFocus,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
     onSignedOut: () -> Unit,
@@ -59,7 +62,7 @@ fun SettingsScreen(
             status.error != null -> Text(status.error!!, color = JbosColors.Error)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            JbosButton("Refresh", onClick = vm::refreshStatus)
+            JbosButton("Refresh", onClick = vm::refreshStatus, modifier = Modifier.entryFocus(entry))
             JbosButton("Change account", onClick = onChangeAccount)
             JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
         }

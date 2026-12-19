@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -85,6 +86,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         PlayerViewModel(app, route, catalogRepository, playerHttpClient)
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val rootFocus = remember { FocusRequester() }
     val primaryControlFocus = remember { FocusRequester() }
@@ -123,7 +125,6 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     LaunchedEffect(state.error) { if (state.error != null) controlsVisible = false }
 
     // Pause when the app goes to the background (Home button), resume when it returns.
-    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
@@ -140,15 +141,46 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = controlsVisible) { controlsVisible = false }
-    BackHandler(enabled = !controlsVisible, onBack = onExit)
+    var exiting by remember { mutableStateOf(false) }
+    fun handleBack() {
+        if (exiting) return
+        if (controlsVisible) {
+            controlsVisible = false
+        } else {
+            exiting = true // stop the focus guard so the previous screen can take focus
+            onExit()
+        }
+    }
+    // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
+    BackHandler(onBack = ::handleBack)
+
+    // Focus guard: on a TV, losing focus means the remote stops working. Whenever nothing inside the
+    // player is focused (e.g. a focused button disappeared while zapping), take focus back.
+    var playerHasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(playerHasFocus, controlsVisible, state.error, exiting) {
+        val isCurrentScreen = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (!playerHasFocus && !exiting && isCurrentScreen) {
+            delay(100)
+            when {
+                state.error != null -> retryFocus.tryRequestFocus()
+                controlsVisible -> primaryControlFocus.tryRequestFocus()
+                else -> rootFocus.tryRequestFocus()
+            }
+        }
+    }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onFocusChanged { playerHasFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
+                // Handle Back here, before any child (or Compose's own focus handling) can swallow it.
+                if (it.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                    if (it.type == KeyEventType.KeyUp) handleBack()
+                    return@onPreviewKeyEvent true
+                }
                 false
             }
             .onKeyEvent { event ->
@@ -198,6 +230,8 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     useController = false
                     keepScreenOn = true
                     isFocusable = false
+                    // PlayerView's internal views must never take focus from Compose.
+                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     player = vm.player
