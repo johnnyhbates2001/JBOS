@@ -20,7 +20,7 @@ interface CategoryDao {
     suspend fun upsertAll(items: List<CategoryEntity>)
 
     @Query("DELETE FROM categories WHERE accountId = :accountId AND type = :type AND syncGen != :keepGen")
-    suspend fun deleteStale(accountId: String, type: String, keepGen: Long)
+    suspend fun deleteStale(accountId: String, type: String, keepGen: Long): Int
 }
 
 @Dao
@@ -41,7 +41,7 @@ interface LiveStreamDao {
     suspend fun upsertAll(items: List<LiveStreamEntity>)
 
     @Query("DELETE FROM live_streams WHERE accountId = :accountId AND syncGen != :keepGen")
-    suspend fun deleteStale(accountId: String, keepGen: Long)
+    suspend fun deleteStale(accountId: String, keepGen: Long): Int
 }
 
 @Dao
@@ -59,7 +59,7 @@ interface VodStreamDao {
     suspend fun upsertAll(items: List<VodStreamEntity>)
 
     @Query("DELETE FROM vod_streams WHERE accountId = :accountId AND syncGen != :keepGen")
-    suspend fun deleteStale(accountId: String, keepGen: Long)
+    suspend fun deleteStale(accountId: String, keepGen: Long): Int
 }
 
 @Dao

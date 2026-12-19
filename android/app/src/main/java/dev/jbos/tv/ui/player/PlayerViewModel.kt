@@ -17,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.domain.Channel
 import dev.jbos.tv.di.AppContainer
@@ -89,9 +90,22 @@ class PlayerViewModel(
     private var zapIndex = -1
     private var tuneJob: Job? = null
 
+    /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
+    private var mediaSetAt = 0L
+    private var loggedVideoFormat: String? = null
+
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            when (playbackState) {
+                Player.STATE_READY -> if (mediaSetAt != 0L) {
+                    JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
+                    mediaSetAt = 0L
+                }
+                Player.STATE_BUFFERING -> if (mediaSetAt == 0L) JbosLog.i(TAG, "Rebuffering")
+                Player.STATE_ENDED -> JbosLog.i(TAG, "Playback ended")
+                else -> Unit
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -100,7 +114,9 @@ class PlayerViewModel(
 
         override fun onPlayerError(error: PlaybackException) {
             // A live stream that fell behind its window just needs to jump back to the live edge.
+            JbosLog.w(TAG, "Playback error ${error.errorCodeName}", error.cause ?: error)
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                JbosLog.i(TAG, "Fell behind the live window: jumping back to the live edge")
                 player.seekToDefaultPosition()
                 player.prepare()
                 return
@@ -110,6 +126,7 @@ class PlayerViewModel(
 
         override fun onTracksChanged(tracks: Tracks) {
             _state.update { it.copy(audioTracks = audioOptions(tracks)) }
+            logVideoFormat(tracks)
         }
     }
 
@@ -137,10 +154,11 @@ class PlayerViewModel(
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty())
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}")
                 }
             }
         } catch (e: Exception) {
+            JbosLog.w(TAG, "Can't start ${route.kind} ${route.streamId}", e)
             _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
         }
     }
@@ -175,15 +193,21 @@ class PlayerViewModel(
 
     private suspend fun tune(streamId: Long, title: String) {
         try {
-            setMedia(repo.liveStreamUrl(streamId), title)
+            setMedia(repo.liveStreamUrl(streamId), title, "channel $streamId")
         } catch (e: Exception) {
+            JbosLog.w(TAG, "Can't tune channel $streamId", e)
             _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
         }
     }
 
     // ---------- Common ----------
 
-    private fun setMedia(url: String, title: String) {
+    /** [logLabel] identifies the item in the log, e.g. "channel 123". Never log [url]: it holds the credentials. */
+    private fun setMedia(url: String, title: String, logLabel: String) {
+        val format = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "unknown")
+        JbosLog.i(TAG, "Opening $logLabel ($format)")
+        mediaSetAt = System.nanoTime()
+        loggedVideoFormat = null
         _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList()) }
         // Clear any manual audio choice from the previous item.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -200,6 +224,8 @@ class PlayerViewModel(
     }
 
     fun retry() {
+        JbosLog.i(TAG, "Retry")
+        mediaSetAt = System.nanoTime()
         _state.update { it.copy(error = null, isBuffering = true) }
         if (player.currentMediaItem == null) {
             viewModelScope.launch { start() }
@@ -257,8 +283,28 @@ class PlayerViewModel(
         return listOfNotNull(name, codec, channels).joinToString(" · ")
     }
 
+    /** Logs the selected video track once per item, e.g. "Video 1920x1080 video/avc 25.0 fps". */
+    private fun logVideoFormat(tracks: Tracks) {
+        val group = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected } ?: return
+        val f = (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let(group::getTrackFormat) ?: return
+        val description = buildString {
+            append("${f.width}x${f.height} ${f.sampleMimeType ?: "unknown codec"}")
+            if (f.frameRate != MediaFormat.NO_VALUE.toFloat()) append(" ${f.frameRate} fps")
+            if (f.bitrate != MediaFormat.NO_VALUE) append(" ${f.bitrate / 1000} kbps")
+        }
+        if (description != loggedVideoFormat) {
+            loggedVideoFormat = description
+            JbosLog.i(TAG, "Video $description")
+        }
+    }
+
     override fun onCleared() {
+        JbosLog.i(TAG, "Player closed")
         player.removeListener(listener)
         player.release()
+    }
+
+    private companion object {
+        const val TAG = "Player"
     }
 }

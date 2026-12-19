@@ -1,7 +1,7 @@
 package dev.jbos.tv.di
 
 import android.app.Application
-import android.util.Log
+import dev.jbos.data.log.JbosLog
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
@@ -13,8 +13,10 @@ import dev.jbos.tv.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -65,14 +67,25 @@ class AppContainer(
             chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
         }
 
-        /** Debug-only logging that never prints query strings or paths (they contain credentials). */
+        /**
+         * Debug-only logging that never prints query strings or paths (they contain credentials).
+         * Only player_api calls are logged, by their `action`: stream and image requests would flood it.
+         */
         private val redactingLogInterceptor = Interceptor { chain ->
             val req = chain.request()
             val start = System.nanoTime()
-            val res = chain.proceed(req)
-            val ms = (System.nanoTime() - start) / 1_000_000
-            Log.d("JBOS-HTTP", "${req.method} ${req.url.host} ${req.url.queryParameter("action") ?: ""} -> ${res.code} (${ms}ms)")
+            val res = try {
+                chain.proceed(req)
+            } catch (e: IOException) {
+                JbosLog.w("HTTP", "${req.method} ${req.url.host} ${apiAction(req.url)} failed after ${JbosLog.msSince(start)} ms", e)
+                throw e
+            }
+            if (req.url.encodedPath.endsWith(".php")) {
+                JbosLog.i("HTTP", "${req.method} ${req.url.host} ${apiAction(req.url)} -> ${res.code} (${JbosLog.msSince(start)} ms to headers)")
+            }
             res
         }
+
+        private fun apiAction(url: HttpUrl): String = url.queryParameter("action") ?: url.encodedPath.substringAfterLast('/')
     }
 }

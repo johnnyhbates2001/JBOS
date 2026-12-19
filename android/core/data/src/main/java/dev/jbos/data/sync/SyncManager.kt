@@ -2,6 +2,7 @@ package dev.jbos.data.sync
 
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.toEntity
+import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.ContentType
@@ -52,11 +53,17 @@ class SyncManager(
         if (job?.isActive == true) return
         job = appScope.launch {
             _state.value = SyncState.Running(SyncStep.LIVE_CATEGORIES, 0)
+            val started = System.nanoTime()
+            JbosLog.i(TAG, "Sync started")
             _state.value = try {
-                runSync()
+                runSync().also {
+                    JbosLog.i(TAG, "Sync finished in ${JbosLog.msSince(started)} ms: ${it.liveCount} channels, ${it.movieCount} movies")
+                }
             } catch (e: CancellationException) {
+                JbosLog.i(TAG, "Sync cancelled after ${JbosLog.msSince(started)} ms")
                 throw e
             } catch (e: Exception) {
+                JbosLog.w(TAG, "Sync failed after ${JbosLog.msSince(started)} ms during ${(_state.value as? SyncState.Running)?.step}", e)
                 SyncState.Failed(e)
             }
         }
@@ -75,14 +82,15 @@ class SyncManager(
         val vodDao = db.vodStreamDao()
 
         // Live categories
-        progress(SyncStep.LIVE_CATEGORIES, 0)
+        var t = startStep(SyncStep.LIVE_CATEGORIES)
         val liveCats = client.liveCategories()
         categoryDao.upsertAll(liveCats.mapIndexed { i, c -> c.toEntity(accountId, ContentType.LIVE, i, gen) })
-        categoryDao.deleteStale(accountId, ContentType.LIVE.name, gen)
+        var removed = categoryDao.deleteStale(accountId, ContentType.LIVE.name, gen)
         progress(SyncStep.LIVE_CATEGORIES, liveCats.size)
+        endStep(SyncStep.LIVE_CATEGORIES, t, liveCats.size, removed)
 
         // Live streams (streamed)
-        progress(SyncStep.LIVE_STREAMS, 0)
+        t = startStep(SyncStep.LIVE_STREAMS)
         val liveCount = client.liveStreams { seq ->
             var n = 0
             seq.chunked(BATCH).forEach { batch ->
@@ -92,17 +100,19 @@ class SyncManager(
             }
             n
         }
-        liveDao.deleteStale(accountId, gen)
+        removed = liveDao.deleteStale(accountId, gen)
+        endStep(SyncStep.LIVE_STREAMS, t, liveCount, removed)
 
         // VOD categories
-        progress(SyncStep.VOD_CATEGORIES, 0)
+        t = startStep(SyncStep.VOD_CATEGORIES)
         val vodCats = client.vodCategories()
         categoryDao.upsertAll(vodCats.mapIndexed { i, c -> c.toEntity(accountId, ContentType.MOVIE, i, gen) })
-        categoryDao.deleteStale(accountId, ContentType.MOVIE.name, gen)
+        removed = categoryDao.deleteStale(accountId, ContentType.MOVIE.name, gen)
         progress(SyncStep.VOD_CATEGORIES, vodCats.size)
+        endStep(SyncStep.VOD_CATEGORIES, t, vodCats.size, removed)
 
         // VOD streams (streamed)
-        progress(SyncStep.VOD_STREAMS, 0)
+        t = startStep(SyncStep.VOD_STREAMS)
         val vodCount = client.vodStreams { seq ->
             var n = 0
             seq.chunked(BATCH).forEach { batch ->
@@ -112,7 +122,8 @@ class SyncManager(
             }
             n
         }
-        vodDao.deleteStale(accountId, gen)
+        removed = vodDao.deleteStale(accountId, gen)
+        endStep(SyncStep.VOD_STREAMS, t, vodCount, removed)
 
         settings.setLastSync(accountId, System.currentTimeMillis())
         return SyncState.Done(liveCount, vodCount)
@@ -122,7 +133,18 @@ class SyncManager(
         _state.value = SyncState.Running(step, items)
     }
 
+    /** Marks [step] as running and returns its start time for [endStep]. */
+    private fun startStep(step: SyncStep): Long {
+        progress(step, 0)
+        return System.nanoTime()
+    }
+
+    private fun endStep(step: SyncStep, startNanos: Long, count: Int, removed: Int) {
+        JbosLog.i(TAG, "${step.label}: $count in ${JbosLog.msSince(startNanos)} ms ($removed stale removed)")
+    }
+
     private companion object {
         const val BATCH = 500
+        const val TAG = "Sync"
     }
 }

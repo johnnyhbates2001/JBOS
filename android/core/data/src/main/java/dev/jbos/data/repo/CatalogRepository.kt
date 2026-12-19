@@ -12,12 +12,17 @@ import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
+import dev.jbos.data.log.JbosLog
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * Read side of the catalog: Room-backed Flows for the UI, plus on-demand network calls for
@@ -41,20 +46,17 @@ class CatalogRepository(
 
     fun categories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
         db.categoryDao().observe(id, type.name)
-            .map { rows -> rows.map { it.toDomain() } }
-            .combineRules { cats, r -> CategoryFilter.apply(cats, r) }
+            .toCatalog("${type.name.lowercase()} categories", { it.toDomain() }) { cats, r -> CategoryFilter.apply(cats, r) }
     }
 
     fun channels(categoryId: String): Flow<List<Channel>> = perAccount(emptyList()) { id ->
         db.liveStreamDao().observeByCategory(id, categoryId)
-            .map { rows -> rows.map { it.toDomain() } }
-            .combineRules { items, r -> applyItemRules(items, r) }
+            .toCatalog("channels", { it.toDomain() }) { items, r -> applyItemRules(items, r) }
     }
 
     fun movies(categoryId: String): Flow<List<Movie>> = perAccount(emptyList()) { id ->
         db.vodStreamDao().observeByCategory(id, categoryId)
-            .map { rows -> rows.map { it.toDomain() } }
-            .combineRules { items, r -> applyItemRules(items, r) }
+            .toCatalog("movies", { it.toDomain() }) { items, r -> applyItemRules(items, r) }
     }
 
     /** True once at least one live channel or movie is cached for the current account. */
@@ -67,8 +69,9 @@ class CatalogRepository(
     /** Channels in a category in display order: used by the player for channel up/down. */
     suspend fun channelsInCategory(categoryId: String): List<Channel> {
         val id = accounts.currentCredentials().accountId
-        val items = db.liveStreamDao().getByCategory(id, categoryId).map { it.toDomain() }
-        return applyItemRules(items, rules.first())
+        val rows = db.liveStreamDao().getByCategory(id, categoryId)
+        val r = rules.first()
+        return withContext(Dispatchers.Default) { applyItemRules(rows.map { it.toDomain() }, r) }
     }
 
     suspend fun channel(streamId: Long): Channel? =
@@ -117,6 +120,26 @@ class CatalogRepository(
         return accounts.client().urls.movie(streamId, ext)
     }
 
-    private fun <T> Flow<T>.combineRules(transform: (T, CatalogRules) -> T): Flow<T> =
-        kotlinx.coroutines.flow.combine(this, rules, transform)
+    /**
+     * Turns database rows into the cleaned-up list the UI shows: converts each row, then applies
+     * the catalog rules. Re-runs whenever the table or the rules change.
+     *
+     * Runs on [Dispatchers.Default], not on the collector's thread. ViewModels collect on the main
+     * thread, and converting a large list there froze the UI: on a Fire TV Stick, loading 929
+     * live categories took 177 ms right after a sync, before the code was JIT-compiled.
+     */
+    private fun <E, T> Flow<List<E>>.toCatalog(
+        what: String,
+        convert: (E) -> T,
+        applyRules: (List<T>, CatalogRules) -> List<T>,
+    ): Flow<List<T>> = combine(this, rules) { rows, r ->
+        val start = System.nanoTime()
+        applyRules(rows.map(convert), r).also {
+            JbosLog.i(TAG, "Loaded ${it.size} $what in ${JbosLog.msSince(start)} ms")
+        }
+    }.flowOn(Dispatchers.Default)
+
+    private companion object {
+        const val TAG = "Catalog"
+    }
 }

@@ -154,11 +154,23 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
   Backups are disabled (`allowBackup=false`), so the data stays on the stick.
 - **Cleartext HTTP.** Many IPTV providers only offer `http://`. Android blocks that by
   default, so `network_security_config.xml` allows it.
+- **Logs.** The app logs app start, each sync step with timings, catalog loads, and
+  playback events (stream opened, time to ready, rebuffering, video format, errors). Debug
+  builds also log each provider API call. Read them while the TV is connected over ADB:
+  ```bash
+  adb logcat -s JBOS-App JBOS-Sync JBOS-Catalog JBOS-Player JBOS-HTTP
+  ```
+  Fire OS drops log messages below INFO level, so the app logs at INFO. Logs never
+  contain URLs, usernames or passwords: stream URLs carry the credentials, so they are
+  never logged, and error messages pass through `JbosLog.redact`.
 
 ## Known limitations (Phase 1)
 
-- Tested with automated, simulated-TV tests. It has **not yet been run on a real Fire TV
-  or emulator**, so please report anything odd about focus or playback.
+- Tested with automated, simulated-TV tests, and run on one real device: a Fire TV Stick 4K
+  (2018, Fire OS on Android 7.1). Please report anything odd about focus or playback.
+- On that stick, the first screens after a cold start still drop some frames while
+  Compose builds them. Debug builds make this worse. Baseline Profiles, which
+  pre-compile the startup code, are the usual fix.
 - Typing in text fields uses the Fire TV on-screen keyboard. Moving between fields with
   the D-pad relies on Compose's built-in TV behaviour.
 - One active account at a time. The database is already keyed per account.
