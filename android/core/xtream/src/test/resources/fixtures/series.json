@@ -1,0 +1,9 @@
+[
+  {
+    "num": 1, "name": "Example Show", "series_id": 3001, "cover": "http://img.example.test/s1.jpg",
+    "plot": "Fictional.", "cast": "A, B", "genre": "Comedy", "releaseDate": "2018-01-01",
+    "rating": "8", "last_modified": "1720000000", "category_id": "20",
+    "backdrop_path": ["http://img.example.test/s1bd.jpg"]
+  },
+  {"num": "2", "name": "Second Show", "series_id": "3002", "rating": null, "category_id": 21, "backdrop_path": []}
+]

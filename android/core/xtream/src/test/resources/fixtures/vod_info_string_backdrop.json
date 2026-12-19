@@ -1,0 +1,4 @@
+{
+  "info": {"name": "Single Backdrop", "backdrop_path": "http://img.example.test/bd.jpg", "duration": "58:30", "cover_big": "http://img.example.test/cover.jpg"},
+  "movie_data": {"stream_id": 2005}
+}

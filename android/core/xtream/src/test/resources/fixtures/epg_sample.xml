@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="fake">
+  <channel id="demonews.uk">
+    <display-name>Demo News</display-name>
+    <display-name>DN</display-name>
+    <icon src="http://img.example.test/news.png"/>
+  </channel>
+  <channel id="demosport.uk"><display-name>Demo Sport</display-name></channel>
+  <programme start="20241219090000 +0000" stop="20241219100000 +0000" channel="demonews.uk">
+    <title lang="en">Morning News</title>
+    <desc lang="en">Fictional headlines &amp; weather.</desc>
+    <category>News</category>
+  </programme>
+  <programme start="20241219100000 +0100" stop="20241219110000 +0100" channel="demonews.uk">
+    <title>Late Morning</title>
+  </programme>
+  <programme start="20241219090000 +0000" stop="20241219110000 +0000" channel="demosport.uk">
+    <title>Match Day</title>
+    <credits><presenter>Someone</presenter></credits>
+  </programme>
+  <programme start="bad" stop="20241219110000 +0000" channel="demosport.uk">
+    <title>Broken time is skipped</title>
+  </programme>
+</tv>

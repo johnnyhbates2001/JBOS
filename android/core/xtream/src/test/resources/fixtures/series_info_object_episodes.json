@@ -1,0 +1,16 @@
+{
+  "seasons": [
+    {"season_number": 1, "name": "Season 1", "episode_count": "2", "cover": "http://img.example.test/s1s1.jpg"},
+    {"season_number": "2", "name": "Season 2", "episode_count": 1}
+  ],
+  "info": {"name": "Example Show", "cover": "http://img.example.test/s1.jpg", "plot": "Fictional.", "genre": "Comedy"},
+  "episodes": {
+    "2": [
+      {"id": "4003", "episode_num": 1, "title": "S2E1", "container_extension": "mkv", "season": 2, "info": {"duration": "00:45:00"}}
+    ],
+    "1": [
+      {"id": "4002", "episode_num": "2", "title": "S1E2", "container_extension": "mp4", "season": "1", "info": []},
+      {"id": 4001, "episode_num": 1, "title": "S1E1", "container_extension": "mp4", "season": 1, "info": {"duration_secs": 2700, "plot": "Pilot.", "movie_image": "http://img.example.test/e1.jpg"}}
+    ]
+  }
+}

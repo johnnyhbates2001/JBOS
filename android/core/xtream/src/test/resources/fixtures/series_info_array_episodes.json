@@ -1,0 +1,8 @@
+{
+  "seasons": [],
+  "info": {"name": "Array Show"},
+  "episodes": [
+    [{"id": 5001, "episode_num": 1, "title": "One", "season": 1}],
+    [{"id": 5002, "episode_num": 1, "title": "Two", "season": 2}]
+  ]
+}
