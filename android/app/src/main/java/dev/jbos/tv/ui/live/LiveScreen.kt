@@ -1,0 +1,198 @@
+package dev.jbos.tv.ui.live
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import dev.jbos.domain.Channel
+import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.common.LoadingState
+import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.entryFocus
+import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.common.rememberEntryFocus
+import dev.jbos.tv.ui.theme.JbosColors
+
+/**
+ * Live TV: categories on the left, channels on the right. Focusing a category shows its channels;
+ * selecting a channel plays it full-screen.
+ *
+ * Focus: entering from the tab bar lands on the selected category (or wherever you last were).
+ * Right moves into the channel list, Left goes back to the categories.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun LiveScreen(
+    restoreFocus: Boolean,
+    onFocusRestored: () -> Unit,
+    onPlay: (Channel) -> Unit,
+) {
+    val vm = jbosViewModel { LiveViewModel(catalogRepository) }
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
+    val channelList by vm.channels.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
+
+    val categoryEntry = rememberEntryFocus()
+    val firstChannelEntry = rememberEntryFocus()
+    val restoreEntry = rememberEntryFocus()
+
+    val cats = categories
+    when {
+        cats == null -> return LoadingState()
+        cats.isEmpty() -> return MessageState(
+            title = "No live channels",
+            message = "Your provider returned no live categories. Try syncing again from Settings.",
+        )
+    }
+
+    val categoryListState = rememberLazyListState()
+    // A fresh scroll position per category, but kept across trips to the player.
+    val channelListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 48.dp, end = 48.dp)
+            // Entering this tab from the tab bar: go to the last focused item, else the selected category.
+            .focusRestorer { categoryEntry.orDefault() },
+    ) {
+        LazyColumn(
+            state = categoryListState,
+            modifier = Modifier
+                .width(260.dp)
+                .fillMaxHeight()
+                .focusRestorer { categoryEntry.orDefault() },
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
+                val isSelected = category.id == selectedId
+                JbosListRow(
+                    selected = isSelected,
+                    onClick = { focusManager.moveFocus(FocusDirection.Right) },
+                    modifier = Modifier
+                        .onFocusChanged { if (it.isFocused) vm.selectCategory(category.id) }
+                        .entryFocus(categoryEntry, active = isSelected),
+                ) {
+                    Text(
+                        category.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.width(24.dp))
+
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            val list = channelList
+            when {
+                list == null || list.categoryId != selectedId -> LoadingState()
+                list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
+                else -> {
+                    // Restore focus to the channel we came back from (player -> Back).
+                    LaunchedEffect(restoreFocus, list) {
+                        if (!restoreFocus) return@LaunchedEffect
+                        val index = list.channels.indexOfFirst { it.id == vm.lastFocusedChannelId }
+                        if (index >= 0) {
+                            val visible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                            if (!visible) channelListState.scrollToItem(index)
+                            withFrameNanos { }
+                            restoreEntry.tryFocus()
+                        }
+                        onFocusRestored()
+                    }
+                    LazyColumn(
+                        state = channelListState,
+                        modifier = Modifier.fillMaxSize().focusRestorer { firstChannelEntry.orDefault() },
+                        contentPadding = PaddingValues(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
+                            ChannelRow(
+                                channel = channel,
+                                onClick = { onPlay(channel) },
+                                modifier = Modifier
+                                    .onFocusChanged { if (it.isFocused) vm.lastFocusedChannelId = channel.id }
+                                    .entryFocus(firstChannelEntry, active = index == 0)
+                                    .entryFocus(restoreEntry, active = channel.id == vm.lastFocusedChannelId),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelRow(channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    JbosListRow(onClick = onClick, modifier = modifier) {
+        Text(
+            channel.number?.toString() ?: "",
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalContentColor.current.copy(alpha = 0.6f),
+            modifier = Modifier.width(40.dp),
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .size(width = 64.dp, height = 40.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(JbosColors.SurfaceHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (channel.logoUrl != null) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+            }
+        }
+        Text(
+            channel.name,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}

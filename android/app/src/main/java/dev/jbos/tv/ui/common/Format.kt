@@ -1,0 +1,40 @@
+package dev.jbos.tv.ui.common
+
+import dev.jbos.data.repo.NotConfiguredException
+import dev.jbos.xtream.XtreamException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+
+object Format {
+    private val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
+    private val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
+
+    fun date(epochSec: Long): String =
+        dateFormatter.format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))
+
+    fun dateTime(epochMs: Long): String =
+        dateTimeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+
+    fun duration(secs: Int): String {
+        val h = secs / 3600
+        val m = (secs % 3600) / 60
+        return if (h > 0) "${h}h ${m}m" else "${m}m"
+    }
+
+    fun count(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
+
+    /** Turns any failure into a sentence a person on a sofa can act on. */
+    fun error(t: Throwable): String = when (t) {
+        is XtreamException.InvalidCredentials -> "The server rejected the username or password."
+        is XtreamException.Network -> "Couldn't reach the server. Check the URL and your internet connection."
+        is XtreamException.Http -> "The server responded with an error (HTTP ${t.code}). Try again later."
+        is XtreamException.InvalidUrl -> "That server URL doesn't look right. Example: http://example.com:8080"
+        is XtreamException.Parse -> t.message ?: "The server sent data JBOS couldn't read."
+        is XtreamException.NotFound -> t.message ?: "Not found."
+        is NotConfiguredException -> "No account is set up yet."
+        else -> t.message ?: t.javaClass.simpleName
+    }
+}

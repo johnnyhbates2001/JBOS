@@ -1,0 +1,427 @@
+package dev.jbos.tv.ui.player
+
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import dev.jbos.tv.ui.common.InitialFocus
+import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.common.tryRequestFocus
+import dev.jbos.tv.ui.nav.PlayerRoute
+import dev.jbos.tv.ui.theme.JbosColors
+import kotlinx.coroutines.delay
+
+/**
+ * Full-screen player.
+ *
+ * Remote mapping (overlay hidden):
+ *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Select = info + controls
+ *  - Movies: Left/Right = seek ∓10 s · FF/RW = ∓30 s · Select = controls
+ *  - Both:   Play/Pause key = toggle · Menu (≡) = audio tracks · Back = leave
+ * With the overlay visible, the D-pad moves between its buttons and Back hides it.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
+    val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
+        PlayerViewModel(app, route, catalogRepository, playerHttpClient)
+    }
+    val state by vm.state.collectAsStateWithLifecycle()
+
+    val rootFocus = remember { FocusRequester() }
+    val primaryControlFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+
+    var controlsVisible by remember { mutableStateOf(false) }
+    var bannerVisible by remember { mutableStateOf(false) }
+    var showTracks by remember { mutableStateOf(false) }
+    var lastInteraction by remember { mutableLongStateOf(0L) }
+
+    fun showControls() {
+        controlsVisible = true
+        lastInteraction = System.currentTimeMillis()
+    }
+
+    // ---- Focus: root when nothing is shown; controls / retry when they are ----
+    InitialFocus(rootFocus, key = controlsVisible to (state.error != null), enabled = !controlsVisible && state.error == null)
+    InitialFocus(primaryControlFocus, key = controlsVisible, enabled = controlsVisible && state.error == null)
+    InitialFocus(retryFocus, key = state.error, enabled = state.error != null)
+
+    // Auto-hide controls after 5 s without input (playback only, not while paused on a movie).
+    LaunchedEffect(controlsVisible, lastInteraction, state.isPlaying) {
+        if (controlsVisible && (state.isPlaying || state.isLive)) {
+            delay(5_000)
+            controlsVisible = false
+        }
+    }
+    // Flash the channel banner on every channel change.
+    LaunchedEffect(state.channelChangeCount) {
+        if (state.isLive && state.channelChangeCount > 0) {
+            bannerVisible = true
+            delay(4_000)
+            bannerVisible = false
+        }
+    }
+    LaunchedEffect(state.error) { if (state.error != null) controlsVisible = false }
+
+    // Pause when the app goes to the background (Home button), resume when it returns.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var wasPlaying = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause() }
+                Lifecycle.Event.ON_START -> if (wasPlaying) {
+                    if (state.isLive) vm.player.seekToDefaultPosition() // jump back to the live edge
+                    vm.player.play()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    BackHandler(enabled = controlsVisible) { controlsVisible = false }
+    BackHandler(enabled = !controlsVisible, onBack = onExit)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
+                false
+            }
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val hasError = state.error != null
+                when (event.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
+                        if (state.isLive) { vm.zap(+1); true } else false
+                    AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
+                        if (state.isLive) { vm.zap(-1); true } else false
+                    // Up = next channel, as on most set-top boxes.
+                    AndroidKeyEvent.KEYCODE_DPAD_UP -> when {
+                        state.isLive -> { vm.zap(+1); true }
+                        !controlsVisible && !hasError -> { showControls(); true }
+                        else -> false
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> when {
+                        state.isLive -> { vm.zap(-1); true }
+                        !controlsVisible && !hasError -> { showControls(); true }
+                        else -> false
+                    }
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> if (!controlsVisible && !hasError && !state.isLive) { vm.seekBy(-10_000); true } else false
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> if (!controlsVisible && !hasError && !state.isLive) { vm.seekBy(10_000); true } else false
+                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { vm.seekBy(-30_000); true }
+                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { vm.seekBy(30_000); true }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        vm.togglePlayPause(); showControls(); true
+                    }
+                    AndroidKeyEvent.KEYCODE_MENU -> { showTracks = true; true }
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER ->
+                        if (!controlsVisible && !hasError) {
+                            showControls()
+                            if (state.isLive) bannerVisible = true
+                            true
+                        } else false
+                    else -> false
+                }
+            }
+            .focusRequester(rootFocus)
+            .focusable(),
+    ) {
+        // The video surface: Media3's classic View, hosted in Compose. Its own controller is
+        // disabled; we draw TV-friendly controls in Compose instead.
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    keepScreenOn = true
+                    isFocusable = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    player = vm.player
+                }
+            },
+            onRelease = { it.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        if (state.isBuffering && state.error == null) {
+            CircularProgressIndicator(color = JbosColors.Focused, modifier = Modifier.align(Alignment.Center).size(56.dp))
+        }
+
+        // Live channel banner (bottom).
+        AnimatedVisibility(
+            visible = state.isLive && (bannerVisible || controlsVisible) && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ChannelBanner(state)
+        }
+
+        // Controls overlay.
+        AnimatedVisibility(
+            visible = controlsVisible && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(if (state.isLive) Alignment.TopCenter else Alignment.BottomCenter),
+        ) {
+            Controls(
+                state = state,
+                player = vm,
+                primaryFocus = primaryControlFocus,
+                onTracks = { showTracks = true },
+            )
+        }
+
+        // Error panel: readable message, Retry focused, Back to leave.
+        state.error?.let { err ->
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
+                Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (state.isLive && state.channel != null) {
+                        Text(state.channel!!.name, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text(err.title, style = MaterialTheme.typography.headlineSmall, color = JbosColors.Error)
+                    Spacer(Modifier.height(12.dp))
+                    Text(err.message, style = MaterialTheme.typography.bodyLarge, color = JbosColors.OnBackground)
+                    if (state.isLive) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Press Up / Down to try another channel.", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
+                    }
+                    Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        JbosButton("Retry", onClick = vm::retry, modifier = Modifier.focusRequester(retryFocus))
+                        JbosButton("Back", onClick = onExit)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTracks) {
+        AudioTrackDialog(
+            options = state.audioTracks,
+            onSelect = { vm.selectAudioTrack(it); showTracks = false },
+            onDismiss = { showTracks = false },
+        )
+    }
+}
+
+@Composable
+private fun ChannelBanner(state: PlayerUiState) {
+    val channel = state.channel ?: return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+            .padding(horizontal = 48.dp, vertical = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(width = 96.dp, height = 60.dp).clip(RoundedCornerShape(8.dp)).background(JbosColors.SurfaceHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            channel.logoUrl?.let {
+                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))
+            }
+        }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
+        }
+        state.channelPosition?.let {
+            Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+        }
+    }
+}
+
+@Composable
+private fun Controls(
+    state: PlayerUiState,
+    player: PlayerViewModel,
+    primaryFocus: FocusRequester,
+    onTracks: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    if (state.isLive) listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
+                    else listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
+                ),
+            )
+            .padding(horizontal = 48.dp, vertical = 28.dp),
+    ) {
+        if (!state.isLive) {
+            Text(state.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(12.dp))
+            Progress(player)
+            Spacer(Modifier.height(16.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.isLive) {
+                JbosButton(
+                    "Audio (${state.audioTracks.size})",
+                    onClick = onTracks,
+                    modifier = Modifier.focusRequester(primaryFocus),
+                )
+                Text("Up / Down to change channel", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
+            } else {
+                JbosButton(
+                    if (state.isPlaying) "❚❚  Pause" else "▶  Play",
+                    onClick = player::togglePlayPause,
+                    modifier = Modifier.focusRequester(primaryFocus),
+                )
+                JbosButton("−10s", onClick = { player.seekBy(-10_000) })
+                JbosButton("+30s", onClick = { player.seekBy(30_000) })
+                JbosButton("Audio (${state.audioTracks.size})", onClick = onTracks)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Progress(vm: PlayerViewModel) {
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            position = vm.player.currentPosition
+            duration = vm.player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            delay(500)
+        }
+    }
+    Column {
+        LinearProgressIndicator(
+            progress = { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+            color = JbosColors.Focused,
+            trackColor = Color.White.copy(alpha = 0.25f),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text(clock(position), style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+            Spacer(Modifier.weight(1f))
+            Text(if (duration > 0) clock(duration) else "--:--", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+        }
+    }
+}
+
+private fun clock(ms: Long): String {
+    val total = ms / 1000
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+@Composable
+private fun AudioTrackDialog(
+    options: List<AudioTrackOption>,
+    onSelect: (AudioTrackOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        val selectedFocus = remember { FocusRequester() }
+        val closeFocus = remember { FocusRequester() }
+        Column(
+            Modifier
+                .width(460.dp)
+                .background(JbosColors.Surface, RoundedCornerShape(16.dp))
+                .padding(24.dp),
+        ) {
+            Text("Audio", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            if (options.isEmpty()) {
+                Text("No selectable audio tracks for this stream.", color = JbosColors.Muted)
+                Spacer(Modifier.height(16.dp))
+                JbosButton("Close", onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
+                InitialFocus(closeFocus)
+            } else {
+                // Initial focus: the track that is currently playing.
+                val selectedIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    itemsIndexed(options) { index, option ->
+                        JbosListRow(
+                            onClick = { onSelect(option) },
+                            selected = option.selected,
+                            modifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier,
+                        ) {
+                            Text(if (option.selected) "✓" else "", modifier = Modifier.width(20.dp))
+                            Text(option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                InitialFocus(selectedFocus)
+            }
+        }
+    }
+}

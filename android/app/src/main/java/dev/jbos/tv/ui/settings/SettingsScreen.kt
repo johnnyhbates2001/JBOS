@@ -1,0 +1,125 @@
+package dev.jbos.tv.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dev.jbos.domain.AccountStatus
+import dev.jbos.tv.BuildConfig
+import dev.jbos.tv.ui.common.Format
+import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.theme.JbosColors
+import dev.jbos.xtream.LiveFormat
+
+/**
+ * Settings tab. It takes no initial focus of its own: focus stays on the tab bar until the user
+ * presses Down, which lands on the first button ("Refresh").
+ */
+@Composable
+fun SettingsScreen(
+    onChangeAccount: () -> Unit,
+    onResync: () -> Unit,
+    onSignedOut: () -> Unit,
+) {
+    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore) }
+    val creds by vm.credentials.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
+    val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
+    val lastSync by vm.lastSync.collectAsStateWithLifecycle()
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 64.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Section("Account")
+        Text(
+            listOfNotNull(creds?.username, creds?.serverUrl).joinToString("  ·  "),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        when {
+            status.status != null -> AccountStatusPanel(status.status!!)
+            status.loading -> Text("Checking account…", color = JbosColors.Muted)
+            status.error != null -> Text(status.error!!, color = JbosColors.Error)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JbosButton("Refresh", onClick = vm::refreshStatus)
+            JbosButton("Change account", onClick = onChangeAccount)
+            JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
+        }
+
+        Section("Catalog")
+        Text(
+            "Last synced: " + (lastSync?.let(Format::dateTime) ?: "never"),
+            style = MaterialTheme.typography.bodyLarge,
+            color = JbosColors.Muted,
+        )
+        Row { JbosButton("Sync now", onClick = onResync) }
+
+        Section("Live stream format")
+        Text(
+            "MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JbosButton("MPEG-TS (.ts)", onClick = { vm.setLiveFormat(LiveFormat.TS) }, selected = liveFormat == LiveFormat.TS)
+            JbosButton("HLS (.m3u8)", onClick = { vm.setLiveFormat(LiveFormat.HLS) }, selected = liveFormat == LiveFormat.HLS)
+        }
+
+        Section("About")
+        Text("JBOS ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp))
+}
+
+/** Status / expiry / connections summary, shared by onboarding and settings. */
+@Composable
+fun AccountStatusPanel(status: AccountStatus) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Stat(
+            "Status",
+            status.status ?: "Unknown",
+            valueColor = if (status.isActive) JbosColors.Success else JbosColors.Error,
+        )
+        Stat("Expires", status.expiresAtEpochSec?.let(Format::date) ?: "Never")
+        Stat(
+            "Connections",
+            "${status.activeConnections ?: "?"} / ${status.maxConnections ?: "?"}",
+        )
+        if (status.isTrial) Stat("Plan", "Trial")
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color = JbosColors.OnBackground) {
+    Column(
+        Modifier
+            .widthIn(min = 140.dp)
+            .background(JbosColors.Surface, RoundedCornerShape(12.dp))
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = valueColor)
+    }
+}

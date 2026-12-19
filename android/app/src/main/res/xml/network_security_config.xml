@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Most Xtream providers serve API and streams over plain http://, which Android blocks by default
+  since API 28. We allow cleartext globally because the server is user-supplied and unknown at
+  build time. HTTPS servers still get full certificate validation.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

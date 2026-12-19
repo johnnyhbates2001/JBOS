@@ -1,0 +1,207 @@
+package dev.jbos.tv.ui.movies
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Border
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import dev.jbos.domain.Movie
+import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.common.LoadingState
+import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.entryFocus
+import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.common.rememberEntryFocus
+import dev.jbos.tv.ui.theme.JbosColors
+
+/** Movies: categories on the left, poster grid on the right. Selecting a poster opens details. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun MoviesScreen(
+    restoreFocus: Boolean,
+    onFocusRestored: () -> Unit,
+    onOpen: (Movie) -> Unit,
+) {
+    val vm = jbosViewModel { MoviesViewModel(catalogRepository) }
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
+    val movieList by vm.movies.collectAsStateWithLifecycle()
+    val focusManager = LocalFocusManager.current
+
+    val categoryEntry = rememberEntryFocus()
+    val firstPosterEntry = rememberEntryFocus()
+    val restoreEntry = rememberEntryFocus()
+
+    val cats = categories
+    when {
+        cats == null -> return LoadingState()
+        cats.isEmpty() -> return MessageState(
+            title = "No movies",
+            message = "Your provider returned no movie categories. Try syncing again from Settings.",
+        )
+    }
+
+    val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 48.dp, end = 48.dp)
+            .focusRestorer { categoryEntry.orDefault() },
+    ) {
+        LazyColumn(
+            state = rememberLazyListState(),
+            modifier = Modifier
+                .width(240.dp)
+                .fillMaxHeight()
+                .focusRestorer { categoryEntry.orDefault() },
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
+                val isSelected = category.id == selectedId
+                JbosListRow(
+                    selected = isSelected,
+                    onClick = { focusManager.moveFocus(FocusDirection.Right) },
+                    modifier = Modifier
+                        .onFocusChanged { if (it.isFocused) vm.selectCategory(category.id) }
+                        .entryFocus(categoryEntry, active = isSelected),
+                ) {
+                    Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+
+        Spacer(Modifier.width(24.dp))
+
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            val list = movieList
+            when {
+                list == null || list.categoryId != selectedId -> LoadingState()
+                list.movies.isEmpty() -> MessageState(title = "No movies in this category", message = null)
+                else -> {
+                    LaunchedEffect(restoreFocus, list) {
+                        if (!restoreFocus) return@LaunchedEffect
+                        val index = list.movies.indexOfFirst { it.id == vm.lastFocusedMovieId }
+                        if (index >= 0) {
+                            val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                            if (!visible) gridState.scrollToItem(index)
+                            withFrameNanos { }
+                            restoreEntry.tryFocus()
+                        }
+                        onFocusRestored()
+                    }
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(5),
+                        modifier = Modifier.fillMaxSize().focusRestorer { firstPosterEntry.orDefault() },
+                        // Extra padding so the focus scale-up isn't clipped at the edges.
+                        contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        itemsIndexed(list.movies, key = { _, m -> m.id }) { index, movie ->
+                            PosterCard(
+                                movie = movie,
+                                onClick = { onOpen(movie) },
+                                modifier = Modifier
+                                    .onFocusChanged { if (it.isFocused) vm.lastFocusedMovieId = movie.id }
+                                    .entryFocus(firstPosterEntry, active = index == 0)
+                                    .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedMovieId),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier.onFocusChanged { focused = it.hasFocus }) {
+        Card(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+            shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+            scale = CardDefaults.scale(focusedScale = 1.1f),
+            border = CardDefaults.border(
+                focusedBorder = Border(BorderStroke(3.dp, JbosColors.Focused), shape = RoundedCornerShape(10.dp)),
+            ),
+            colors = CardDefaults.colors(containerColor = JbosColors.SurfaceHigh),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                // Title placeholder shows until (or if never) the poster loads.
+                Text(
+                    movie.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JbosColors.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(8.dp),
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (movie.posterUrl != null) {
+                    AsyncImage(
+                        model = movie.posterUrl,
+                        contentDescription = movie.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        Text(
+            movie.name,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (focused) JbosColors.OnBackground else JbosColors.Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = if (focused) 12.dp else 6.dp),
+        )
+    }
+}

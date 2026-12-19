@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only (Compose draws everything else). Black background avoids a white flash on launch. -->
+    <style name="Theme.Jbos" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jbos_background</item>
+        <item name="android:colorBackground">@color/jbos_background</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

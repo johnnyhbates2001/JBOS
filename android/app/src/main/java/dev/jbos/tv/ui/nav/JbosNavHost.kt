@@ -1,0 +1,103 @@
+package dev.jbos.tv.ui.nav
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import dev.jbos.tv.di.AppContainer
+import dev.jbos.tv.ui.common.LoadingState
+import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.movies.MovieDetailScreen
+import dev.jbos.tv.ui.onboarding.OnboardingScreen
+import dev.jbos.tv.ui.player.PlayerScreen
+import dev.jbos.tv.ui.sync.SyncScreen
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+
+/*
+ * Type-safe routes: each destination is a @Serializable class, and its fields are the arguments.
+ * (Navigation turns them into a URL-like route under the hood.)
+ */
+@Serializable data class OnboardingRoute(val editing: Boolean = false)
+@Serializable data object SyncRoute
+@Serializable data object HomeRoute
+@Serializable data class MovieDetailRoute(val streamId: Long)
+
+@Serializable
+data class PlayerRoute(
+    val kind: PlayerKind,
+    val streamId: Long,
+    /** Live: the category to zap through with channel up/down. */
+    val categoryId: String? = null,
+    val title: String? = null,
+    val containerExtension: String? = null,
+)
+
+@Serializable enum class PlayerKind { LIVE, MOVIE }
+
+@Composable
+fun JbosNavHost(container: AppContainer) {
+    // Pick the first screen: no account -> onboarding; account but empty cache -> sync; else home.
+    val start by produceState<Any?>(initialValue = null) {
+        val creds = container.accountRepository.credentials.first()
+        value = when {
+            creds == null -> OnboardingRoute()
+            !container.catalogRepository.hasCatalog().first() -> SyncRoute
+            else -> HomeRoute
+        }
+    }
+    val startDestination = start ?: return LoadingState()
+
+    val nav = rememberNavController()
+    NavHost(navController = nav, startDestination = startDestination) {
+        composable<OnboardingRoute> { entry ->
+            val route = entry.toRoute<OnboardingRoute>()
+            OnboardingScreen(
+                editing = route.editing,
+                onSaved = { nav.resetTo(SyncRoute) },
+                onCancel = if (route.editing) ({ nav.popBackStack() }) else null,
+            )
+        }
+        composable<SyncRoute> {
+            SyncScreen(
+                onFinished = { nav.resetTo(HomeRoute) },
+                onEditAccount = { nav.navigate(OnboardingRoute(editing = true)) },
+            )
+        }
+        composable<HomeRoute> {
+            HomeScreen(
+                onPlayChannel = { channel ->
+                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name))
+                },
+                onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
+                onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
+                onResync = { nav.resetTo(SyncRoute) },
+                onSignedOut = { nav.resetTo(OnboardingRoute()) },
+            )
+        }
+        composable<MovieDetailRoute> { entry ->
+            MovieDetailScreen(
+                streamId = entry.toRoute<MovieDetailRoute>().streamId,
+                onPlay = { movie ->
+                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension))
+                },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable<PlayerRoute> { entry ->
+            PlayerScreen(route = entry.toRoute<PlayerRoute>(), onExit = { nav.popBackStack() })
+        }
+    }
+}
+
+/** Navigate and clear the whole back stack (e.g. after onboarding, Back should exit, not return). */
+private fun NavHostController.resetTo(route: Any) {
+    navigate(route) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
+    }
+}
