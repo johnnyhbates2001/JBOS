@@ -65,6 +65,11 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // Robolectric runs Android/Compose UI tests on the plain JVM (no emulator needed).
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/previous-compilation-data.bin")
     }
@@ -101,4 +106,13 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // UI tests: D-pad focus behaviour and screenshots, via Robolectric.
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.room.runtime) // tests seed the Room cache directly
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
