@@ -1,0 +1,176 @@
+# JBOS
+
+A personal TV home app for the **Amazon Fire TV Stick**, controlled entirely with the
+remote's D-pad. Phase 1 is a generic **Xtream Codes IPTV player**: you enter your own
+provider's server, username and password, and JBOS syncs the live channels and movies and
+plays them.
+
+JBOS ships with **no content and no credentials**. Everything comes from the account you enter.
+
+| Live TV | Movies | Movie detail |
+|---|---|---|
+| ![Live](docs/screenshots/02_live_channel_focused.png) | ![Movies](docs/screenshots/03_movies_grid.png) | ![Detail](docs/screenshots/06_movie_detail.png) |
+
+*(The screenshots come from the automated UI tests and use fake data.)*
+
+## Repository layout
+
+```
+android/   The Fire TV app (Kotlin, Jetpack Compose for TV). Built in Phase 1.
+server/    Future Raspberry Pi companion server (placeholder).
+pwa/       Future web/PWA client (placeholder).
+docs/      Architecture notes, Xtream API reference, signing guide, screenshots.
+```
+
+Inside `android/`:
+
+| Module | Kind | What it does |
+|---|---|---|
+| `core:xtream` | Plain Kotlin/JVM | Xtream Codes HTTP client and defensive JSON/XMLTV parsing. Knows nothing about Android. |
+| `core:domain` | Plain Kotlin/JVM | App models (Channel, Movie…) and catalog rules (rename, hide, dedupe, sort). |
+| `core:data` | Android library | Room database cache, encrypted credential storage, settings, sync. |
+| `app` | Android app | All screens (Compose for TV), the player (Media3/ExoPlayer) and wiring. |
+
+More detail is in [docs/architecture.md](docs/architecture.md).
+
+## Phase 1 features
+
+- **Onboarding.** Enter server URL, username and password. JBOS checks them with the
+  provider (`player_api.php`) and shows account status, expiry date and max connections.
+- **Sync.** Live and movie categories and streams are downloaded into a local database,
+  with progress. If a sync fails, the previous catalog is kept.
+- **Home** with a top tab bar: Live · Movies · Series (coming later) · Settings. Dark theme,
+  and the focused item scales up.
+- **Live TV.** Categories on the left, channels on the right. OK plays full screen.
+  While watching, **Up/Down** (or CH+/CH−) changes channel within the category.
+- **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
+  opened. If details fail to load, you can still press Play.
+- **Player.** Errors become readable messages with a Retry button, so a bad stream never
+  crashes the app. **Menu** (☰) opens audio track selection. For movies, Left/Right seek
+  10 s and Play/Pause works.
+- **Back** always goes one step back. Focus returns to the channel or movie you came from.
+
+## Building
+
+You need:
+- **JDK 17 or newer.** Android Studio's bundled JDK is fine.
+- **The Android SDK** with platform 35. The easiest route is to install
+  [Android Studio](https://developer.android.com/studio), which installs the SDK for you.
+
+Build the debug APK:
+
+```bash
+cd android
+./gradlew assembleDebug
+# → app/build/outputs/apk/debug/app-debug.apk
+```
+
+If Gradle reports `SDK location not found`, create `android/local.properties`, which is
+git-ignored, with a line such as `sdk.dir=/home/you/Android/Sdk`. Android Studio
+creates this file automatically when you open the `android/` folder.
+
+Run the tests:
+
+```bash
+cd android
+./gradlew :core:xtream:test :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest
+```
+
+- `core:xtream`: API parsing against fake fixture files in `src/test/resources/fixtures/`.
+  This covers odd provider responses: numbers as strings, `null`s, objects instead of
+  lists, a UTF-8 BOM, and error objects.
+- `core:domain`: category and title filtering, deduplication and sorting rules.
+- `app`: D-pad UI tests. They run on your computer with
+  [Robolectric](https://robolectric.org), which simulates Android, so no device is needed.
+  They press real D-pad keys on a simulated 1080p TV and check which element has focus.
+  They also save screenshots to `android/app/build/screenshots/`.
+
+The **debug** build installs as "JBOS Debug" (`dev.jbos.tv.debug`). It can sit next to a
+**release** build ("JBOS", `dev.jbos.tv`). To build a signed release APK, see
+[docs/signing.md](docs/signing.md). Without a keystore, `assembleRelease` produces an
+unsigned APK, which Android will refuse to install.
+
+## Installing on a Fire TV Stick (sideloading)
+
+"Sideloading" means installing an app that doesn't come from the Amazon Appstore.
+
+### 1. Turn on Developer Options
+
+1. On the Fire TV, open **Settings → My Fire TV → About**.
+2. Select your device name (for example, "Fire TV Stick 4K") **seven times**, until it
+   says you're a developer. Older Fire OS versions show Developer Options without this step.
+3. Go back to **My Fire TV → Developer Options** and turn on:
+   - **ADB debugging**, which lets your computer install apps over the network.
+   - **Apps from Unknown Sources**, or on newer Fire OS **Install unknown apps**,
+     allowed for the app you'll install from. This is needed for the Downloader route.
+4. Find the stick's IP address: **Settings → My Fire TV → About → Network**.
+
+### 2a. Install from a computer with ADB
+
+ADB, the Android Debug Bridge, comes with the SDK's **platform-tools**.
+
+```bash
+adb connect 192.168.1.50:5555          # use your stick's IP
+# The TV shows "Allow USB debugging?" – choose "Always allow from this computer" → OK
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+`-r` means "replace": it updates an installed copy and keeps its data. If `adb connect`
+fails, check that the computer and stick are on the same network and ADB debugging is on.
+Running `adb kill-server` and then trying again often helps.
+
+### 2b. Install with the Downloader app (no ADB)
+
+1. On the Fire TV, install **Downloader** (by AFTVnews) from the Appstore.
+2. Allow Downloader to install apps: **Developer Options → Install unknown apps →
+   Downloader → On**.
+3. Make the APK reachable by URL. The simplest way is from your computer on the same Wi-Fi:
+   ```bash
+   cd android/app/build/outputs/apk/debug
+   python3 -m http.server 8000
+   ```
+   You can also attach the APK to a GitHub release and use that link.
+4. In Downloader, enter `http://<your-computer-ip>:8000/app-debug.apk`, then choose
+   **Install** when it finishes. Afterwards, Downloader can delete the APK file.
+
+### 3. Open it
+
+JBOS appears under **Your Apps & Channels**. On Fire OS you may have to choose **See All**
+first. Open it, then hold the Menu button and choose *Move* to put it on the front row.
+
+## Android notes for newcomers
+
+- **Fire TV is Android.** Fire OS 7/8 is Android 9/11. The app targets API 25+
+  (Android 7.1), so older sticks work too.
+- **The launcher entry.** TVs list apps that declare a `LEANBACK_LAUNCHER` intent
+  filter, and they show the 320×180dp `banner` image rather than the icon. Both are in
+  `app/src/main/AndroidManifest.xml`. The placeholder art is generated by
+  `android/tools/generate_branding.py`.
+- **D-pad focus.** On a TV nothing is tapped; one element at a time has *focus*, and the
+  arrows move it. Every screen sets a sensible initial focus. Back returns focus to where
+  you were. Details are in [docs/architecture.md](docs/architecture.md#focus-model).
+- **Credentials.** Your password is encrypted with a key held in the Android Keystore,
+  which never leaves the device. It is never written to logs, and nothing is committed to git.
+  Backups are disabled (`allowBackup=false`), so the data stays on the stick.
+- **Cleartext HTTP.** Many IPTV providers only offer `http://`. Android blocks that by
+  default, so `network_security_config.xml` allows it.
+
+## Known limitations (Phase 1)
+
+- Tested with automated, simulated-TV tests. It has **not yet been run on a real Fire TV
+  or emulator**, so please report anything odd about focus or playback.
+- Typing in text fields uses the Fire TV on-screen keyboard. Moving between fields with
+  the D-pad relies on Compose's built-in TV behaviour.
+- One active account at a time. The database is already keyed per account.
+- Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
+  HLS (`.m3u8`) in **Settings → Live stream format**.
+- Code shrinking (R8) is off. The APK is about 16 MB.
+- Some providers block unknown players. JBOS identifies itself as `JBOS/<version>`
+  (see `AppContainer.USER_AGENT`).
+
+## Roadmap
+
+- **Phase 2+:** series, EPG/TV guide, favourites, continue watching, search, user-defined
+  category rules (regex rename, hide, dedupe, sort), a home "OS" layer, and sync with the
+  Pi server and PWA.
+- The database and rules engine already have hooks for these; see the architecture doc.
