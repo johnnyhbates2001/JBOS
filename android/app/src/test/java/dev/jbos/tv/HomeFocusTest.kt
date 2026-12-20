@@ -167,7 +167,9 @@ class HomeFocusTest {
         compose.awaitText("Continue watching", 5_000)
         compose.awaitText("News 6")
         compose.awaitFocusOn("TV Guide")
-        check(compose.onAllNodes(hasText("Recently added movies")).fetchSemanticsNodes().isNotEmpty())
+        // News 5, watched before News 6, is under Recent channels.
+        compose.awaitText("Recent channels")
+        compose.awaitText("News 5")
     }
 
     @Test
