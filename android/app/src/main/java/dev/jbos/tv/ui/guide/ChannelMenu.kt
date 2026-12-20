@@ -46,6 +46,7 @@ import androidx.tv.material3.Text
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideLink
 import dev.jbos.domain.Channel
+import dev.jbos.domain.ChannelList
 import dev.jbos.domain.rules.GuideMatcher
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.JbosButton
@@ -196,6 +197,87 @@ fun GuideDataDialog(
                         onDone("${channel.name}: guide data back to automatic. Updating the guide…")
                     })
                 }
+                JbosButton("Cancel", onClick = onDismiss)
+            }
+        }
+    }
+}
+
+/**
+ * "Add to list…": the user's lists, ✓ for those holding the channel (OK adds or removes it), and
+ * a box to make a new list with it.
+ */
+@Composable
+fun ListPickerDialog(
+    channelName: String,
+    lists: List<ChannelList>,
+    inLists: Set<Long>,
+    onToggle: (ChannelList, add: Boolean) -> Unit,
+    onCreate: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    var newName by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val first = remember { FocusRequester() }
+        InitialFocus(first)
+        Column(
+            Modifier
+                .width(640.dp)
+                .background(JbosPalette.Panel, RoundedCornerShape(16.dp))
+                .padding(24.dp),
+        ) {
+            Text("Add $channelName to a list", style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(12.dp))
+            if (lists.isEmpty()) {
+                Text("You have no lists yet. Name one below, such as Football or Kids.", style = JbosType.Body, color = JbosPalette.Secondary)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(lists, key = { it.id }) { list ->
+                        val member = list.id in inLists
+                        ListItem(
+                            onClick = { onToggle(list, !member) },
+                            selected = member,
+                            modifier = if (list == lists.first()) Modifier.focusRequester(first) else Modifier,
+                        ) {
+                            Text(if (member) "✓" else "", modifier = Modifier.width(24.dp))
+                            Text(list.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text("${list.channelCount}", style = JbosType.Meta, color = JbosPalette.Secondary)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = { M3Text("New list") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.moveFocus(FocusDirection.Down) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = JbosPalette.Text,
+                    unfocusedTextColor = JbosPalette.Text,
+                    focusedBorderColor = JbosPalette.Focus,
+                    unfocusedBorderColor = JbosPalette.PanelHigh,
+                    focusedLabelColor = JbosPalette.Focus,
+                    unfocusedLabelColor = JbosPalette.Secondary,
+                    cursorColor = JbosPalette.Text,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (lists.isEmpty()) Modifier.focusRequester(first) else Modifier)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionDown -> { focusManager.moveFocus(FocusDirection.Down); true }
+                            Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
+                            else -> false
+                        }
+                    },
+            )
+            Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Make list", onClick = { if (newName.isNotBlank()) onCreate(newName.trim()) }, enabled = newName.isNotBlank())
                 JbosButton("Cancel", onClick = onDismiss)
             }
         }

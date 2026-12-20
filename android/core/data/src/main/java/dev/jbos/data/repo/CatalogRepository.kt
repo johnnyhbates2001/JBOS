@@ -82,10 +82,13 @@ class CatalogRepository(
             ContentType.SERIES -> db.seriesDao().observeInProgress(id, limit = 1).map { it.isNotEmpty() }
             ContentType.LIVE -> flowOf(false)
         }
-        combine(provider, hasResumable) { cats, resumable ->
+        // Live: the user's own channel lists, under Favourites.
+        val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(id) else flowOf(emptyList())
+        combine(provider, hasResumable, lists) { cats, resumable, own ->
             buildList {
                 if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
                 add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
+                own.forEach { add(Category(Category.channelListId(it.listId), type, it.name)) }
                 addAll(cats)
             }
         }
@@ -98,8 +101,13 @@ class CatalogRepository(
 
     fun channels(categoryId: String): Flow<List<Channel>> = perAccount(emptyList()) { id ->
         val r = rules(id, ContentType.LIVE)
+        val listId = Category.channelListOf(categoryId)
         if (categoryId == Category.FAVORITES_ID) {
             db.favoriteDao().observeChannels(id).toCatalog("favourite channels", r, { it.toDomain() }) { items, rules ->
+                items.map { it.renamed(rules) }
+            }
+        } else if (listId != null) {
+            db.channelListDao().observeChannels(id, listId).toCatalog("list channels", r, { it.toDomain() }) { items, rules ->
                 items.map { it.renamed(rules) }
             }
         } else {
@@ -360,8 +368,9 @@ class CatalogRepository(
     suspend fun channelsInCategory(categoryId: String): List<Channel> {
         val id = accounts.currentCredentials().accountId
         val r = rules(id, ContentType.LIVE).first()
-        return if (categoryId == Category.FAVORITES_ID) {
-            val rows = db.favoriteDao().getChannels(id)
+        val listId = Category.channelListOf(categoryId)
+        return if (categoryId == Category.FAVORITES_ID || listId != null) {
+            val rows = if (listId != null) db.channelListDao().getChannels(id, listId) else db.favoriteDao().getChannels(id)
             withContext(Dispatchers.Default) { rows.map { it.toDomain().renamed(r) } }
         } else {
             val rows = db.liveStreamDao().getByCategory(id, categoryId)

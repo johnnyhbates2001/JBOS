@@ -353,3 +353,68 @@ interface SearchDao {
     )
     suspend fun movies(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<VodStreamEntity>
 }
+
+/** The user's own channel lists and their channels. */
+@Dao
+interface ChannelListDao {
+    @Query(
+        "SELECT c.listId, c.name, (SELECT COUNT(*) FROM channel_list_items i WHERE i.listId = c.listId) AS channelCount " +
+            "FROM channel_lists c WHERE c.accountId = :accountId ORDER BY c.sortIndex, c.listId",
+    )
+    fun observeLists(accountId: String): Flow<List<ChannelListRow>>
+
+    @Query("SELECT * FROM channel_lists WHERE accountId = :accountId ORDER BY sortIndex, listId")
+    suspend fun getLists(accountId: String): List<ChannelListEntity>
+
+    @Insert
+    suspend fun insertList(list: ChannelListEntity): Long
+
+    @Query("UPDATE channel_lists SET name = :name WHERE accountId = :accountId AND listId = :listId")
+    suspend fun rename(accountId: String, listId: Long, name: String)
+
+    @Query("UPDATE channel_lists SET sortIndex = :sortIndex WHERE accountId = :accountId AND listId = :listId")
+    suspend fun setListSortIndex(accountId: String, listId: Long, sortIndex: Int)
+
+    @Query("DELETE FROM channel_lists WHERE accountId = :accountId AND listId = :listId")
+    suspend fun deleteList(accountId: String, listId: Long)
+
+    @Query("DELETE FROM channel_list_items WHERE accountId = :accountId AND listId = :listId")
+    suspend fun deleteItems(accountId: String, listId: Long)
+
+    @Query(
+        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
+            "WHERE i.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
+    )
+    fun observeChannels(accountId: String, listId: Long): Flow<List<LiveStreamEntity>>
+
+    @Query(
+        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
+            "WHERE i.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
+    )
+    suspend fun getChannels(accountId: String, listId: Long): List<LiveStreamEntity>
+
+    /** Guide ids of every channel in any list, so the guide keeps their programmes. */
+    @Query(
+        "SELECT DISTINCT l.epgChannelId FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
+            "WHERE i.accountId = :accountId AND l.epgChannelId IS NOT NULL AND l.epgChannelId != ''",
+    )
+    suspend fun epgIdsInLists(accountId: String): List<String>
+
+    @Query("SELECT listId FROM channel_list_items WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun listsContaining(accountId: String, streamId: Long): List<Long>
+
+    @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM channel_list_items WHERE listId = :listId")
+    suspend fun nextItemIndex(listId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertItem(item: ChannelListItemEntity)
+
+    @Query("DELETE FROM channel_list_items WHERE accountId = :accountId AND listId = :listId AND streamId = :streamId")
+    suspend fun deleteItem(accountId: String, listId: Long, streamId: Long)
+
+    @Query("UPDATE channel_list_items SET sortIndex = :sortIndex WHERE listId = :listId AND streamId = :streamId")
+    suspend fun setItemSortIndex(listId: Long, streamId: Long, sortIndex: Int)
+}
+
+/** A channel list with how many channels it holds. */
+data class ChannelListRow(val listId: Long, val name: String, val channelCount: Int)

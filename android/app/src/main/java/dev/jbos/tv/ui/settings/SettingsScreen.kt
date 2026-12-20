@@ -1,5 +1,18 @@
 package dev.jbos.tv.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.window.Dialog
+import dev.jbos.domain.ChannelList
+import dev.jbos.tv.ui.common.InitialFocus
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -52,8 +65,14 @@ fun SettingsScreen(
     onSignedOut: () -> Unit,
 ) {
     val vm = jbosViewModel {
-        SettingsViewModel(accountRepository, settingsStore, catalogRepository, epgRepository) { enabled -> NightlySync.apply(app, enabled) }
+        SettingsViewModel(
+            accountRepository, settingsStore, catalogRepository, epgRepository,
+            applyNightlySync = { enabled -> NightlySync.apply(app, enabled) },
+            library = libraryRepository,
+        )
     }
+    val channelLists by vm.channelLists.collectAsStateWithLifecycle()
+    var renaming by remember { mutableStateOf<ChannelList?>(null) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
     val creds by vm.credentials.collectAsStateWithLifecycle()
@@ -168,6 +187,27 @@ fun SettingsScreen(
             }
         }
 
+        SettingsPanel("Your channel lists") {
+            if (channelLists.isEmpty()) {
+                Hint("Make your own lists, such as Football or Kids: in the guide, hold OK (or press ☰) on a channel, then Add to list….")
+            } else {
+                Hint("Your lists show under ★ Favourites in the guide, and Up / Down in the player stay within them.")
+                channelLists.forEachIndexed { i, list ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${list.name}  ·  ${list.channelCount} ${if (list.channelCount == 1) "channel" else "channels"}",
+                            style = JbosType.BodyStrong,
+                            modifier = Modifier.widthIn(min = 320.dp),
+                        )
+                        JbosButton("▲", onClick = { vm.moveList(list, -1) }, enabled = i > 0)
+                        JbosButton("▼", onClick = { vm.moveList(list, +1) }, enabled = i < channelLists.lastIndex)
+                        JbosButton("Rename", onClick = { renaming = list })
+                        JbosButton("Delete", onClick = { vm.deleteList(list) })
+                    }
+                }
+            }
+        }
+
         SettingsPanel("Live stream format") {
             Hint("MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -190,6 +230,42 @@ fun SettingsScreen(
         SettingsPanel("About") {
             Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
             Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
+        }
+    }
+    renaming?.let { list ->
+        RenameListDialog(list, onRename = { vm.renameList(list, it); renaming = null }, onDismiss = { renaming = null })
+    }
+}
+
+/** Asks for a channel list's new name. */
+@Composable
+private fun RenameListDialog(list: ChannelList, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember(list.id) { mutableStateOf(list.name) }
+    Dialog(onDismissRequest = onDismiss) {
+        val field = remember { FocusRequester() }
+        InitialFocus(field)
+        Column(
+            Modifier.width(560.dp).background(JbosPalette.Panel, JbosShapes.Panel).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Rename ${list.name}", style = JbosType.Headline)
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = JbosPalette.Text,
+                    unfocusedTextColor = JbosPalette.Text,
+                    focusedBorderColor = JbosPalette.Focus,
+                    unfocusedBorderColor = JbosPalette.PanelHigh,
+                    cursorColor = JbosPalette.Text,
+                ),
+                modifier = Modifier.fillMaxWidth().focusRequester(field),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Save", onClick = { onRename(name) }, enabled = name.isNotBlank())
+                JbosButton("Cancel", onClick = onDismiss)
+            }
         }
     }
 }

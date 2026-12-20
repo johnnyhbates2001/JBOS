@@ -6,6 +6,8 @@ import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideState
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.domain.ChannelList
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.data.store.BackgroundSyncRun
 import dev.jbos.data.store.SettingsStore
@@ -34,7 +36,25 @@ class SettingsViewModel(
     private val epg: EpgRepository,
     /** Schedules or cancels the nightly sync job. */
     private val applyNightlySync: (Boolean) -> Unit = {},
+    private val library: LibraryRepository? = null,
 ) : ViewModel() {
+    /** The user's own channel lists, managed here. */
+    val channelLists: StateFlow<List<ChannelList>> = (library?.channelLists() ?: flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun renameList(list: ChannelList, name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { library?.renameChannelList(list.id, name) }
+    }
+
+    fun deleteList(list: ChannelList) {
+        viewModelScope.launch { library?.deleteChannelList(list.id) }
+    }
+
+    fun moveList(list: ChannelList, delta: Int) {
+        viewModelScope.launch { library?.moveChannelList(list.id, delta) }
+    }
+
     val nightlySync: StateFlow<Boolean> = settings.nightlySync.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val lastBackgroundSync: StateFlow<BackgroundSyncRun?> = settings.lastBackgroundSync.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

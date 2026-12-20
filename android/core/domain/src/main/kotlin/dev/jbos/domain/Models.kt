@@ -22,8 +22,18 @@ data class Category(
         private const val VIRTUAL_PREFIX = "jbos:"
         const val FAVORITES_ID = "${VIRTUAL_PREFIX}favorites"
         const val CONTINUE_WATCHING_ID = "${VIRTUAL_PREFIX}continue"
+        private const val LIST_PREFIX = "${VIRTUAL_PREFIX}list:"
+
+        /** The category id of the user's own channel list [listId]. */
+        fun channelListId(listId: Long): String = "$LIST_PREFIX$listId"
+
+        /** The channel list behind [categoryId], or null when it isn't one. */
+        fun channelListOf(categoryId: String?): Long? = categoryId?.removePrefix(LIST_PREFIX)?.takeIf { categoryId.startsWith(LIST_PREFIX) }?.toLongOrNull()
     }
 }
+
+/** One of the user's own channel lists ("Football", "Kids"), shown under Favourites in the guide. */
+data class ChannelList(val id: Long, val name: String, val channelCount: Int = 0)
 
 /** Where to resume a movie. */
 data class ResumePoint(val positionMs: Long, val durationMs: Long) {

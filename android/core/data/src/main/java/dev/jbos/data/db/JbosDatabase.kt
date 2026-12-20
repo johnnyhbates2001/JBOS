@@ -25,8 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedEpisodeEntity::class,
         ChannelFailureEntity::class,
         GuideFeedChannelEntity::class,
+        ChannelListEntity::class,
+        ChannelListItemEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -42,6 +44,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun guideMatchDao(): GuideMatchDao
     abstract fun watchedEpisodeDao(): WatchedEpisodeDao
     abstract fun channelFailureDao(): ChannelFailureDao
+    abstract fun channelListDao(): ChannelListDao
 
     companion object {
         /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */
@@ -120,7 +123,22 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        /** 7 → 8: the user's own channel lists (new tables only). */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_lists` (`listId` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`accountId` TEXT NOT NULL, `name` TEXT NOT NULL, `sortIndex` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_channel_lists_accountId` ON `channel_lists` (`accountId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_list_items` (`listId` INTEGER NOT NULL, `accountId` TEXT NOT NULL, " +
+                        "`streamId` INTEGER NOT NULL, `sortIndex` INTEGER NOT NULL, PRIMARY KEY(`listId`, `streamId`))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

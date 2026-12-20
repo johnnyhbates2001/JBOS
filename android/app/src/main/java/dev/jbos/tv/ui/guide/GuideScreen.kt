@@ -117,8 +117,17 @@ fun GuideScreen(
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
     /** Hold OK on a channel: the menu, with how to add or remove it (the row may disappear), and the favourite being moved. */
-    data class MenuFor(val channel: Channel, val inFavourites: Boolean, val toggleFavorite: () -> Unit)
+    data class MenuFor(
+        val channel: Channel,
+        val inFavourites: Boolean,
+        val toggleFavorite: () -> Unit,
+        /** Inside one of the user's lists: its id, and how to take the channel out of it. */
+        val listId: Long?,
+        val removeFromList: () -> Unit,
+    )
     var channelMenu by remember { mutableStateOf<MenuFor?>(null) }
+    var listPickerFor by remember { mutableStateOf<Pair<Channel, Set<Long>>?>(null) }
+    val channelLists by vm.channelLists.collectAsStateWithLifecycle()
     var guideDataFor by remember { mutableStateOf<Channel?>(null) }
     val container = LocalAppContainer.current
     var movingId by remember { mutableStateOf<Long?>(null) }
@@ -259,22 +268,28 @@ fun GuideScreen(
                         itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
                             val programmes = channel.epgChannelId?.let { currentPage?.programmes?.get(it) }
                             var focused by remember { mutableStateOf(false) }
-                            val removeFavorite = {
-                                if (list.categoryId == Category.FAVORITES_ID) {
-                                    // The row is about to disappear: move focus off it first, or
-                                    // nothing would be focused and the remote would stop working.
-                                    when {
-                                        index < list.channels.lastIndex -> focusManager.moveFocus(FocusDirection.Down)
-                                        index > 0 -> focusManager.moveFocus(FocusDirection.Up)
-                                        else -> categoryEntry.tryFocus()
-                                    }
+                            val listId = Category.channelListOf(list.categoryId)
+                            // The row is about to disappear: move focus off it first, or
+                            // nothing would be focused and the remote would stop working.
+                            val leaveRow = {
+                                when {
+                                    index < list.channels.lastIndex -> focusManager.moveFocus(FocusDirection.Down)
+                                    index > 0 -> focusManager.moveFocus(FocusDirection.Up)
+                                    else -> categoryEntry.tryFocus()
                                 }
+                            }
+                            val removeFavorite = {
+                                if (list.categoryId == Category.FAVORITES_ID) leaveRow()
                                 val added = vm.toggleFavorite(channel)
                                 toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
                             }
                             // Holding OK (or ☰) opens the channel menu: Favourites, Move (in Favourites), Guide data….
                             val toggleFavorite: () -> Unit = {
-                                channelMenu = MenuFor(channel, list.categoryId == Category.FAVORITES_ID, removeFavorite)
+                                channelMenu = MenuFor(channel, list.categoryId == Category.FAVORITES_ID, removeFavorite, listId) {
+                                    leaveRow()
+                                    if (listId != null) vm.setInList(listId, channel, false)
+                                    toast.show("Removed ${channel.name} from ${categories?.firstOrNull { it.id == list.categoryId }?.name ?: "the list"}")
+                                }
                             }
                             val moving = movingId == channel.id
                             GuideRow(
@@ -302,8 +317,8 @@ fun GuideScreen(
                                             // Moving a favourite: Up/Down move it, OK or Back places it.
                                             val down = event.type == KeyEventType.KeyDown
                                             return@onPreviewKeyEvent when (event.key) {
-                                                Key.DirectionUp -> { if (down) vm.moveFavorite(channel, -1, list.channels); true }
-                                                Key.DirectionDown -> { if (down) vm.moveFavorite(channel, +1, list.channels); true }
+                                                Key.DirectionUp -> { if (down) vm.moveFavorite(channel, -1, list.channels, list.categoryId); true }
+                                                Key.DirectionDown -> { if (down) vm.moveFavorite(channel, +1, list.channels, list.categoryId); true }
                                                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back -> {
                                                     if (!down) { movingId = null; toast.show("Placed ${channel.name}") }
                                                     true
@@ -352,13 +367,39 @@ fun GuideScreen(
                     channelMenu = null
                     movingId = channel.id
                     toast.show(MOVE_HINT)
-                }.takeIf { menu.inFavourites },
+                }.takeIf { menu.inFavourites || menu.listId != null },
+                ChannelMenuAction("Remove from this list") {
+                    channelMenu = null
+                    scope.launch { delay(150); menu.removeFromList() }
+                }.takeIf { menu.listId != null },
+                ChannelMenuAction("Add to list…") {
+                    channelMenu = null
+                    scope.launch { listPickerFor = channel to vm.listsContaining(channel) }
+                },
                 ChannelMenuAction("Guide data…") {
                     channelMenu = null
                     guideDataFor = channel
                 },
             ),
             onDismiss = { channelMenu = null },
+        )
+    }
+    listPickerFor?.let { (channel, inLists) ->
+        ListPickerDialog(
+            channelName = channel.name,
+            lists = channelLists,
+            inLists = inLists,
+            onToggle = { list, add ->
+                listPickerFor = null
+                vm.setInList(list.id, channel, add)
+                toast.show(if (add) "Added ${channel.name} to ${list.name}" else "Removed ${channel.name} from ${list.name}")
+            },
+            onCreate = { name ->
+                listPickerFor = null
+                vm.createListWith(name, channel)
+                toast.show("Made the list $name, with ${channel.name}")
+            },
+            onDismiss = { listPickerFor = null },
         )
     }
     guideDataFor?.let { channel ->

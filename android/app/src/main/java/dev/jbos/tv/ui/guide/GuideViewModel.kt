@@ -12,6 +12,7 @@ import dev.jbos.data.repo.GuideState
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Channel
+import dev.jbos.domain.ChannelList
 import dev.jbos.data.repo.epgIds
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
@@ -33,7 +34,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** The channels of one category. */
-data class ChannelList(val categoryId: String, val channels: List<Channel>)
+data class GuideChannels(val categoryId: String, val channels: List<Channel>)
 
 /** Programmes for the channels of one category, inside one time window. */
 data class GuidePage(val categoryId: String, val windowStartMs: Long, val programmes: Map<String, List<EpgProgramme>>)
@@ -70,9 +71,31 @@ class GuideViewModel(
     val failedIds: StateFlow<Set<Long>> = library.failedChannelIds()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    /** Moves [channel] one place up (−1) or down (+1) in Favourites, as shown in [shown]. */
-    fun moveFavorite(channel: Channel, delta: Int, shown: List<Channel>) {
-        viewModelScope.launch { library.moveFavorite(ContentType.LIVE, shown.map { it.id }, channel.id, delta) }
+    /** Moves [channel] one place up (−1) or down (+1) in Favourites or in one of the user's lists, as shown in [shown]. */
+    fun moveFavorite(channel: Channel, delta: Int, shown: List<Channel>, categoryId: String = Category.FAVORITES_ID) {
+        val listId = Category.channelListOf(categoryId)
+        viewModelScope.launch {
+            if (listId != null) library.moveInChannelList(listId, shown.map { it.id }, channel.id, delta)
+            else library.moveFavorite(ContentType.LIVE, shown.map { it.id }, channel.id, delta)
+        }
+    }
+
+    /** The user's own channel lists. */
+    val channelLists: StateFlow<List<ChannelList>> = library.channelLists()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    suspend fun listsContaining(channel: Channel): Set<Long> = library.listsContaining(channel.id)
+
+    fun setInList(listId: Long, channel: Channel, inList: Boolean) {
+        viewModelScope.launch { library.setInChannelList(listId, channel.id, inList) }
+    }
+
+    /** Creates a list called [name] holding [channel]. */
+    fun createListWith(name: String, channel: Channel) {
+        viewModelScope.launch {
+            val listId = library.createChannelList(name)
+            library.setInChannelList(listId, channel.id, true)
+        }
     }
 
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
@@ -92,17 +115,17 @@ class GuideViewModel(
             ?: cats.first().id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val channels: StateFlow<ChannelList?> = selectedCategoryId
+    val channels: StateFlow<GuideChannels?> = selectedCategoryId
         .debounce(120)
         .distinctUntilChanged()
         .flatMapLatest { id ->
-            if (id == null) flowOf<ChannelList?>(null)
+            if (id == null) flowOf<GuideChannels?>(null)
             else flow {
                 emit(null)
                 // Channels that failed recently are hidden when the user asked for that, else greyed out.
                 emitAll(
                     combine(repo.channels(id), library.failedChannelIds(), repo.hideDeadChannels()) { list, failed, hide ->
-                        ChannelList(id, if (hide) list.filterNot { it.id in failed } else list)
+                        GuideChannels(id, if (hide) list.filterNot { it.id in failed } else list)
                     },
                 )
             }

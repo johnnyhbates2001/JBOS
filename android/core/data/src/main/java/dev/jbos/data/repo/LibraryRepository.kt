@@ -1,5 +1,7 @@
 package dev.jbos.data.repo
 
+import dev.jbos.data.db.ChannelListEntity
+import dev.jbos.data.db.ChannelListItemEntity
 import dev.jbos.data.db.FavoriteEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
@@ -9,6 +11,7 @@ import dev.jbos.data.db.WatchedEpisodeEntity
 import dev.jbos.data.db.ChannelFailureEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
+import dev.jbos.domain.ChannelList
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Episode
 import dev.jbos.domain.ResumePoint
@@ -68,6 +71,69 @@ class LibraryRepository(
         db.withTransaction {
             updated.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
         }
+        return true
+    }
+
+    // ---- The user's own channel lists ----
+
+    /** The user's channel lists, in their order. */
+    fun channelLists(): Flow<List<ChannelList>> = perAccount(emptyList()) { id ->
+        db.channelListDao().observeLists(id).map { rows -> rows.map { ChannelList(it.listId, it.name, it.channelCount) } }
+    }
+
+    /** Creates a list at the end; returns its id. */
+    suspend fun createChannelList(name: String): Long {
+        val id = accountId()
+        val dao = db.channelListDao()
+        val listId = dao.insertList(ChannelListEntity(accountId = id, name = name.trim(), sortIndex = dao.getLists(id).size))
+        JbosLog.i(TAG, "Channel list $listId created")
+        return listId
+    }
+
+    suspend fun renameChannelList(listId: Long, name: String) = db.channelListDao().rename(accountId(), listId, name.trim())
+
+    suspend fun deleteChannelList(listId: Long) {
+        val id = accountId()
+        db.withTransaction {
+            db.channelListDao().deleteItems(id, listId)
+            db.channelListDao().deleteList(id, listId)
+        }
+        JbosLog.i(TAG, "Channel list $listId deleted")
+    }
+
+    /** Moves list [listId] by [delta] places (−1 = up). */
+    suspend fun moveChannelList(listId: Long, delta: Int): Boolean {
+        val id = accountId()
+        val dao = db.channelListDao()
+        val order = dao.getLists(id).map { it.listId }
+        val from = order.indexOf(listId)
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (from < 0 || to == from) return false
+        val updated = order.toMutableList().apply { add(to, removeAt(from)) }
+        db.withTransaction { updated.forEachIndexed { index, list -> dao.setListSortIndex(id, list, index) } }
+        return true
+    }
+
+    /** The lists [streamId] is in. */
+    suspend fun listsContaining(streamId: Long): Set<Long> = db.channelListDao().listsContaining(accountId(), streamId).toSet()
+
+    /** Adds [streamId] to the end of list [listId], or removes it. */
+    suspend fun setInChannelList(listId: Long, streamId: Long, inList: Boolean) {
+        val id = accountId()
+        val dao = db.channelListDao()
+        if (inList) dao.insertItem(ChannelListItemEntity(listId, id, streamId, dao.nextItemIndex(listId)))
+        else dao.deleteItem(id, listId, streamId)
+        JbosLog.i(TAG, "${if (inList) "Added" else "Removed"} channel $streamId ${if (inList) "to" else "from"} list $listId")
+    }
+
+    /** Moves [streamId] by [delta] places within list [listId], whose channels are shown in [order]. */
+    suspend fun moveInChannelList(listId: Long, order: List<Long>, streamId: Long, delta: Int): Boolean {
+        val from = order.indexOf(streamId)
+        if (from < 0) return false
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (to == from) return false
+        val updated = order.toMutableList().apply { add(to, removeAt(from)) }
+        db.withTransaction { updated.forEachIndexed { index, item -> db.channelListDao().setItemSortIndex(listId, item, index) } }
         return true
     }
 

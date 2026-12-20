@@ -180,6 +180,24 @@ data class GuideMatchEntity(
     val providerGuideId: String? = null,
 )
 
+/** The user's own channel lists, per account, in [sortIndex] order. */
+@Entity(tableName = "channel_lists", indices = [Index(value = ["accountId"])])
+data class ChannelListEntity(
+    @PrimaryKey(autoGenerate = true) val listId: Long = 0,
+    val accountId: String,
+    val name: String,
+    val sortIndex: Int,
+)
+
+/** A channel in one of the user's lists, in [sortIndex] order. */
+@Entity(tableName = "channel_list_items", primaryKeys = ["listId", "streamId"])
+data class ChannelListItemEntity(
+    val listId: Long,
+    val accountId: String,
+    val streamId: Long,
+    val sortIndex: Int,
+)
+
 /** One channel of the guide feed (id and name), kept from the last import for picking by hand. */
 @Entity(tableName = "guide_feed_channels", primaryKeys = ["accountId", "guideId"])
 data class GuideFeedChannelEntity(

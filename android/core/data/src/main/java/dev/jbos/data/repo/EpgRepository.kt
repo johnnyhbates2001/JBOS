@@ -295,6 +295,7 @@ class EpgRepository(
         val ids = HashSet<String>()
         categoryIds.chunked(SQL_CHUNK).forEach { ids += db.epgDao().epgIdsInCategories(accountId, it) }
         db.favoriteDao().getChannels(accountId).mapNotNullTo(ids) { it.epgChannelId?.takeIf { id -> id.isNotBlank() } }
+        ids += db.channelListDao().epgIdsInLists(accountId)
         return ids
     }
 
