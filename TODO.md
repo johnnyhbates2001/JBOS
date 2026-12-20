@@ -572,6 +572,121 @@ captions. Check that the images contain only the tests' fake data.
 
 **Done when:** the README shows the current app.
 
+## 36. Fill in missing guide data by matching channel names `[ ]`
+
+**Why:** many channels show "No guide information" because the provider doesn't link them to
+a guide entry. In the owner's catalog, 49,448 of 57,852 channels (85%) have no
+`epg_channel_id` (checked December 2026; many sit in hidden categories, so count the visible
+ones first). Better coverage helps the guide, On now, the channel banner, guide search
+(item 28) and "Coming up for you" (item 29).
+
+**What we know:**
+- `EpgRepository.import` streams the provider's XMLTV feed and keeps programmes only for
+  `wantedChannelIds`: the guide ids of visible channels and favourites. Channels without
+  an id are never considered.
+- `XmltvParser` already reads each feed channel's id, first `display-name` and icon
+  (`XmltvChannel`).
+
+**Plan:**
+1. During import, also collect the feed's channel list (id, display name). It's small next
+   to the programmes.
+2. Match visible channels that have no guide id (or an id missing from the feed) by name: a
+   pure `core:domain` rule that normalises both sides. Drop country tags ("UK:", "UK |"),
+   quality tags (HD/FHD/4K/ᴴᴰ, reusing `QualityDedupe`), "RAW" and punctuation, then
+   compare exactly, with a token-based fallback. Match only when exactly one feed channel
+   fits; never guess between two.
+3. Store matches in a new table (`guide_matches`: account, stream id → guide id, source
+   auto/manual; Room migration), and treat them like provider ids when importing and in
+   `nowNext`/`programmes`.
+4. In the guide, hold OK or ☰ on a channel → **Guide data…** shows the current match, lets the
+   user pick another feed channel from a search list, or turn it off. Manual choices always
+   win and survive syncs.
+5. Log the result: "Guide: matched N of M channels without guide ids".
+
+**Done when:** unit tests cover the name normalisation and the ambiguity rules, and on the TV
+noticeably more visible channels show programmes. Record the before and after counts here.
+
+## 37. Faster channel changes `[ ]`
+
+**Why:** how quickly a channel starts is what makes live TV feel good or sluggish.
+
+**What we know:** the player uses ExoPlayer's default `LoadControl` (no custom buffer
+settings in `PlayerViewModel`). By default it waits for a few seconds of buffered video
+before starting. The log records each start: "Ready to play after N ms" (`JbosLog`, tag
+Player).
+
+**Plan:**
+1. Measure first: collect "Ready to play" times for 20 or so channel changes on the TV
+   (ask before installing a build).
+2. For live TV, use a `DefaultLoadControl` that starts sooner, e.g.
+   `bufferForPlaybackMs` ≈ 500–1000 ms, and a moderate rebuffer threshold so a stall
+   doesn't restart too eagerly. Keep the defaults for movies and episodes, where a larger
+   buffer avoids stutter. The player is built once per screen, so either pick the control
+   by `route.kind` or use settings that suit both.
+3. Look at other delays on the way: the 350 ms zap debounce in `zap()` (fine for rapid
+   presses, but a single press could tune at once), and `.ts` vs `.m3u8` (the Settings
+   live format) for start time.
+4. Measure again, and record the before and after medians here.
+
+**Done when:** the median channel start time is measurably lower on the TV, with no increase
+in rebuffering during normal viewing.
+
+## 38. Live preview in the guide `[ ]`
+
+**Why:** to see what's on before committing, like a cable box guide.
+
+**Plan:**
+- After focus rests on a guide row for about 1 s, play that channel muted (or with sound,
+  decide when building) in a small 16:9 window in the guide's top-right, where the info
+  panel's empty space is. Moving on cancels it, and a new rest starts the next one.
+- The 2018 Stick can only decode one video at a time. Use **one** player, owned somewhere
+  that outlives the guide→player navigation (e.g. a shared app-level holder), so OK hands
+  the playing stream over to full screen without restarting. Release it when leaving the
+  guide without playing.
+- Respect the provider's connection limit: the preview counts as a stream. Never run two at
+  once.
+- A setting can turn previews off. It depends on item 37 to feel quick.
+
+**Open questions:** sound on or off in the preview. How the hand-over works with
+`PlayerViewModel` owning its `ExoPlayer` (that needs a refactor).
+
+**Done when:** resting on a channel previews it within about 2 s, and OK goes full screen
+without a visible restart.
+
+## 39. Clear "too many devices" message `[ ]`
+
+**Why:** when the account's connection limit is reached, the provider refuses the stream, and
+the app shows a generic error.
+
+**What we know:** `AccountStatus` has `activeConnections` and `maxConnections` (from
+`player_api.php`). `PlaybackErrors.describe` turns playback errors into messages.
+
+**Plan:**
+- When a stream fails with an HTTP error typical of the limit (often 403, 458, 509 or a
+  closed connection; check what this provider actually returns), refresh the account
+  status. If active ≥ max, show: "Your account is already streaming on another device
+  (1 of 1). Stop it there, then press Retry."
+- Settings → Account shows "Streams in use: 1 of 2".
+- Make the message decision a pure function and unit-test it.
+
+**Done when:** a refused stream with a full connection count shows the clear message.
+Reproduce it on the TV by playing on a second device, with the owner's OK.
+
+## 40. Navigation sounds and polish `[ ]`
+
+**Why:** small touches make the app feel finished, like the Fire TV's own menus.
+
+**Plan:**
+- Soft click sounds when moving focus and selecting, using the system's sound effects
+  (`View.playSoundEffect` / `AudioManager.playSoundEffect`, which respect the device's
+  own sound setting), or short bundled sounds. Settings has an on/off switch.
+- Smoother transitions between screens (fade or slide in the NavHost), and between the
+  home page and sections. Keep animations light; check frame rate on the Stick.
+- Keep this cheap: no sound while scrolling fast, and no sounds in the player.
+
+**Done when:** moving around makes subtle sounds (switchable off), and screen changes animate
+smoothly on the TV.
+
 ---
 
 ## Ideas (not agreed yet)
