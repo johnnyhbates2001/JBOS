@@ -306,6 +306,130 @@ and compiles it; ask the owner first).
 
 **Done when:** timings are recorded and nothing at launch blocks the first frame.
 
+## 20. Channel list over live TV `[ ]`
+
+**Why:** to change channel without leaving the picture and going back to the guide.
+
+**Plan:**
+- During live TV, **OK** opens a slim panel on the left over the video, listing the current
+  zapping category's channels: logo, number, name, what's on and progress (`epg.nowNext`).
+  Focus starts on the playing channel. Up/Down moves, OK tunes and closes, Back closes,
+  Left switches category (a second column).
+- OK today opens the controls (Audio, Subtitles, Favourite). Move those to Down, or to a
+  row at the bottom of the panel. Decide when building and update the key map in the
+  `PlayerScreen` doc comment and the README.
+- Use `FocusMemory`/`restoreFocus` for the list (never `focusRestorer` on lazy lists; see
+  `docs/architecture.md`).
+
+**Done when:** a Robolectric test opens the panel, moves down two channels, tunes one, and
+the panel closes with the new channel playing.
+
+## 21. New episodes badge `[ ]`
+
+**Why:** to notice when a series you're watching gets new episodes.
+
+**Plan:**
+- Series details (episodes) are fetched on demand, not during sync. For series in
+  `series_progress` (and favourite series), store the known episode count when details are
+  loaded. After each sync (and in the nightly sync, item 16), refetch details for those
+  series only and compare. Keep the number of requests small; there may be dozens.
+- Mark series with new episodes with a "New episodes" badge on their poster, and show a
+  "New episodes" row on the home page. Opening the series clears the badge.
+- The series list's `lastModifiedEpochSec` can decide which series need refetching.
+
+**Done when:** a series whose episode count grows after a sync shows the badge and the home
+row, and opening it clears both.
+
+## 22. Guide paging `[ ]`
+
+**Why:** in the guide, Left/Right step one programme at a time, which is slow for looking
+ahead to tonight.
+
+**Plan:** in the guide grid, **Fast-forward** jumps the time window 2 hours ahead, and
+**Rewind** 2 hours back (not before now, unless catch-up from item 1 applies).
+**Play/Pause** jumps back to now. The focused channel stays the same. Show the window's day
+when it isn't today ("Tomorrow 20:00"). `GuideViewModel` already has the window
+(`windowStart`) and the cursor logic.
+
+**Done when:** a Robolectric test pages ahead and back and returns to now with Play.
+
+## 23. Switch between the provider's server URLs `[ ]`
+
+**Why:** the owner's provider gave three server URLs that accept the same username and
+password. When one is slow or down, switching should take a couple of presses, without
+re-syncing or losing anything.
+
+**What we know (important):** `XtreamCredentials.accountId` is
+`"host:port/username"`, and every table and setting is keyed by it. Changing the URL through
+"Change account" today creates a **new** account: a full sync, with favourites, resume
+points, series progress and learned markers left behind under the old id.
+
+**Plan:**
+- Store an account's id separately from its URL. When an account is first saved, its id is
+  fixed (the current formula, so existing data keeps working). The account then holds a list
+  of server URLs and which one is active. Requests use the active URL, and the id never
+  changes. This touches `CredentialStore`/`AccountRepository` (encrypted storage) and
+  needs a careful migration of the saved credentials.
+- Settings → Account: list the URLs with the active one marked. **Add URL** checks it with
+  `player_api.php` before saving. **Use this one** switches. **Remove** removes it. A
+  **Test all** button shows each URL's response time.
+- In the player's error panel (and after item 2's retries fail), offer **Try another
+  server**, which switches to the next URL and retries.
+- Check first that the URLs really are mirrors of the same panel: the same stream ids, so
+  the cached catalog stays valid. If they aren't, switching needs a sync and this plan
+  changes.
+
+**Done when:** switching URL keeps favourites, Continue watching and the catalog without a
+sync, and playback uses the new URL. Unit-test the credential migration.
+
+## 24. Pause screen `[ ]`
+
+**Why:** a frozen frame for a long time is ugly and harder on the screen.
+
+**Plan:** after 5 minutes paused (movies and episodes; live too if paused), dim the picture
+and show the title, the episode, the time left ("47 min left"), the clock and "Press ▶ to
+continue". Any key wakes it. Fade in slowly.
+
+**Done when:** pausing for 5 minutes shows the screen, and any key brings back the normal
+paused player.
+
+## 25. Programme details in the live player `[ ]`
+
+**Why:** the channel banner shows only the titles of what's on now and next.
+
+**Plan:** add **More info** to the live controls (or Down while the banner is showing). It
+opens a panel with the full description, times and progress of the programme on now, and
+the next one. The data comes from `EpgRepository`, as in the guide's `InfoPanel`. Back
+closes it.
+
+**Done when:** the panel shows the guide's description for the current programme.
+
+## 26. Trakt sync `[ ]`
+
+**Why:** track watched movies and episodes with Trakt (trakt.tv), a free service many TV apps
+use. It brings in history from other apps, makes watched ticks (item 8) and Continue
+watching smarter, and keeps history if the app is reinstalled.
+
+**Privacy:** this sends the owner's viewing history to Trakt. The owner agreed to the idea;
+confirm again before sending anything, and make it opt-in in Settings.
+
+**Plan:**
+- Sign in with Trakt's device-code flow (show a code, enter it on a phone). That needs a
+  Trakt API app (client id and secret). Ask the owner to create one, and keep the secret
+  out of the repo, like the signing key.
+- Matching: IPTV titles need mapping to Trakt items. Use TMDB/IMDb ids when the provider
+  supplies them (`get_vod_info`/`get_series_info` often include `tmdb_id`), else a title
+  and year search. Keep unmatched items local.
+- Scrobble start, pause and stop for movies and episodes. Optionally import watched history
+  and Trakt progress into watched ticks and Continue watching.
+- Per profile (item 10): each profile connects its own Trakt account, or none.
+
+**Open questions:** whether to import Trakt progress for things watched elsewhere into
+Continue watching (it only helps if the provider has the same title).
+
+**Done when:** watching a movie to the end marks it watched on Trakt, and an episode watched
+elsewhere shows as watched in JBOS.
+
 ---
 
 ## Ideas (not agreed yet)
