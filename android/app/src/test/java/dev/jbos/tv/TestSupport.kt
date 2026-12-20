@@ -40,6 +40,7 @@ val TEST_CREDS = XtreamCredentials.create("http://jbos-test.invalid", "demo", "d
 fun seededContainer(): AppContainer = runBlocking {
     val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)
     container.episodeLookup = { _, _ -> null } // never TVmaze from tests
+    container.movieGenreLookup = null // nor TMDB
     // Most tests are about the provider's categories; GenreCategoriesTest switches genres on.
     container.settingsStore.setProviderCategories(TEST_CREDS.accountId, true)
     container.credentialStore.save(TEST_CREDS)

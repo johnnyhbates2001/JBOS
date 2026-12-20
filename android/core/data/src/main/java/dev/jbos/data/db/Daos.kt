@@ -473,3 +473,34 @@ data class ChannelNameRow(val streamId: Long, val categoryId: String?, val name:
 
 /** A show's category and genre string, without the rest of the row. */
 data class SeriesGenreRow(val seriesId: Long, val categoryId: String?, val genre: String?, val lastModifiedEpochSec: Long?)
+
+/** A film to look up on TMDB. */
+data class MovieToLookUp(val streamId: Long, val name: String, val year: Int?)
+
+/** A film row with its TMDB genres, if looked up. */
+data class VodWithGenres(@androidx.room.Embedded val vod: VodStreamEntity, val genres: String?)
+
+@Dao
+interface MovieGenreDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<MovieGenreEntity>)
+
+    /** Newest films in [categoryIds] not looked up yet, or with no match last checked before [retryBefore]. */
+    @Query(
+        "SELECT v.streamId, v.name, v.year FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
+            "WHERE v.accountId = :accountId AND (g.streamId IS NULL OR (g.genres = '' AND g.checkedAtEpochMs < :retryBefore)) " +
+            "AND v.categoryId IN (:categoryIds) ORDER BY v.addedEpochSec DESC LIMIT :limit",
+    )
+    suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int, retryBefore: Long): List<MovieToLookUp>
+
+    /** Newest films in [categoryIds], or anywhere with TMDB genres matching [pattern], with their genres. */
+    @Query(
+        "SELECT v.*, g.genres AS genres FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
+            "WHERE v.accountId = :accountId AND (v.categoryId IN (:categoryIds) OR g.genres LIKE :pattern) ORDER BY v.addedEpochSec DESC LIMIT :limit",
+    )
+    suspend fun inGenre(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
+
+    /** The distinct genre sets found so far: which genres have films. */
+    @Query("SELECT DISTINCT genres FROM movie_genres WHERE accountId = :accountId AND genres != ''")
+    fun observeGenreSets(accountId: String): Flow<List<String>>
+}

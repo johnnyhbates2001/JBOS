@@ -36,6 +36,12 @@ android {
         versionCode = gitCommitCount
         // Bump by hand for notable releases. Settings → About shows "versionName (versionCode)".
         versionName = "0.2.0"
+        // The owner's TMDB key for film genres (TODO 43), from the git-ignored local.properties
+        // ("tmdb.apiKey=…"). Empty means no TMDB lookups.
+        val localProps = Properties().apply {
+            rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+        }
+        buildConfigField("String", "TMDB_API_KEY", "\"" + localProps.getProperty("tmdb.apiKey", "").trim() + "\"")
     }
 
     signingConfigs {

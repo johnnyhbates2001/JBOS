@@ -34,6 +34,13 @@ class JbosApp : Application(), SingletonImageLoader.Factory, Configuration.Provi
                 "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         )
         container = AppContainer(this)
+        // Carry on looking films' genres up on TMDB once startup has settled (nothing without a key).
+        if (container.movieGenreLookup != null) {
+            container.appScope.launch {
+                kotlinx.coroutines.delay(30_000)
+                container.movieGenres.fetch()
+            }
+        }
         // Keep the nightly sync scheduled (or cancelled) as Settings says.
         container.appScope.launch {
             runCatching { NightlySync.apply(this@JbosApp, container.settingsStore.nightlySync.first()) }

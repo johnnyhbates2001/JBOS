@@ -75,11 +75,21 @@ class AppContainer(
     val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
         dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
     }
+    /** TMDB genre ids for a film (title and year only); null without the owner's key. Tests replace it. */
+    var movieGenreLookup: (suspend (String, Int?) -> List<Int>?)? =
+        BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { key ->
+            val tmdb = dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, key)
+            ({ title, year -> tmdb.movieGenreIds(title, year) })
+        }
+    val movieGenres: dev.jbos.data.repo.MovieGenreRepository by lazy {
+        dev.jbos.data.repo.MovieGenreRepository(database, accountRepository, catalogRepository, movieGenreLookup)
+    }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
             epgRepository.refresh()
             appScope.launch { runCatching { catalogRepository.checkNewEpisodes() } } // the "New episodes" badge
+            appScope.launch { movieGenres.fetch() } // films' genres from TMDB, for new films
         })
     }
     /** Whether there is an internet connection: drives the offline banner, and holds back network work. */

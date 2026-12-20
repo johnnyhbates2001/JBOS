@@ -145,6 +145,22 @@ enum class Genre(val type: ContentType, val label: String, internal val words: L
             }
         }
 
+        /** TMDB's film genre ids -> JBOS genres. History, music and TV-film have no genre of their own. */
+        fun fromTmdb(ids: List<Int>): Set<Genre> = ids.mapNotNull { TMDB[it] }.toSet()
+
+        private val TMDB = mapOf(
+            28 to ACTION, 12 to ACTION, 10752 to ACTION, 37 to ACTION,
+            35 to COMEDY, 18 to DRAMA, 53 to THRILLER, 9648 to THRILLER, 27 to HORROR,
+            878 to SCIFI, 14 to SCIFI, 10749 to ROMANCE, 80 to CRIME, 99 to DOCUMENTARY,
+            16 to ANIMATION, 10751 to KIDS,
+        )
+
+        /** Stored form of a film's genres: "|ACTION|COMEDY|" (so a LIKE '%|ACTION|%' finds it); "" for none. */
+        fun encode(genres: Set<Genre>): String = if (genres.isEmpty()) "" else genres.joinToString("|", "|", "|") { it.name }
+
+        fun decode(stored: String?): Set<Genre> =
+            stored.orEmpty().split('|').mapNotNull { n -> entries.firstOrNull { it.name == n } }.toSet()
+
         private const val PREFIX = "jbos:genre:"
     }
 }

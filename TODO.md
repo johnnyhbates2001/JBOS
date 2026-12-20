@@ -888,9 +888,15 @@ them after a sync and a guide update.
   0.05 s, series genres about 4 s on first build. Home builds them in the background 3 s after
   it opens, and they are kept until the categories change.
 
-**Left:** film genres only come from category names, so films in "NETFLIX MOVIES"-style
-categories are only under Recently added. TMDB lookups (step 2) need the owner's key; the
-series index could be stored in Room after a sync instead of built on first use.
+**TMDB film genres (commit "Film genres from TMDB"):** the owner wants genres to follow the
+film, not the provider's category. `MovieGenreRepository` looks films in shown categories up on
+TMDB (title and year only, newest first, one lookup per set of copies, about 12 a second, up
+to 3,000 a run) after startup and after each sync, and stores them in `movie_genres`
+(database v11). A film's own genres decide its genre lists; films TMDB doesn't know fall back
+to their category's name. The key goes in `android/local.properties` as `tmdb.apiKey=…`.
+
+**Left:** the owner's TMDB key (they have an account). The series index could be stored in Room
+after a sync instead of built on first use.
 
 **Why:** the provider's categories are groupings by source and country ("UK| SKY CINEMA ᴴᴰ/ᴿᴬᵂ",
 "HBO MAX (ADULT SWIM)", "ENGLISH KIDS"), which don't help when exploring. The owner wants
