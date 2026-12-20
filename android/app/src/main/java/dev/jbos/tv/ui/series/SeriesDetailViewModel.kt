@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.SeriesVersion
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Episode
 import dev.jbos.domain.ResumePoint
@@ -26,6 +27,8 @@ data class SeriesDetailState(
     val details: SeriesDetails? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    /** Other copies of this show in the user's languages, this one included (TODO 48). */
+    val versions: List<SeriesVersion> = emptyList(),
 )
 
 /** What the main button does: carry on where the user left off, or start at the beginning. */
@@ -71,6 +74,10 @@ class SeriesDetailViewModel(
     fun load() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, series = it.series ?: repo.seriesItem(seriesId)) }
+            if (_state.value.versions.isEmpty()) {
+                val versions = runCatching { repo.seriesVersions(seriesId) }.getOrDefault(emptyList())
+                _state.update { it.copy(versions = versions) }
+            }
             try {
                 val details = repo.seriesDetails(seriesId)
                 _state.update { it.copy(details = details, series = details.series, loading = false) }

@@ -115,10 +115,15 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   hours, with the channel and time. OK on one that's on now plays it; on a later one, it says
   when it starts.
 - **Movies.** Poster grid per category, with one poster per film even when the provider lists
-  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). The detail
-  screen loads plot, cast and so on when opened (if that fails, you can still press Play)
-  and lists the film's **Versions**. Picking one opens it, and the grid shows that copy from
-  then on. Favourites and resume points stay with the copy you used.
+  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). JBOS picks the
+  copy: English or untagged first, then other languages you show, never a cinema recording
+  (CAM/TS) when there's another, a format you haven't hidden, and one with a poster. Copies
+  in languages you hide don't appear at all. The detail screen loads plot, cast and so on
+  when opened (if that fails, you can still press Play); **Other versions** lists the other
+  copies in your languages. Picking one opens it, and the grid shows that copy from then on.
+  Search, Favourites and Continue watching show each film once too.
+- **TV Shows.** The same: each show appears once (Rick and Morty, not nine Rick and Mortys),
+  with the other copies under **Other versions** on its page.
 - **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
   A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
   to Favourites too (Continue watching keeps most recent first).
@@ -154,7 +159,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   progress bar and the time left. The detail screen offers **Resume** and **Play from
   start**.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
-  `AR|` or `DE - ` category at once) or single categories, separately for Live and Movies.
+  `AR|` or `DE - ` category at once, and categories named by country, such as `GERMANY KINDER` or
+  `TURKISH SERIES`) or single categories, separately for Live and Movies.
   Hold OK (or press ☰) on a country to **show only that country**: other countries are
   hidden, including ones the provider adds later, while themes (`4K|`, Christmas,
   Tennis…) and untagged categories (NETFLIX, DISNEY+…) stay. **Show all** undoes

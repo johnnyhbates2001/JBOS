@@ -25,6 +25,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -71,7 +75,10 @@ fun SeriesDetailScreen(
     /** The episode, where to start, and the series (for the player's title). */
     onPlay: (Episode, Long, Series) -> Unit,
     onBack: () -> Unit,
+    /** Another copy of the same show was picked: show its page instead. */
+    onOpenVersion: (Long) -> Unit = {},
 ) {
+    var showVersions by remember { mutableStateOf(false) }
     val vm = jbosViewModel(key = "series-$seriesId") { SeriesDetailViewModel(seriesId, catalogRepository, libraryRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -172,6 +179,25 @@ fun SeriesDetailScreen(
                         selected = isFavorite,
                         modifier = if (target == null && state.error == null) Modifier.focusRequester(playFocus) else Modifier,
                     )
+                    // Other copies in the user's languages (TODO 48), behind a button.
+                    if (state.versions.size > 1) {
+                        JbosButton("Other versions", onClick = { showVersions = !showVersions }, selected = showVersions)
+                    }
+                }
+                if (showVersions && state.versions.size > 1) {
+                    Row(
+                        Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        state.versions.forEach { version ->
+                            val current = version.series.id == series.id
+                            JbosButton(
+                                listOfNotNull(version.label, version.categoryName).joinToString("  ·  "),
+                                onClick = { if (!current) onOpenVersion(version.series.id) },
+                                selected = current,
+                            )
+                        }
+                    }
                 }
             }
 

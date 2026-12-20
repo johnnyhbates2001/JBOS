@@ -57,27 +57,90 @@ object CategoryGroups {
 
     // "EN - ACTION", "PT/BR - NETFLIX": a short UPPER-CASE tag, then " - ". Case-sensitive, so
     // a title such as "Top - Ten" doesn't become a group.
-    private val dashPrefix = Regex("""^\s*([A-Z0-9]{2,4}(?:/[A-Z0-9]{2,4})?)\s+-\s""")
+    // "AR-SUBS - …" and "AR-IN-S - …" (a language tag with suffixes) are allowed too.
+    private val dashPrefix = Regex("""^\s*([A-Z0-9]{2,4}(?:[/-][A-Z0-9]{1,5}){0,2})\s+-\s""")
+
+    // "PT/BR SERIE": a pair of country codes, then a space.
+    private val pairPrefix = Regex("""^\s*([A-Z]{2,4}/[A-Z]{2,4})\s""")
 
     // Untagged categories that are still clearly one language: names in Arabic script, and the
     // Nordic words providers use instead of a tag ("SVENSKA BARN", "VIAPLAY ÍSLANDS KRAKKAR").
     private val arabicScript = Regex("""[\u0600-\u06FF]""")
-    private val nordicWords = setOf("NORDIC", "SVENSKA", "DANSKE", "NORGE", "SUOMEN", "ÍSLANDS")
+    private val nordicWords = setOf(
+        "NORDIC", "SVENSKA", "SVENSK", "DANSKE", "DANSK", "NORGE", "NORSK", "SUOMEN", "SUOMI", "ÍSLANDS",
+    )
+
+    // Categories named by country or language instead of a tag: "GERMANY KINDER", "GREECE KIDS",
+    // "TURKISH ATV SERIES", "ESPAÑA SERIES". Only the first word counts, so "SOMALIA ENGLISH
+    // SERIES" is Somali. English is left out on purpose: those categories stay untagged, so
+    // "show only" never hides them.
+    private val countryWords: Map<String, String> = buildMap {
+        fun add(code: String, vararg words: String) = words.forEach { put(it, code) }
+        add("DE", "GERMANY", "GERMAN", "DEUTSCH", "DEUTSCHLAND")
+        add("FR", "FRANCE", "FRENCH")
+        add("QC", "QUÉBEC", "QUEBEC")
+        add("TR", "TURKISH", "TURKSIH", "TURKEY", "TÜRK", "TÜRKIYE")
+        add("GR", "GREECE", "GREEK")
+        add("IT", "ITALY", "ITALIAN", "ITALIA")
+        add("IN", "INDIA", "INDIAN", "HINDI", "TAMIL", "TELUGU", "PUNJABI", "MALAYALAM", "BANGLA")
+        add("AL", "ALBANIA", "ALBANIAN")
+        add("AFR", "AFRICA", "AFRICAN")
+        add("MT", "MALTA")
+        add("SO", "SOMALIA", "SOMALI")
+        add("PK", "PAKISTAN", "URDU")
+        add("NL", "NETHERLANDS", "DUTCH", "HOLLAND")
+        add("BE", "BELGIUM")
+        add("PL", "POLSKA", "POLAND", "POLISH")
+        add("ES", "ESPAÑA", "ESPANA", "SPAIN", "SPANISH")
+        add("LATAM", "LATINO", "LATINA")
+        add("PT", "PORTUGAL", "PORTUGUESE")
+        add("BR", "BRAZIL", "BRASIL")
+        add("IR", "PERSIAN", "IRAN", "FARSI")
+        add("KU", "KURDISH")
+        add("IL", "HEBREW", "ISRAEL")
+        add("RO", "ROMANIA", "ROMANIAN")
+        add("BG", "BULGARIA", "BULGARIYA", "BULGARIAN")
+        add("HU", "HUNGARY", "HUNGARIAN")
+        add("RU", "RUSSIA", "RUSSIAN", "RUSSAIN")
+        add("CN", "CHINA", "CHINESE")
+        add("PH", "PHILIPPINES", "FILIPINO", "TAGALOG")
+        add("AR", "ARABIC")
+        add("JP", "JAPAN", "JAPANESE")
+        add("KR", "KOREA", "KOREAN")
+        add("TH", "THAILAND", "THAI")
+        add("VN", "VIETNAM", "VIETNAMESE")
+        add("CZ", "CZECH")
+        add("EXYU", "EXYU", "EX-YU", "BALKAN")
+    }
+
+    /**
+     * The tag a title carries itself ("DE - Rick and Morty", "AR-SUBS - …", "UK| …"), or null.
+     * Unlike [groupOf], words are not read as languages, so "Turkish Delight" has no tag.
+     */
+    fun tagOf(name: String): String? = (barPrefix.find(name) ?: dashPrefix.find(name))?.groupValues?.get(1)?.uppercase()
 
     /** The category's group, or null when it has no leading tag and no recognisable language. */
     fun groupOf(rawName: String): String? {
         (barPrefix.find(rawName) ?: dashPrefix.find(rawName))?.let { return it.groupValues[1].uppercase() }
+        pairPrefix.find(rawName)?.groupValues?.get(1)?.takeIf { isCountry(it) }?.let { return it }
+        val words = rawName.trim().uppercase().split(' ').filter { it.isNotEmpty() }
+        if (words.size >= 2 && words[0] == "SOUTH" && words[1] == "AFRICA") return "ZA"
+        words.firstOrNull()?.let { countryWords[it] }?.let { return it }
         if (arabicScript.containsMatchIn(rawName)) return "AR"
-        if (rawName.uppercase().split(' ').any { it in nordicWords }) return "NORDIC"
+        if (words.any { it in nordicWords }) return "NORDIC"
         return null
     }
 
     /**
-     * True when [group] names a country, region or language ("UK", "AR", "EXYU", "PT/BR"), as
-     * opposed to a theme ("4K", "CS" for Christmas, "TS" for tennis). "Show only" hides other
-     * countries but keeps themes. Based on ISO 3166 codes plus tags IPTV providers commonly use.
+     * True when [group] names a country, region or language ("UK", "AR", "EXYU", "PT/BR",
+     * "AR-SUBS"), as opposed to a theme ("4K", "CS" for Christmas, "TS" for tennis). "Show only"
+     * hides other countries but keeps themes. Based on ISO 3166 codes plus tags IPTV providers
+     * commonly use. A suffix after a dash ("AR-SUBS", "IN-CAM") doesn't change the country.
      */
-    fun isCountry(group: String): Boolean = group.split('/').all { it in COUNTRY_CODES }
+    fun isCountry(group: String): Boolean = group.split('/').all { it.substringBefore('-') in COUNTRY_CODES }
+
+    /** English tags: a copy tagged with one of these counts as English if any of them is shown. */
+    val ENGLISH: Set<String> = setOf("EN", "UK", "GB", "US", "IE", "CA", "AU", "NZ")
 
     private val COUNTRY_CODES: Set<String> = (
         "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ " +

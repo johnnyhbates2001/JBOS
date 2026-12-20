@@ -187,6 +187,7 @@ private fun JbosNavGraph(container: AppContainer) {
                     )
                 },
                 onBack = { nav.popBackStack() },
+                onOpenVersion = { id -> nav.navigate(SeriesDetailRoute(id)) { popUpTo<SeriesDetailRoute> { inclusive = true } } },
             )
         }
         composable<CategoryManagerRoute> { entry ->

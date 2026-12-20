@@ -1000,7 +1000,31 @@ The layout should be QWERTY.
 **Done when:** passing over a text box doesn't open anything, OK opens a QWERTY keyboard, and
 typing a search works with the D-pad alone.
 
-## 48. One entry per film and per show, everywhere `[ ]`
+## 48. One entry per film and per show, everywhere `[x]`
+
+**Done (commit "One entry per film and per show"):**
+- `CopyPicker` (core:domain) groups copies by `TitleDedupe.key` and picks one: a hand pick
+  (`movie_version_picks`) first, then English or untagged copies, then themes (`MAX -`), then
+  other shown languages; then no CAM/TS; then a format the user hasn't hidden (HEVC/4K, SD);
+  then a poster; then the first listed. Grouping happens before renaming, so stripped
+  prefixes don't hide the language.
+- Copies whose own tag is a hidden language (`DE - …`, `GR - …`, `AR-SUBS - …`) are dropped
+  from grids, search, Home's recent rows and Versions. English tags (EN, UK, US, GB…) count as
+  one language, so "show only UK" doesn't hide `EN - …` copies.
+- The country rules now read categories named by country or language word ("GERMANY
+  KINDER", "GREECE KIDS", "TURKISH …", "ESPAÑA …", "PT/BR SERIE", "NORSK …"), long dash tags
+  (`AR-SUBS - `, `AR-IN-S - `) and judge `AR-SUBS` by its `AR`. These were why Rick and Morty
+  showed up with English only: their categories had no tag. "ENGLISH …" stays untagged.
+- Movies and TV Shows grids, Search, Favourites and Continue watching show each title once.
+  The film page has **Other versions** (only when there is more than one copy in the user's
+  languages); the series page has the same, via the new `seriesVersions`.
+- Tests: `CopyPickerTest` (groups, tags, Rick and Morty, the pick order) and
+  `MovieVersionsTest` (grid pick, search and Series grid with the Rick and Morty copies, the
+  button).
+
+**Not done:** the series pick doesn't use episode counts (that needs `get_series_info` per
+copy); it uses language, poster and order instead. Films still group within a category in
+their grids. Grouping across categories comes with genre categories (item 43).
 
 **Why:** searching "Rick and Morty" shows the same show several times, even with only
 English categories shown. Films have the same problem: the owner wants one entry per film,

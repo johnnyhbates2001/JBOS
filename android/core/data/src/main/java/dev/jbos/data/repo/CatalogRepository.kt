@@ -25,6 +25,7 @@ import dev.jbos.domain.rules.HomeLayout
 import dev.jbos.domain.rules.NewEpisodes
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.CopyPicker
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.SortOrder
 import dev.jbos.domain.rules.Sorting
@@ -128,19 +129,22 @@ class CatalogRepository(
         val r = rules(id, ContentType.MOVIE)
         when (categoryId) {
             Category.FAVORITES_ID ->
+                // A film favourited in two copies shows once: the first one favourited.
                 db.favoriteDao().observeMovies(id).toCatalog("favourite movies", r, { it.toDomain() }) { items, rules ->
-                    items.sortedForFavourites(rules).map { it.renamed(rules) }
+                    TitleDedupe.distinct(items.asSequence()).toList().sortedForFavourites(rules).map { it.renamed(rules) }
                 }
             Category.CONTINUE_WATCHING_ID ->
                 db.playbackPositionDao().observeMovies(id, CONTINUE_WATCHING_LIMIT)
-                    .toCatalog("movies to continue", r, { it.vod.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
-            // One poster per title: the copy picked on its detail page, else one with a poster.
+                    .toCatalog("movies to continue", r, { it.vod.toDomain() }) { items, rules ->
+                        TitleDedupe.distinct(items.asSequence()).map { it.renamed(rules) }.toList()
+                    }
+            // One poster per title (TODO 48): the copy picked on its detail page, else the best one.
+            // Grouped before renaming, as the language tags decide the pick.
             else -> combine(db.vodStreamDao().observeByCategory(id, categoryId), r, settings.movieVersionPicks(id)) { rows, rules, picks ->
                 val start = System.nanoTime()
-                val items = applyItemRules(rows.map { it.toDomain() }, rules).map { it.renamed(rules) }
-                TitleDedupe.group(items) { copies ->
-                    copies.firstOrNull { it.id in picks } ?: copies.firstOrNull { it.posterUrl != null } ?: copies.first()
-                }.also { JbosLog.i(TAG, "Loaded ${it.size} movies (${items.size} with copies) in ${JbosLog.msSince(start)} ms") }
+                val items = applyItemRules(rows.map { it.toDomain() }, rules)
+                CopyPicker.onePerTitle(items, rules, picks) { it.posterUrl != null }.map { it.renamed(rules) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} movies (${items.size} with copies) in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
         }
     }
@@ -151,14 +155,17 @@ class CatalogRepository(
         when (categoryId) {
             Category.FAVORITES_ID ->
                 dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
-                    items.sortedForFavourites(rules).map { it.renamed(rules) }
+                    TitleDedupe.distinct(items.asSequence()).toList().sortedForFavourites(rules).map { it.renamed(rules) }
                 }
             Category.CONTINUE_WATCHING_ID ->
                 dao.observeInProgress(id, CONTINUE_WATCHING_LIMIT)
-                    .toCatalog("series to continue", r, { it.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
+                    .toCatalog("series to continue", r, { it.toDomain() }) { items, rules ->
+                        TitleDedupe.distinct(items.asSequence()).map { it.renamed(rules) }.toList()
+                    }
+            // One poster per show (TODO 48), the best copy standing for it.
             else ->
                 dao.observeByCategory(id, categoryId).toCatalog("series", r, { it.toDomain() }) { items, rules ->
-                    applyItemRules(items, rules).map { it.renamed(rules) }
+                    CopyPicker.onePerTitle(applyItemRules(items, rules), rules) { it.posterUrl != null }.map { it.renamed(rules) }
                 }
         }
     }
@@ -219,6 +226,7 @@ class CatalogRepository(
         val liveRules = rules(id, ContentType.LIVE).first()
         val movieRules = rules(id, ContentType.MOVIE).first()
         val seriesRules = rules(id, ContentType.SERIES).first()
+        val picks = settings.movieVersionPicks(id).first()
         val channels = db.searchDao().channels(id, pattern, prefix, wordStart, fetch)
         val movies = db.searchDao().movies(id, pattern, prefix, wordStart, fetch)
         val series = db.seriesDao().search(id, pattern, prefix, wordStart, fetch)
@@ -229,10 +237,11 @@ class CatalogRepository(
                 channels = channels.asSequence().filter { visible(it.categoryId, visibleLive) }.map { it.toDomain() }
                     .filterNot { liveRules.hideSeparators && SeparatorRows.isSeparator(it.name) }
                     .map { it.renamed(liveRules) }.take(limitPerType).toList(),
-                movies = movies.asSequence().filter { visible(it.categoryId, visibleMovies) }
-                    .map { it.toDomain().renamed(movieRules) }.take(limitPerType).toList(),
-                series = series.asSequence().filter { visible(it.categoryId, visibleSeries) }
-                    .map { it.toDomain().renamed(seriesRules) }.take(limitPerType).toList(),
+                // One hit per film and per show (TODO 48), the best copy standing for it.
+                movies = CopyPicker.onePerTitle(movies.filter { visible(it.categoryId, visibleMovies) }.map { it.toDomain() }, movieRules, picks) { it.posterUrl != null }
+                    .map { it.renamed(movieRules) }.take(limitPerType),
+                series = CopyPicker.onePerTitle(series.filter { visible(it.categoryId, visibleSeries) }.map { it.toDomain() }, seriesRules) { it.posterUrl != null }
+                    .map { it.renamed(seriesRules) }.take(limitPerType),
                 programmes = searchProgrammes(query, limitPerType / 2),
             ).also {
                 JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms")
@@ -363,8 +372,9 @@ class CatalogRepository(
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .map { it.renamed(r) }
+                .filterNot { CopyPicker.isLanguageHidden(it.name, r) }
                 .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .map { it.renamed(r) }
                 .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
@@ -429,8 +439,9 @@ class CatalogRepository(
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .map { it.renamed(r) }
+                .filterNot { CopyPicker.isLanguageHidden(it.name, r) }
                 .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .map { it.renamed(r) }
                 .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
@@ -489,12 +500,40 @@ class CatalogRepository(
         val r = rules(id, ContentType.MOVIE).first()
         val copies = db.vodStreamDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
             .filter { it.streamId == streamId || (TitleDedupe.key(it.name) == key && (it.categoryId == null || it.categoryId in cats)) }
+            // Only copies in languages the user shows (TODO 48).
+            .filter { it.streamId == streamId || !CopyPicker.isLanguageHidden(it.name, r) }
             .let { if (it.none { c -> c.streamId == streamId }) listOf(self) + it else it }
             // In the order the user sees the categories, then the provider's order within each.
             .sortedWith(compareBy<VodStreamEntity>({ catOrder[it.categoryId] ?: Int.MAX_VALUE }, { it.sortIndex }))
         return copies.map { row ->
             MovieVersion(
                 movie = row.toDomain().renamed(r),
+                label = TitleDedupe.versionLabel(row.name) ?: "Standard",
+                categoryName = row.categoryId?.let { cats[it]?.name },
+            )
+        }
+    }
+
+    /**
+     * Every copy of the show [seriesId] in the categories and languages the user shows, itself
+     * included: the series page offers them as "Other versions".
+     */
+    suspend fun seriesVersions(seriesId: Long): List<SeriesVersion> {
+        val id = accounts.currentCredentials().accountId
+        val self = db.seriesDao().get(id, seriesId) ?: return emptyList()
+        val key = TitleDedupe.key(self.name)
+        val visibleCats = categories(ContentType.SERIES).first().filterNot { it.isVirtual }
+        val cats = visibleCats.associateBy { it.id }
+        val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
+        val r = rules(id, ContentType.SERIES).first()
+        val copies = db.seriesDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+            .filter { it.seriesId == seriesId || (TitleDedupe.key(it.name) == key && (it.categoryId == null || it.categoryId in cats)) }
+            .filter { it.seriesId == seriesId || !CopyPicker.isLanguageHidden(it.name, r) }
+            .let { if (it.none { c -> c.seriesId == seriesId }) listOf(self) + it else it }
+            .sortedWith(compareBy({ catOrder[it.categoryId] ?: Int.MAX_VALUE }, { it.sortIndex }))
+        return copies.map { row ->
+            SeriesVersion(
+                series = row.toDomain().renamed(r),
                 label = TitleDedupe.versionLabel(row.name) ?: "Standard",
                 categoryName = row.categoryId?.let { cats[it]?.name },
             )
@@ -652,6 +691,9 @@ object ComingUp {
 
 /** One copy of a movie title: "IN-CAM" in "Bollywood", say. */
 data class MovieVersion(val movie: Movie, val label: String, val categoryName: String?)
+
+/** One copy of a show, for the series page's "Other versions". */
+data class SeriesVersion(val series: Series, val label: String, val categoryName: String?)
 
 /** Search hits per type, already filtered to what the user can browse. */
 data class SearchResults(

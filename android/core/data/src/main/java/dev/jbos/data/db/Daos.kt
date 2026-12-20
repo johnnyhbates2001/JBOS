@@ -310,6 +310,10 @@ interface SeriesDao {
     @Query("SELECT COUNT(*) FROM series WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 
+    /** Candidates for the other copies of a show; the caller checks each one's title key. */
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
+    suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<SeriesEntity>
+
     @Query(
         "SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
             "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
