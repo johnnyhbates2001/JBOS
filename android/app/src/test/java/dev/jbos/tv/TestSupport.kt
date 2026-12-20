@@ -39,6 +39,9 @@ val TEST_CREDS = XtreamCredentials.create("http://jbos-test.invalid", "demo", "d
 /** A container with fake credentials and a small seeded catalog (all fake data). */
 fun seededContainer(): AppContainer = runBlocking {
     val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)
+    container.episodeLookup = { _, _ -> null } // never TVmaze from tests
+    // Most tests are about the provider's categories; GenreCategoriesTest switches genres on.
+    container.settingsStore.setProviderCategories(TEST_CREDS.accountId, true)
     container.credentialStore.save(TEST_CREDS)
     val acc = TEST_CREDS.accountId
     val db = container.database

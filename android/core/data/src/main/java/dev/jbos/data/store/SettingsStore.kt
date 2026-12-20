@@ -190,6 +190,7 @@ class SettingsStore(context: Context) {
     // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
     private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
     private fun hideDeadChannelsKey(accountId: String) = booleanPreferencesKey("hide_dead_channels:$accountId")
+    private fun providerCategoriesKey(accountId: String) = booleanPreferencesKey("provider_categories:$accountId")
     private fun versionPicksKey(accountId: String) = stringSetPreferencesKey("movie_version_picks:$accountId")
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
@@ -244,6 +245,13 @@ class SettingsStore(context: Context) {
     }
 
     /** Whether the guide hides channels that failed to play recently (otherwise they are greyed out). */
+    /** Browse by the provider's own categories instead of JBOS's genres (TODO 43). Off by default. */
+    fun providerCategories(accountId: String): Flow<Boolean> = dataStore.data.map { it[providerCategoriesKey(accountId)] == true }.distinctUntilChanged()
+
+    suspend fun setProviderCategories(accountId: String, on: Boolean) {
+        dataStore.edit { if (on) it[providerCategoriesKey(accountId)] = true else it.remove(providerCategoriesKey(accountId)) }
+    }
+
     fun hideDeadChannels(accountId: String): Flow<Boolean> = dataStore.data.map { it[hideDeadChannelsKey(accountId)] == true }.distinctUntilChanged()
 
     suspend fun setHideDeadChannels(accountId: String, hide: Boolean) {

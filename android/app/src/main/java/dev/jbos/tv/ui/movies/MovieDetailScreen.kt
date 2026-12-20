@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,7 @@ fun MovieDetailScreen(
 ) {
     val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
+    var showVersions by remember { mutableStateOf(false) }
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val resumePoint by vm.resumePoint.collectAsStateWithLifecycle()
     val toast = rememberToastState()
@@ -160,7 +164,11 @@ fun MovieDetailScreen(
                 }
             }
 
-            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Allowed past the text column's width, so a fourth button doesn't wrap.
+            Row(
+                Modifier.padding(top = 20.dp).wrapContentWidth(Alignment.Start, unbounded = true),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 val playable = movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension)
                 val resume = resumePoint
                 // The first button gets the initial focus: Resume when there is a resume point.
@@ -192,10 +200,19 @@ fun MovieDetailScreen(
                     selected = isFavorite,
                 )
                 if (state.error != null) JbosButton("Retry details", icon = JbosIcons.Refresh, onClick = vm::load)
+                // Other copies in the user's languages (TODO 48): JBOS already picked one, so
+                // they wait behind a button. Nothing when this is the only copy.
+                if (state.versions.size > 1) {
+                    JbosButton(
+                        "Other versions",
+                        onClick = { showVersions = !showVersions },
+                        selected = showVersions,
+                    )
+                }
             }
 
             // Other copies of this title: language, country or quality.
-            if (state.versions.size > 1) {
+            if (showVersions && state.versions.size > 1) {
                 Text(
                     "Versions",
                     style = JbosType.Meta,

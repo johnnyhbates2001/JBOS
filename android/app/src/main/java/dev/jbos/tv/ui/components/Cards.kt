@@ -39,6 +39,9 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
@@ -146,15 +149,21 @@ fun LandscapeCard(
     width: Dp = 208.dp,
     subtitle: String? = null,
     progress: Float? = null,
+    /** The image is a channel logo: shown whole in the middle of the card rather than cropped to fill it. */
+    isLogo: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            PlaceholderTitle(title, Modifier.align(Alignment.Center))
-            if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (isLogo) {
+                ChannelLogo(title, imageUrl, Modifier.align(Alignment.Center).fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp))
+            } else {
+                PlaceholderTitle(title, Modifier.align(Alignment.Center))
+                if (imageUrl != null) {
+                    AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
@@ -178,17 +187,26 @@ fun monogram(name: String): String =
     name.split(' ', '|', '-', ':').filter { it.isNotBlank() && it[0].isLetterOrDigit() }
         .take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }
 
-/** Channel logo on a panel, or a monogram when there is no logo. */
+/**
+ * Channel logo, never cropped or stretched: the whole image fills as much of the box as its own
+ * shape allows. A panel with the channel's initials shows until it loads, and stays when there
+ * is no logo or it fails; a loaded logo has no panel behind it (TODO 45).
+ */
 @Composable
 fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(JbosShapes.Small).background(JbosPalette.PanelHigh), contentAlignment = Alignment.Center) {
-        Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+    var loaded by remember(logoUrl) { mutableStateOf(false) }
+    Box(
+        modifier.clip(JbosShapes.Small).then(if (loaded) Modifier else Modifier.background(JbosPalette.PanelHigh)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!loaded) Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
         if (logoUrl != null) {
             AsyncImage(
                 model = logoUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().background(JbosPalette.PanelHigh).padding(4.dp),
+                onState = { loaded = it is AsyncImagePainter.State.Success },
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }

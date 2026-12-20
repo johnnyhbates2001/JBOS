@@ -142,7 +142,8 @@ object TitleNormalizer {
 
     /** Lower-case, accent-free, punctuation-free: for grouping and (later) search. */
     fun normalize(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD)
+        // Plain ASCII needs no accent stripping, and skipping it is much quicker on a Stick.
+        (if (text.all { it.code < 128 }) text else Normalizer.normalize(text, Normalizer.Form.NFD))
             .replace(diacritics, "")
             .lowercase()
             .replace(nonAlnum, " ")
@@ -168,6 +169,18 @@ object TitleDedupe {
         Regex("""^\s*[A-Z0-9]{1,6}(?:[-/][A-Z0-9]{1,6})*\s+[-–]\s+"""),
         Regex("""^\s*[A-Z0-9]{2,4}\s*:\s+"""),
     )
+
+    private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
+
+    /**
+     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
+     * Used to look a show up elsewhere (TVmaze), so tags, years and bracketed notes go.
+     */
+    fun plainTitle(name: String): String {
+        var s = name
+        repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
+        return s.replace(bracketed, "").replace(Regex("""\s+"""), " ").trim().ifBlank { name.trim() }
+    }
 
     /** The title without provider and quality tags, normalised: equal keys mean the same title. */
     fun key(name: String): String {
@@ -207,4 +220,78 @@ object TitleDedupe {
 
     /** Keeps the first item of each title (so the newest, when [items] are newest first). */
     fun <T : CatalogItem> distinct(items: Sequence<T>): Sequence<T> = items.distinctBy { key(it.name) }
+}
+
+/**
+ * Chooses which copy of a title stands for it and plays (TODO 48). Providers list a film or
+ * show once per language, country and quality; the user sees one entry and JBOS picks:
+ * a copy picked by hand first, then English or untagged copies, then other shown languages;
+ * then no cinema recordings (CAM/TS); then a format the user hasn't hidden; then one with a
+ * poster; then the first listed.
+ */
+object CopyPicker {
+    // Cinema recordings: "IN-CAM - …", "… HDCAM", "(TS)". Upper case only, so words survive.
+    private val cinemaRip = Regex("""(?<![A-Za-z])(?:HD)?(?:CAM|TS|TC|TELESYNC|TELECINE)(?![A-Za-z])""")
+    private val hevc = Regex("""(?<![A-Za-z0-9])(HEVC|H\.?265|x265)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+
+    /** True when [name]'s own tag ("DE - …", "AR-SUBS - …") is a language or country the user hides. */
+    fun isLanguageHidden(name: String, rules: CatalogRules): Boolean {
+        val tag = CategoryGroups.tagOf(name) ?: return false
+        // "EN-CAM" and "AR-SUBS" are in the language before the dash.
+        val language = tag.substringBefore('-')
+        if (language in CategoryGroups.ENGLISH && CategoryGroups.ENGLISH.any { !rules.isGroupHidden(it) }) return false
+        return rules.isGroupHidden(tag) && rules.isGroupHidden(language)
+    }
+
+    /** 0: English or untagged; 1: a theme ("MAX - …"); 2: another shown language; 3: a hidden one. */
+    fun languageRank(name: String, rules: CatalogRules): Int {
+        val tag = CategoryGroups.tagOf(name) ?: return 0
+        return when {
+            isLanguageHidden(name, rules) -> 3
+            tag.substringBefore('-') in CategoryGroups.ENGLISH -> 0
+            !CategoryGroups.isCountry(tag) -> 1
+            else -> 2
+        }
+    }
+
+    fun isCinemaRip(name: String): Boolean = cinemaRip.containsMatchIn(name)
+
+    /** In a format the user hides: HEVC (4K copies usually are) or SD. */
+    fun isFormatHidden(name: String, rules: CatalogRules): Boolean {
+        if (rules.hiddenFormats.isEmpty()) return false
+        val quality = QualityDedupe.detectQuality(name)
+        if (CategoryFormat.HEVC in rules.hiddenFormats && (hevc.containsMatchIn(name) || quality == Quality.UHD)) return true
+        return CategoryFormat.SD in rules.hiddenFormats && quality == Quality.SD
+    }
+
+    /** The copy to show and play among [copies] (all one title). */
+    fun <T : CatalogItem> best(
+        copies: List<T>,
+        rules: CatalogRules,
+        picks: Set<Long> = emptySet(),
+        hasPoster: (T) -> Boolean = { true },
+    ): T {
+        copies.firstOrNull { it.id in picks }?.let { return it }
+        return copies.withIndex().minWith(
+            compareBy<IndexedValue<T>>(
+                { languageRank(it.value.name, rules) },
+                { if (isCinemaRip(it.value.name)) 1 else 0 },
+                { if (isFormatHidden(it.value.name, rules)) 1 else 0 },
+                { if (hasPoster(it.value)) 0 else 1 },
+                { it.index },
+            ),
+        ).value
+    }
+
+    /**
+     * One entry per title across [items] (Search, lists that mix categories): copies in hidden
+     * languages are dropped, the rest grouped by [TitleDedupe.key], each group shown by its best
+     * copy at the position of its first.
+     */
+    fun <T : CatalogItem> onePerTitle(
+        items: List<T>,
+        rules: CatalogRules,
+        picks: Set<Long> = emptySet(),
+        hasPoster: (T) -> Boolean = { true },
+    ): List<T> = TitleDedupe.group(items.filterNot { isLanguageHidden(it.name, rules) }) { best(it, rules, picks, hasPoster) }
 }

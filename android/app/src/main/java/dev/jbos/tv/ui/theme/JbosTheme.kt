@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.theme
 
+import dev.jbos.tv.ui.components.KeyboardHost
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,7 +90,7 @@ fun JbosTheme(content: @Composable () -> Unit) {
                 LocalContentColor provides JbosPalette.Text,
                 LocalTextStyle provides JbosType.Body,
             ) {
-                Box(Modifier.fillMaxSize().background(JbosPalette.Base)) { content() }
+                Box(Modifier.fillMaxSize().background(JbosPalette.Base)) { KeyboardHost(content) }
             }
         }
     }

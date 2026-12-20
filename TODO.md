@@ -868,7 +868,29 @@ them after a sync and a guide update.
 
 ---
 
-## 43. Genre categories instead of the provider's `[ ]`
+## 43. Genre categories instead of the provider's `[~]`
+
+**Partly done (commit "Genre categories"):**
+- `Genre` (core:domain) maps words in category names, series genre strings and channel names
+  (English plus common translations: Komödie, Krimi, documentaire, infantil…) onto the fixed
+  lists in the plan, by a word lookup rather than regexes, so tens of thousands of names stay
+  quick.
+- The lists show the genres that have something in them, with Favourites, Continue watching
+  and channel lists still first; Movies and TV Shows start with "Recently added" (every shown
+  title), Live ends with "Other channels". Live genres are in channel-number order and channel
+  up/down in the player follows them. Each film or show appears once (`CopyPicker`).
+- Only categories the user shows are included, so the category manager, "show only" and the
+  format settings still decide what goes in. Search and Home keep working from the shown
+  provider categories.
+- **Settings → Provider's categories** switches back to the provider's own categories (the
+  open question): handy for "24/7" or replay channels.
+- Speed on the Stick (debug build, December 2026, English only): live genres 0.8 s, film genres
+  0.05 s, series genres about 4 s on first build. Home builds them in the background 3 s after
+  it opens, and they are kept until the categories change.
+
+**Left:** film genres only come from category names, so films in "NETFLIX MOVIES"-style
+categories are only under Recently added. TMDB lookups (step 2) need the owner's key; the
+series index could be stored in Room after a sync instead of built on first use.
 
 **Why:** the provider's categories are groupings by source and country ("UK| SKY CINEMA ᴴᴰ/ᴿᴬᵂ",
 "HBO MAX (ADULT SWIM)", "ENGLISH KIDS"), which don't help when exploring. The owner wants
@@ -942,7 +964,25 @@ the background without slowing browsing, with tests for the genre mapping.
 
 **Done when:** after an update and a restart, the JBOS tile shows its picture.
 
-## 45. Live channel logos look squished `[ ]`
+## 45. Live channel logos look squished `[x]`
+
+**Owner (2026-12-20):** most logos look fine now; leave it as is and revisit only if it bothers him.
+
+**Partly done (commit "Logos fill their box, uncropped"):**
+- Found on the TV (December 2026): the logos are squashed **in the provider's files**. Most
+  come from its image host as square images with wide logos squeezed into them ("V sport
+  ULTRAHD", Eleven Sports). JBOS draws them at their own shape, so it can't undo that.
+- `ChannelLogo` now fills its box (no 4 dp padding), and the grey panel with initials only
+  shows while loading or when there is no logo. Live now on Home shows the last channel's
+  logo whole in the middle of the card instead of cropping it.
+
+**Left:** a better logo source. Options: the guide feed's `<icon>` (the XMLTV parser already
+reads it, but it isn't stored), or a public logo set matched by channel name. Check with the
+owner which channels look worst before choosing.
+
+**Also seen:** in the guide, one channel (Eleven Sports, Favourites) drew two overlapping
+programmes at once, so the titles printed over each other. Overlapping guide entries should
+be trimmed so each slot shows one programme.
 
 **Why:** channel logos look squashed and out of shape across the app.
 
@@ -963,7 +1003,9 @@ padding, some are tiny). Coil may be decoding at the box size. Live now's last c
 
 **Done when:** logos keep their proportions everywhere, checked on the TV with the owner.
 
-## 46. Search from Movies and Series `[ ]`
+## 46. Search from Movies and Series `[x]`
+
+**Done:** 2026-12-20. Commit "Search from Movies and Series". A "Search movies" / "Search series" button sits beside Sort at the top of the poster grid (Up from the first row, then Right). It opens `SearchRoute(type)`, a full-screen search limited to that kind (`SearchViewModel(scope)`, `SearchResults.only(scope)`); Back returns to the grid where you were. **Not done:** a search entry in the Live guide (the rail's Search still covers channels and programmes), and the remote's search key. Tests: SectionSearchTest.
 
 **Why:** to search, you have to go back to the rail and move down to Search.
 
@@ -974,7 +1016,9 @@ where you were. Live gets the same from the guide (channels and programmes).
 
 **Done when:** from a Movies poster, search is two presses away and shows only movies.
 
-## 47. QWERTY keyboard that opens on OK `[ ]`
+## 47. QWERTY keyboard that opens on OK `[x]`
+
+**Done:** 2026-12-20. Commit "QWERTY keyboard that opens on OK". `ui/components/Keyboard.kt`: `JbosInputField` is a focusable box (label and value) that opens nothing when focused; OK opens JBOS's own keyboard, drawn by a `KeyboardHost` in the same window (the app root has one in `JbosTheme`; the two text dialogs have their own). Rows: numbers, QWERTY letters, `'` (`:` for URLs), Shift (`/` for URLs) z–m `.` ⌫; a #+= page of symbols; Space, Clear and Done (labelled Search/Next where it fits). Focus can't leave the keys; Back closes it; focus returns to the box, then Done's action runs (Search → first result, onboarding → next field). The box keeps text-field semantics (setText, insertTextAtCursor), so tests type into it as before. Used in Search, onboarding, the guide-data dialog and the list/follow name dialog. **Decision:** no system keyboard, so no voice typing. Tests: KeyboardTest.
 
 **Why:** moving onto a text box (Search, onboarding) opens the Fire TV keyboard straight
 away, which gets in the way when you're only passing through. The owner would also like a
@@ -996,7 +1040,31 @@ The layout should be QWERTY.
 **Done when:** passing over a text box doesn't open anything, OK opens a QWERTY keyboard, and
 typing a search works with the D-pad alone.
 
-## 48. One entry per film and per show, everywhere `[ ]`
+## 48. One entry per film and per show, everywhere `[x]`
+
+**Done (commit "One entry per film and per show"):**
+- `CopyPicker` (core:domain) groups copies by `TitleDedupe.key` and picks one: a hand pick
+  (`movie_version_picks`) first, then English or untagged copies, then themes (`MAX -`), then
+  other shown languages; then no CAM/TS; then a format the user hasn't hidden (HEVC/4K, SD);
+  then a poster; then the first listed. Grouping happens before renaming, so stripped
+  prefixes don't hide the language.
+- Copies whose own tag is a hidden language (`DE - …`, `GR - …`, `AR-SUBS - …`) are dropped
+  from grids, search, Home's recent rows and Versions. English tags (EN, UK, US, GB…) count as
+  one language, so "show only UK" doesn't hide `EN - …` copies.
+- The country rules now read categories named by country or language word ("GERMANY
+  KINDER", "GREECE KIDS", "TURKISH …", "ESPAÑA …", "PT/BR SERIE", "NORSK …"), long dash tags
+  (`AR-SUBS - `, `AR-IN-S - `) and judge `AR-SUBS` by its `AR`. These were why Rick and Morty
+  showed up with English only: their categories had no tag. "ENGLISH …" stays untagged.
+- Movies and TV Shows grids, Search, Favourites and Continue watching show each title once.
+  The film page has **Other versions** (only when there is more than one copy in the user's
+  languages); the series page has the same, via the new `seriesVersions`.
+- Tests: `CopyPickerTest` (groups, tags, Rick and Morty, the pick order) and
+  `MovieVersionsTest` (grid pick, search and Series grid with the Rick and Morty copies, the
+  button).
+
+**Not done:** the series pick doesn't use episode counts (that needs `get_series_info` per
+copy); it uses language, poster and order instead. Films still group within a category in
+their grids. Grouping across categories comes with genre categories (item 43).
 
 **Why:** searching "Rick and Morty" shows the same show several times, even with only
 English categories shown. Films have the same problem: the owner wants one entry per film,
@@ -1044,7 +1112,22 @@ once each, with the other copies under Versions; and a film with several copies 
 search and its category, and Play starts the English copy without asking. Unit tests for the
 grouping and the pick.
 
-## 49. Spot missing episodes `[ ]`
+## 49. Spot missing episodes `[x]`
+
+**Done (commit "Spot missing episodes"):**
+- `TvmazeClient` (core:xtream) searches TVmaze by the show's plain title (`TitleDedupe.plainTitle`:
+  "EN - Rick and Morty (2013) (US)" → "Rick and Morty") and picks the show that premiered in
+  the title's year, then fetches its episodes. Nothing else is sent.
+- `MissingEpisodes` (core:domain) compares the seasons the provider has with the list: specials,
+  unaired episodes and seasons that don't fit (numbers past the list's end) are ignored.
+- `EpisodeGuideRepository` keeps each show's list for the life of the app. The series page
+  shows "5 of 10 episodes here · missing E6–E10", greyed rows for the missing episodes, and a
+  button to another copy (up to 3 checked) that has them.
+- Tests: `MissingEpisodesTest`, `TvmazeClientTest` (stored responses). Tests never reach TVmaze
+  (`AppContainer.episodeLookup` is replaced).
+
+**Not done:** the list isn't stored between runs, and it hasn't been checked on the TV yet with
+the Rick and Morty season that showed 5 episodes.
 
 **Why:** one Rick and Morty season showed only 5 episodes, though it has more. The app should
 say when a season looks incomplete, and ideally offer another copy that has them.

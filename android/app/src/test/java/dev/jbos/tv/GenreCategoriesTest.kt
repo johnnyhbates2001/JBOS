@@ -1,0 +1,67 @@
+package dev.jbos.tv
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.Genre
+import dev.jbos.tv.di.AppContainer
+import dev.jbos.tv.ui.shell.Section
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** TODO 43: genres in place of the provider's categories, and the switch back. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
+class GenreCategoriesTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var container: AppContainer
+
+    @Before fun setUp() {
+        container = seededContainer()
+        runBlocking { container.settingsStore.setProviderCategories(TEST_CREDS.accountId, false) }
+    }
+
+    @After fun tearDown() = container.database.close()
+
+    @Test fun listsShowGenres_withTheRightContents() = runBlocking {
+        val repo = container.catalogRepository
+        assertEquals(listOf("★ Favourites", "Sport", "News"), repo.categories(ContentType.LIVE).first().map { it.name })
+        val news = repo.channels(Genre.LIVE_NEWS.categoryId(ContentType.LIVE)).first()
+        assertEquals((1..12).map { "News $it" }, news.map { it.name }) // by channel number
+        // The player's channel up/down follows the genre too.
+        assertEquals(12, repo.channelsInCategory(Genre.LIVE_NEWS.categoryId(ContentType.LIVE)).size)
+
+        assertEquals(listOf("★ Favourites", "Recently added", "Action & Adventure", "Comedy"), repo.categories(ContentType.MOVIE).first().map { it.name })
+        assertEquals(12, repo.movies(Genre.ACTION.categoryId(ContentType.MOVIE)).first().size)
+        assertEquals("Action Movie 12 (2022)", repo.movies(Genre.recentId(ContentType.MOVIE)).first().first().name)
+
+        assertEquals(listOf("★ Favourites", "Recently added", "Drama"), repo.categories(ContentType.SERIES).first().map { it.name })
+        assertEquals(3, repo.series(Genre.DRAMA.categoryId(ContentType.SERIES)).first().size)
+        // Search still covers what the provider's shown categories hold.
+        assertTrue(repo.search("action movie").movies.isNotEmpty())
+    }
+
+    @Test fun settingsSwitchBringsBackTheProvidersCategories() = runBlocking {
+        val repo = container.catalogRepository
+        repo.setUseProviderCategories(true)
+        assertEquals(listOf("★ Favourites", "UK | News", "UK | Sport", "Kids"), repo.categories(ContentType.LIVE).first().map { it.name })
+    }
+
+    @Test fun moviesScreen_opensOnAGenre() {
+        compose.showSection(container, Section.MOVIES)
+        compose.awaitText("Action & Adventure", 10_000)
+        compose.awaitText("Action Movie 12 (2022)", 10_000)
+        compose.screenshot("43_genres_movies")
+    }
+}

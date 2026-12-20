@@ -62,6 +62,19 @@ class AppContainer(
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }
+    /**
+     * Fetches a show's episode list from TVmaze (title and year only). Tests replace it, so they
+     * never reach the internet.
+     */
+    var episodeLookup: suspend (String, Int?) -> List<dev.jbos.domain.rules.ListedEpisode>? = { title, year ->
+        val tvmaze = dev.jbos.xtream.tvmaze.TvmazeClient(okHttpClient)
+        tvmaze.findShow(title, year)?.let { show ->
+            tvmaze.episodes(show.id).map { dev.jbos.domain.rules.ListedEpisode(it.season, it.number, it.name, it.airdate) }
+        }
+    }
+    val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
+        dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
+    }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {

@@ -1,9 +1,11 @@
 package dev.jbos.tv.ui.onboarding
 
+import androidx.compose.runtime.getValue
+import dev.jbos.tv.ui.components.KeyboardKind
+import dev.jbos.tv.ui.components.JbosInputField
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,15 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text as M3Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +27,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
@@ -42,7 +36,6 @@ import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.settings.AccountStatusPanel
 import dev.jbos.tv.ui.components.GlassPanel
 import dev.jbos.tv.ui.theme.JbosPalette
-import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 
@@ -168,35 +161,16 @@ private fun JbosTextField(
     imeAction: ImeAction = ImeAction.Next,
     onNext: () -> Unit,
 ) {
-    // Material 3 text field: tv-material has none. On Fire TV, focusing it with the D-pad and
-    // pressing select opens the on-screen keyboard; Up/Down move focus out of a single-line field.
-    OutlinedTextField(
+    // Moving onto the box doesn't open anything; OK opens JBOS's keyboard. Next/Done on it runs onNext.
+    JbosInputField(
         value = value,
         onValueChange = onValueChange,
-        // Material 3 Text here (not the TV one): the text field provides Material 3's content color.
-        label = { M3Text(label) },
-        textStyle = JbosType.Body,
-        shape = JbosShapes.Row,
-        placeholder = placeholder?.let { { M3Text(it, color = JbosPalette.Tertiary) } },
-        singleLine = true,
-        visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (isPassword) KeyboardType.Password else keyboardType,
-            imeAction = imeAction,
-            autoCorrectEnabled = false,
-        ),
-        keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onNext() }),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = JbosPalette.Text,
-            unfocusedTextColor = JbosPalette.Text,
-            focusedBorderColor = JbosPalette.Focus,
-            unfocusedBorderColor = JbosPalette.GlassStroke,
-            focusedLabelColor = JbosPalette.Text,
-            unfocusedLabelColor = JbosPalette.Secondary,
-            cursorColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.PanelHigh,
-            unfocusedContainerColor = JbosPalette.GlassFill,
-        ),
+        label = label,
+        placeholder = placeholder,
+        isPassword = isPassword,
+        kind = if (keyboardType == KeyboardType.Uri) KeyboardKind.URL else KeyboardKind.TEXT,
+        doneLabel = if (imeAction == ImeAction.Done) "Done" else "Next",
+        onDone = onNext,
         modifier = modifier.fillMaxWidth(),
     )
 }

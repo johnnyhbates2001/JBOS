@@ -63,7 +63,7 @@ class SettingsViewModel(
 
     /** Home's rows for Settings → Home page, with pinned categories named. */
     val homeRows: StateFlow<List<HomeRowSetting>> = combine(
-        catalog.homeLayout(), catalog.categories(ContentType.MOVIE), catalog.categories(ContentType.SERIES),
+        catalog.homeLayout(), catalog.namedCategories(ContentType.MOVIE), catalog.namedCategories(ContentType.SERIES),
     ) { layout, movieCats, seriesCats ->
         layout.entries.mapNotNull { e ->
             when (val slot = e.slot) {
@@ -168,6 +168,13 @@ class SettingsViewModel(
 
     fun setHideDeadChannels(hide: Boolean) {
         viewModelScope.launch { catalog.setHideDeadChannels(hide) }
+    }
+
+    /** Browse by the provider's own categories instead of JBOS's genres. */
+    val providerCategories: StateFlow<Boolean> = catalog.useProviderCategories().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setProviderCategories(on: Boolean) {
+        viewModelScope.launch { catalog.setUseProviderCategories(on) }
     }
 
     val guideState: StateFlow<GuideState> = epg.state

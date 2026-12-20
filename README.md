@@ -107,16 +107,27 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   you skip an intro with Left/Right (a 30 s to 3 min jump in the first 10 minutes), later
   episodes show **Skip intro** around that point, and OK jumps past it. The ☰ menu can
   set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
-- **Search.** Type in Search: matching channels, movies and series appear as you
-  type, in one row each. Recent searches are kept. Hidden categories aren't searched.
+- **Search.** Press OK on the search box to open JBOS's QWERTY keyboard (moving onto a
+  box never opens it; Back closes it, **Search** jumps to the results). Matching channels,
+  movies and series appear as you type, in one row each. Movies and Series have their own
+  **Search movies** / **Search series** button beside Sort. Recent searches are kept. Hidden categories aren't searched.
   An **On TV** row lists guide programmes whose title matches, on now or in the next 30
   hours, with the channel and time. OK on one that's on now plays it; on a later one, it says
   when it starts.
 - **Movies.** Poster grid per category, with one poster per film even when the provider lists
-  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). The detail
-  screen loads plot, cast and so on when opened (if that fails, you can still press Play)
-  and lists the film's **Versions**. Picking one opens it, and the grid shows that copy from
-  then on. Favourites and resume points stay with the copy you used.
+  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). JBOS picks the
+  copy: English or untagged first, then other languages you show, never a cinema recording
+  (CAM/TS) when there's another, a format you haven't hidden, and one with a poster. Copies
+  in languages you hide don't appear at all. The detail screen loads plot, cast and so on
+  when opened (if that fails, you can still press Play); **Other versions** lists the other
+  copies in your languages. Picking one opens it, and the grid shows that copy from then on.
+  Search, Favourites and Continue watching show each film once too.
+- **TV Shows.** The same: each show appears once (Rick and Morty, not nine Rick and Mortys),
+  with the other copies under **Other versions** on its page.
+- **Missing episodes.** A show's page compares each season with TVmaze's episode list (only
+  the show's title and year are sent). A season missing aired episodes says "5 of 10 episodes
+  here · missing E6–E10", lists the missing ones greyed out, and offers another copy that
+  has them ("E6–E10 are in the EN copy"). Specials and episodes not aired yet are ignored.
 - **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
   A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
   to Favourites too (Continue watching keeps most recent first).
@@ -151,8 +162,17 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from
   start**.
+- **Genres.** Live TV, Movies and TV Shows list JBOS's own genres instead of the provider's
+  categories: Entertainment, Movies, Sport, News, Kids, Music, Documentaries, Lifestyle and
+  Religion for live channels (by the channel's name, else its category; in channel-number
+  order), and Recently added plus Action & Adventure, Comedy, Drama, Thriller & Mystery,
+  Horror, Sci-Fi & Fantasy, Romance, Crime, Documentaries, Animation & Anime, Kids & Family and
+  Reality & Talk for films and shows (by category name, and for shows by their genre). Each
+  title appears once. Hidden countries and formats still decide what's included.
+  **Settings → Provider's categories** brings the provider's own categories back.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
-  `AR|` or `DE - ` category at once) or single categories, separately for Live and Movies.
+  `AR|` or `DE - ` category at once, and categories named by country, such as `GERMANY KINDER` or
+  `TURKISH SERIES`) or single categories, separately for Live and Movies.
   Hold OK (or press ☰) on a country to **show only that country**: other countries are
   hidden, including ones the provider adds later, while themes (`4K|`, Christmas,
   Tennis…) and untagged categories (NETFLIX, DISNEY+…) stay. **Show all** undoes
@@ -302,8 +322,8 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
   Compose builds them. Release builds include a Baseline Profile that pre-compiles the
   app (see [docs/architecture.md](docs/architecture.md#startup-performance-baseline-profile)),
   so **use a release build to judge smoothness**.
-- Typing in text fields uses the Fire TV on-screen keyboard. Moving between fields with
-  the D-pad relies on Compose's built-in TV behaviour.
+- Text boxes use JBOS's own QWERTY keyboard (`ui/components/Keyboard.kt`), drawn in the app's
+  window, not the Fire TV keyboard, so there is no voice typing.
 - One active account at a time. The database is already keyed per account.
 - Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
   HLS (`.m3u8`) in **Settings → Live stream format**.

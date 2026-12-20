@@ -36,6 +36,13 @@ interface LiveStreamDao {
     @Query("SELECT * FROM live_streams WHERE accountId = :accountId AND streamId = :streamId")
     suspend fun get(accountId: String, streamId: Long): LiveStreamEntity?
 
+    /** Every channel's name and category, for the genre lists (TODO 43). */
+    @Query("SELECT streamId, categoryId, name, num FROM live_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) ORDER BY sortIndex")
+    suspend fun nameRows(accountId: String, categoryIds: List<String>): List<ChannelNameRow>
+
+    @Query("SELECT * FROM live_streams WHERE accountId = :accountId AND streamId IN (:ids)")
+    suspend fun getByIds(accountId: String, ids: List<Long>): List<LiveStreamEntity>
+
     @Query("SELECT COUNT(*) FROM live_streams WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 
@@ -53,6 +60,10 @@ interface VodStreamDao {
 
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND streamId = :streamId")
     suspend fun get(accountId: String, streamId: Long): VodStreamEntity?
+
+    /** Newest films in [categoryIds], for a genre list (TODO 43). */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) ORDER BY addedEpochSec DESC LIMIT :limit")
+    suspend fun newestIn(accountId: String, categoryIds: List<String>, limit: Int): List<VodStreamEntity>
 
     /** Candidates for the other copies of a title; the caller checks each one's title key. */
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
@@ -290,6 +301,13 @@ interface SeriesDao {
     @Query("SELECT * FROM series WHERE accountId = :accountId AND seriesId = :seriesId")
     suspend fun get(accountId: String, seriesId: Long): SeriesEntity?
 
+    /** Every show's category and genre string, for the genre lists (TODO 43). */
+    @Query("SELECT seriesId, categoryId, genre, lastModifiedEpochSec FROM series WHERE accountId = :accountId AND categoryId IN (:categoryIds)")
+    suspend fun genreRows(accountId: String, categoryIds: List<String>): List<SeriesGenreRow>
+
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND seriesId IN (:ids)")
+    suspend fun getByIds(accountId: String, ids: List<Long>): List<SeriesEntity>
+
     /** Most recently updated first (new episodes count), by the provider's "last modified" date. */
     @Query("SELECT * FROM series WHERE accountId = :accountId AND lastModifiedEpochSec IS NOT NULL ORDER BY lastModifiedEpochSec DESC LIMIT :limit")
     fun observeRecent(accountId: String, limit: Int): Flow<List<SeriesEntity>>
@@ -309,6 +327,10 @@ interface SeriesDao {
 
     @Query("SELECT COUNT(*) FROM series WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
+
+    /** Candidates for the other copies of a show; the caller checks each one's title key. */
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
+    suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<SeriesEntity>
 
     @Query(
         "SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
@@ -445,3 +467,9 @@ interface ChannelListDao {
 
 /** A channel list with how many channels it holds. */
 data class ChannelListRow(val listId: Long, val name: String, val channelCount: Int)
+
+/** A channel's name and category, without the rest of the row. */
+data class ChannelNameRow(val streamId: Long, val categoryId: String?, val name: String, val num: Int?)
+
+/** A show's category and genre string, without the rest of the row. */
+data class SeriesGenreRow(val seriesId: Long, val categoryId: String?, val genre: String?, val lastModifiedEpochSec: Long?)

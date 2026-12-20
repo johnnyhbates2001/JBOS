@@ -40,7 +40,11 @@ class ChannelListsTest {
     private val library get() = container.libraryRepository
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() {
+        // Stop the screens (and their view models) first, so nothing queries the closed database.
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED)
+        container.database.close()
+    }
 
     private fun categoryNames() = runBlocking { container.catalogRepository.categories(ContentType.LIVE).first { it.isNotEmpty() }.map { it.name } }
 
