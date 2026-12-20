@@ -45,6 +45,7 @@ class SettingsStore(context: Context) {
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
     private val audioLanguageKey = stringPreferencesKey("audio_language")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
+    private fun recentChannelsKey(accountId: String) = stringPreferencesKey("recent_channels:$accountId") // "<id>,<id>,…"
     /** [scope]: "vod" for movies and episodes, or "live:<accountId>:<channelId>" per channel. */
     private fun pictureModeKey(scope: String) = stringPreferencesKey("picture_mode:$scope")
     private fun showMarkersKey(accountId: String, seriesId: Long) = stringPreferencesKey("show_markers:$accountId:$seriesId")
@@ -92,9 +93,30 @@ class SettingsStore(context: Context) {
 
     suspend fun setLastChannel(accountId: String, channelId: Long?, atMs: Long = System.currentTimeMillis()) {
         dataStore.edit {
-            if (channelId == null) it.remove(lastChannelKey(accountId)) else it[lastChannelKey(accountId)] = "$channelId:$atMs"
+            if (channelId == null) {
+                it.remove(lastChannelKey(accountId))
+            } else {
+                it[lastChannelKey(accountId)] = "$channelId:$atMs"
+                // Also the newest of the recent channels.
+                val recent = listOf(channelId) + parseRecent(it[recentChannelsKey(accountId)]).filter { id -> id != channelId }
+                it[recentChannelsKey(accountId)] = recent.take(RECENT_CHANNELS).joinToString(",")
+            }
         }
     }
+
+    /** The last [RECENT_CHANNELS] live channels watched, newest first (the first is the last channel). */
+    fun recentChannels(accountId: String): Flow<List<Long>> =
+        dataStore.data.map { parseRecent(it[recentChannelsKey(accountId)]) }.distinctUntilChanged()
+
+    /** Takes [channelId] off the recent channels (null: all of them). */
+    suspend fun removeRecentChannel(accountId: String, channelId: Long?) {
+        dataStore.edit {
+            if (channelId == null) it.remove(recentChannelsKey(accountId))
+            else it[recentChannelsKey(accountId)] = parseRecent(it[recentChannelsKey(accountId)]).filter { id -> id != channelId }.joinToString(",")
+        }
+    }
+
+    private fun parseRecent(value: String?): List<Long> = value.orEmpty().split(',').mapNotNull { it.toLongOrNull() }
 
     suspend fun pictureMode(scope: String): PictureMode =
         dataStore.data.first()[pictureModeKey(scope)]?.let { runCatching { PictureMode.valueOf(it) }.getOrNull() } ?: PictureMode.FIT
@@ -269,5 +291,8 @@ class SettingsStore(context: Context) {
 }
 
 private const val MAX_RECENT = 8
+
+/** How many live channels the recent channels keep (item 18). */
+const val RECENT_CHANNELS = 5
 
 private fun String?.toIdList(): List<String> = this?.split(',')?.filter { it.isNotBlank() }.orEmpty()

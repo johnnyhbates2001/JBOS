@@ -77,6 +77,7 @@ fun seededContainer(): AppContainer = runBlocking {
     container.settingsStore.setEpgImportedAt(acc, now)
     // DataStore outlives the test database: forget the last channel an earlier test played.
     container.settingsStore.setLastChannel(acc, null, 0)
+    container.settingsStore.removeRecentChannel(acc, null)
     container
 }
 

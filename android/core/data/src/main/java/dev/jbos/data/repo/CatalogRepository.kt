@@ -249,6 +249,19 @@ class CatalogRepository(
         }.flowOn(Dispatchers.Default)
     }
 
+    /**
+     * The recently watched channels after the latest one (which Continue watching shows),
+     * newest first.
+     */
+    fun recentChannels(): Flow<List<Channel>> = perAccount(emptyList()) { id ->
+        combine(settings.recentChannels(id), settings.lastChannel(id), rules(id, ContentType.LIVE)) { recent, last, r ->
+            // While the latest channel is on Continue watching, it isn't repeated here.
+            recent.filter { it != last?.first }.mapNotNull { db.liveStreamDao().get(id, it)?.toDomain()?.renamed(r) }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    suspend fun removeRecentChannel(channelId: Long) = settings.removeRecentChannel(accounts.currentCredentials().accountId, channelId)
+
     /** Remembers the live channel just tuned, for Continue watching. */
     suspend fun setLastChannel(channelId: Long) = settings.setLastChannel(accounts.currentCredentials().accountId, channelId)
 
@@ -269,8 +282,12 @@ class CatalogRepository(
     /** The live channel watched last, if any. */
     suspend fun lastChannelId(): Long? = settings.lastChannel(accounts.currentCredentials().accountId).first()?.first
 
-    /** Removes the last channel from Continue watching. */
-    suspend fun forgetLastChannel() = settings.setLastChannel(accounts.currentCredentials().accountId, null)
+    /** Removes the last channel from Continue watching (and from the recent channels, so it doesn't just move there). */
+    suspend fun forgetLastChannel() {
+        val id = accounts.currentCredentials().accountId
+        settings.lastChannel(id).first()?.first?.let { settings.removeRecentChannel(id, it) }
+        settings.setLastChannel(id, null)
+    }
 
     /** Newest movies in visible categories, for the home page. */
     fun recentMovies(limit: Int = RECENT_LIMIT): Flow<List<Movie>> = perAccount(emptyList()) { id ->

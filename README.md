@@ -49,6 +49,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
     and series in progress. OK starts playing straight away; for a finished episode it
     starts the next one. Hold OK (or press ☰) to remove an item. **▶** anywhere on the
     home page resumes the first item.
+  - **Recent channels**: the other channels you watched lately (up to five in all, with the
+    one on Continue watching), newest first. Hold OK (or press ☰) to remove one.
   - **On now**: your favourite channels with what's on and a progress bar. OK tunes in,
     and Up/Down in the player zaps through your favourites.
   - **Recently added movies** and **Recently updated TV shows**.

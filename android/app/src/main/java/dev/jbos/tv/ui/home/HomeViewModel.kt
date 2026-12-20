@@ -61,9 +61,13 @@ class HomeViewModel(
     val favouriteChannels: StateFlow<List<Channel>> = repo.channels(Category.FAVORITES_ID)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** Now/next for the favourite channels and the Continue watching channel, by guide id. */
-    val nowNext: StateFlow<Map<String, NowNext>> = combine(favouriteChannels, continueWatching) { favs, items ->
-        (favs + items.orEmpty().filterIsInstance<ContinueItem.LiveChannel>().map { it.channel })
+    /** Channels watched recently, after the one on Continue watching. */
+    val recentChannels: StateFlow<List<Channel>> = repo.recentChannels()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Now/next for the favourite, recent and Continue watching channels, by guide id. */
+    val nowNext: StateFlow<Map<String, NowNext>> = combine(favouriteChannels, continueWatching, recentChannels) { favs, items, recent ->
+        (favs + recent + items.orEmpty().filterIsInstance<ContinueItem.LiveChannel>().map { it.channel })
             .mapNotNull { it.epgChannelId?.takeIf { id -> id.isNotBlank() } }.distinct()
     }
         .distinctUntilChanged()
@@ -155,6 +159,13 @@ class HomeViewModel(
 
     /** On now: zaps through the favourites in the player. */
     fun favouriteRoute(channel: Channel): PlayerRoute = liveRoute(channel, Category.FAVORITES_ID)
+
+    /** A recent channel plays within its own category. */
+    fun recentRoute(channel: Channel): PlayerRoute = liveRoute(channel, channel.categoryId)
+
+    fun removeRecent(channel: Channel) {
+        viewModelScope.launch { repo.removeRecentChannel(channel.id) }
+    }
 
     private fun liveRoute(channel: Channel, categoryId: String?) = PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name)
 

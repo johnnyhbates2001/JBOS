@@ -110,6 +110,7 @@ fun HomeScreen(
     val vm = jbosViewModel { HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online) }
     val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
     val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
+    val recentChannels by vm.recentChannels.collectAsStateWithLifecycle()
     val failedChannelIds by vm.failedChannelIds.collectAsStateWithLifecycle()
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
@@ -246,6 +247,43 @@ fun HomeScreen(
                                         .onMenuKey(remove)
                                         .rememberedFocus(memory, item.key)
                                         .tracked("continue:${item.key}", continueArt(item)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (recentChannels.isNotEmpty()) {
+                item(key = "recent-channels") {
+                    Section(title = "Recent channels", hint = "Hold OK (or press ☰) to remove") {
+                        val memory = rememberFocusMemory()
+                        LazyRow(
+                            modifier = Modifier.restoreFocus(memory),
+                            contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
+                            itemsIndexed(recentChannels, key = { _, it -> it.id }) { index, channel ->
+                                val remove = {
+                                    // The card is about to go: move focus to a neighbour first.
+                                    when {
+                                        index < recentChannels.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                        index > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                        else -> focusManager.moveFocus(FocusDirection.Up)
+                                    }
+                                    vm.removeRecent(channel)
+                                    toast.show("Removed ${channel.name} from Recent channels")
+                                }
+                                OnNowCard(
+                                    channel = channel,
+                                    nowNext = channel.epgChannelId?.let { nowNext[it] },
+                                    notWorking = channel.id in failedChannelIds,
+                                    onClick = { onPlay(vm.recentRoute(channel)) },
+                                    onLongClick = remove,
+                                    modifier = Modifier
+                                        .onMenuKey(remove)
+                                        .rememberedFocus(memory, channel.id)
+                                        .tracked("recent:${channel.id}", null),
                                 )
                             }
                         }
@@ -518,7 +556,14 @@ private fun ContinueCard(item: ContinueItem, nowNext: NowNext?, onClick: () -> U
 }
 
 @Composable
-private fun OnNowCard(channel: Channel, nowNext: NowNext?, notWorking: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun OnNowCard(
+    channel: Channel,
+    nowNext: NowNext?,
+    notWorking: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
     val programme = nowNext?.now
     WideCard(
         title = channel.name,
@@ -528,7 +573,7 @@ private fun OnNowCard(channel: Channel, nowNext: NowNext?, notWorking: Boolean, 
         imageUrl = channel.logoUrl,
         isLogo = true,
         onClick = onClick,
-        onLongClick = null,
+        onLongClick = onLongClick,
         modifier = if (notWorking) modifier.alpha(0.5f) else modifier,
     )
 }

@@ -289,7 +289,9 @@ The source is ExoPlayer's `videoFormat`/`audioFormat` and `DecoderCounters`.
 
 **Done when:** the panel shows correct values for a live channel and a movie on the TV.
 
-## 18. Recently watched channels `[ ]`
+## 18. Recently watched channels `[x]`
+
+**Done:** 2026-12-20. SettingsStore recent_channels:<account> keeps the last 5 channel ids, newest first; setLastChannel prepends to it. CatalogRepository.recentChannels() drops the one on Continue watching. forgetLastChannel also removes it from the recents, so removing it from Continue watching doesn't just move it into the row. Home: a "Recent channels" row below Continue watching (OnNowCard with now/next and progress); OK plays the channel in its own category; hold OK or ☰ removes it. Item 3's previous-channel jump still uses the last channel only (enough for toggling). Per-profile history waits for item 10. Tests: RecentChannelsTest.
 
 **Why:** the home page and the previous-channel jump (item 3) remember only one channel.
 
