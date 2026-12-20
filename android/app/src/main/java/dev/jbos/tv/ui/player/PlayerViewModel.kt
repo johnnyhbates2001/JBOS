@@ -21,6 +21,9 @@ import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.store.SettingsStore
+import dev.jbos.data.store.SubtitlePrefs
+import dev.jbos.data.store.SubtitleSize
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Episode
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -47,11 +51,14 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
 
-data class AudioTrackOption(
+/** One selectable audio or subtitle track of the current stream. */
+data class TrackOption(
     val group: Tracks.Group,
     val trackIndex: Int,
     val label: String,
     val selected: Boolean,
+    /** IETF language tag, or null when the stream doesn't say. */
+    val language: String?,
 )
 
 data class PlayerUiState(
@@ -65,7 +72,10 @@ data class PlayerUiState(
     val isBuffering: Boolean = true,
     val isPlaying: Boolean = false,
     val error: PlayerError? = null,
-    val audioTracks: List<AudioTrackOption> = emptyList(),
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+    /** The remembered subtitle choice and text size. */
+    val subtitlePrefs: SubtitlePrefs = SubtitlePrefs(),
     /** Live: whether the current channel is a favourite. */
     val isFavorite: Boolean = false,
     /** Live: what's on the current channel now and next, from the TV guide. */
@@ -86,6 +96,7 @@ class PlayerViewModel(
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
     private val epg: EpgRepository,
+    private val settings: SettingsStore,
     httpClient: OkHttpClient,
     /** Outlives this ViewModel: the final resume point is saved after the player screen closes. */
     private val appScope: CoroutineScope,
@@ -181,7 +192,9 @@ class PlayerViewModel(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            _state.update { it.copy(audioTracks = audioOptions(tracks)) }
+            val subtitles = trackOptions(tracks, C.TRACK_TYPE_TEXT)
+            _state.update { it.copy(audioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO), subtitleTracks = subtitles) }
+            logSubtitles(subtitles)
             logVideoFormat(tracks)
         }
     }
@@ -189,7 +202,14 @@ class PlayerViewModel(
     init {
         player.addListener(listener)
         player.playWhenReady = true
-        viewModelScope.launch { start() }
+        viewModelScope.launch {
+            // The subtitle choice must be known before the first stream opens.
+            _state.update { it.copy(subtitlePrefs = settings.subtitles.first()) }
+            start()
+        }
+        viewModelScope.launch {
+            settings.subtitles.collect { prefs -> _state.update { it.copy(subtitlePrefs = prefs) } }
+        }
         if (route.kind != PlayerKind.LIVE) {
             // Save the resume point regularly too, in case the app is killed mid-movie.
             viewModelScope.launch {
@@ -353,11 +373,19 @@ class PlayerViewModel(
         JbosLog.i(TAG, "Opening $logLabel ($format)" + if (startPositionMs > 0) " from ${Format.clock(startPositionMs)}" else "")
         mediaSetAt = System.nanoTime()
         loggedVideoFormat = null
-        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList()) }
-        // Clear any manual audio choice from the previous item.
+        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList()) }
+        // Clear any manual audio or subtitle pick from the previous item, then apply the remembered
+        // subtitle choice: off, or the same language as last time.
+        val subs = _state.value.subtitlePrefs
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subs.enabled)
+            .setPreferredTextLanguage(subs.language)
+            // Many IPTV files don't label their subtitle languages: pick those when "on".
+            .setSelectUndeterminedTextLanguage(subs.enabled)
             .build()
+        loggedSubtitles = null
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)
@@ -392,29 +420,76 @@ class PlayerViewModel(
         player.seekTo((player.currentPosition + ms).coerceIn(0, duration))
     }
 
-    fun selectAudioTrack(option: AudioTrackOption) {
+    fun selectAudioTrack(option: TrackOption) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
             .build()
     }
 
-    private fun audioOptions(tracks: Tracks): List<AudioTrackOption> {
-        val options = mutableListOf<AudioTrackOption>()
-        tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { group ->
+    /**
+     * Shows [option]'s subtitles, or none when null. The choice is remembered: later movies and
+     * episodes start with subtitles in the same language (or off).
+     */
+    fun selectSubtitles(option: TrackOption?) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
+            clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, option == null)
+            if (option != null) {
+                setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
+                setPreferredTextLanguage(option.language)
+                setSelectUndeterminedTextLanguage(true)
+            }
+        }.build()
+        JbosLog.i(TAG, if (option == null) "Subtitles off" else "Subtitles on: ${option.language ?: "unlabelled"} track")
+        appScope.launch { settings.setSubtitles(option != null, option?.language) }
+    }
+
+    fun setSubtitleSize(size: SubtitleSize) {
+        appScope.launch { settings.setSubtitleSize(size) }
+    }
+
+    private fun trackOptions(tracks: Tracks, type: Int): List<TrackOption> {
+        val options = mutableListOf<TrackOption>()
+        tracks.groups.filter { it.type == type }.forEach { group ->
             for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
-                options += AudioTrackOption(group, i, audioLabel(group, i, options.size + 1), group.isTrackSelected(i))
+                val language = group.getTrackFormat(i).language?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
+                val label = if (type == C.TRACK_TYPE_AUDIO) audioLabel(group, i, options.size + 1) else subtitleLabel(group, i, options.size + 1)
+                options += TrackOption(group, i, label, group.isTrackSelected(i), language)
             }
         }
         return options
     }
 
+    private fun languageName(f: MediaFormat): String? = f.language
+        ?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
+        ?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+
+    private fun subtitleLabel(group: Tracks.Group, index: Int, ordinal: Int): String {
+        val f = group.getTrackFormat(index)
+        val name = listOfNotNull(languageName(f), f.label?.takeIf { it != languageName(f) }).joinToString(" · ").ifBlank { "Subtitles $ordinal" }
+        val notes = listOfNotNull(
+            "Forced".takeIf { f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 },
+            "SDH".takeIf { f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0 },
+        )
+        return (listOf(name) + notes).joinToString(" · ")
+    }
+
+    private var loggedSubtitles: String? = null
+
+    /** Logs which subtitle tracks the stream has (languages only), once per item. */
+    private fun logSubtitles(options: List<TrackOption>) {
+        if (options.isEmpty()) return
+        val summary = options.joinToString { (it.language ?: "unlabelled") + if (it.selected) " (on)" else "" }
+        if (summary != loggedSubtitles) {
+            loggedSubtitles = summary
+            JbosLog.i(TAG, "Subtitle tracks: $summary")
+        }
+    }
+
     private fun audioLabel(group: Tracks.Group, index: Int, ordinal: Int): String {
         val f = group.getTrackFormat(index)
-        val language = f.language
-            ?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
-            ?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
-        val name = f.label ?: language ?: "Track $ordinal"
+        val name = f.label ?: languageName(f) ?: "Track $ordinal"
         val channels = when (f.channelCount) {
             1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; MediaFormat.NO_VALUE -> null; else -> "${f.channelCount} ch"
         }

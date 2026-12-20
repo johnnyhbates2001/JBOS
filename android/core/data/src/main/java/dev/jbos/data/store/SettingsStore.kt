@@ -17,11 +17,22 @@ import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
+enum class SubtitleSize(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
+
+/**
+ * The viewer's subtitle choice, remembered across movies and episodes.
+ * [language] is the language of the track last chosen (an IETF tag such as "en"), or null when
+ * that track didn't say: then tracks without a language are picked.
+ */
+data class SubtitlePrefs(val enabled: Boolean = false, val language: String? = null, val size: SubtitleSize = SubtitleSize.MEDIUM)
+
 /** Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor). */
 class SettingsStore(context: Context) {
     private val dataStore = context.applicationContext.settingsDataStore
 
     private val liveFormatKey = stringPreferencesKey("live_format")
+    private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
+    private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
 
     val liveFormat: Flow<LiveFormat> = dataStore.data.map { prefs ->
@@ -30,6 +41,24 @@ class SettingsStore(context: Context) {
 
     suspend fun setLiveFormat(format: LiveFormat) {
         dataStore.edit { it[liveFormatKey] = format.name }
+    }
+
+    val subtitles: Flow<SubtitlePrefs> = dataStore.data.map { prefs ->
+        val choice = prefs[subtitlesKey]
+        SubtitlePrefs(
+            enabled = choice?.startsWith("on:") == true,
+            language = choice?.removePrefix("on:")?.takeIf { choice.startsWith("on:") && it.isNotBlank() },
+            size = prefs[subtitleSizeKey]?.let { runCatching { SubtitleSize.valueOf(it) }.getOrNull() } ?: SubtitleSize.MEDIUM,
+        )
+    }
+
+    /** Turns subtitles off, or on in [language] (null: tracks that don't name a language). */
+    suspend fun setSubtitles(enabled: Boolean, language: String?) {
+        dataStore.edit { it[subtitlesKey] = if (enabled) "on:" + language.orEmpty() else "off" }
+    }
+
+    suspend fun setSubtitleSize(size: SubtitleSize) {
+        dataStore.edit { it[subtitleSizeKey] = size.name }
     }
 
     fun lastSyncEpochMs(accountId: String): Flow<Long?> = dataStore.data.map { it[lastSyncKey(accountId)] }

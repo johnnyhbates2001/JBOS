@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,12 +52,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import dev.jbos.data.store.SubtitleSize
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -79,14 +83,14 @@ import kotlinx.coroutines.delay
  * Remote mapping (overlay hidden):
  *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Select = info + controls
  *  - Movies: Left/Right = seek ∓10 s · FF/RW = ∓30 s · Select = controls
- *  - Both:   Play/Pause key = toggle · Menu (≡) = audio tracks · Back = leave
+ *  - Both:   Play/Pause key = toggle · Menu (≡) = audio & subtitles · Back = leave
  * With the overlay visible, the D-pad moves between its buttons and Back hides it.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, playerHttpClient, appScope)
+        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -97,7 +101,8 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
 
     var controlsVisible by remember { mutableStateOf(false) }
     var bannerVisible by remember { mutableStateOf(false) }
-    var showTracks by remember { mutableStateOf(false) }
+    /** The audio & subtitles dialog, and which column gets focus when it opens. */
+    var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
     val toast = rememberToastState()
 
@@ -213,7 +218,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
                         vm.togglePlayPause(); showControls(); true
                     }
-                    AndroidKeyEvent.KEYCODE_MENU -> { showTracks = true; true }
+                    AndroidKeyEvent.KEYCODE_MENU -> { showTracks = TrackSection.SUBTITLES; true }
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER ->
                         if (!controlsVisible && !hasError) {
                             showControls()
@@ -238,9 +243,25 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    subtitleView?.apply {
+                        // Readable from the sofa: white text with a black outline, whatever the file says.
+                        setStyle(
+                            CaptionStyleCompat(
+                                android.graphics.Color.WHITE,
+                                android.graphics.Color.TRANSPARENT,
+                                android.graphics.Color.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                                android.graphics.Color.BLACK,
+                                null,
+                            ),
+                        )
+                        setApplyEmbeddedFontSizes(false)
+                        setBottomPaddingFraction(0.07f)
+                    }
                     player = vm.player
                 }
             },
+            update = { view -> view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size)) },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
@@ -270,7 +291,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 state = state,
                 player = vm,
                 primaryFocus = primaryControlFocus,
-                onTracks = { showTracks = true },
+                onTracks = { showTracks = it },
                 onToggleFavorite = {
                     lastInteraction = System.currentTimeMillis()
                     vm.toggleFavorite()?.let { added ->
@@ -305,11 +326,18 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         ToastHost(toast)
     }
 
-    if (showTracks) {
-        AudioTrackDialog(
-            options = state.audioTracks,
-            onSelect = { vm.selectAudioTrack(it); showTracks = false },
-            onDismiss = { showTracks = false },
+    showTracks?.let { section ->
+        TracksDialog(
+            state = state,
+            initialSection = section,
+            onSelectAudio = { vm.selectAudioTrack(it); showTracks = null },
+            onSelectSubtitles = { option ->
+                vm.selectSubtitles(option)
+                showTracks = null
+                toast.show(if (option == null) "Subtitles off" else "Subtitles: ${option.label}")
+            },
+            onSize = vm::setSubtitleSize,
+            onDismiss = { showTracks = null },
         )
     }
 }
@@ -373,9 +401,10 @@ private fun Controls(
     state: PlayerUiState,
     player: PlayerViewModel,
     primaryFocus: FocusRequester,
-    onTracks: () -> Unit,
+    onTracks: (TrackSection) -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
     Column(
         Modifier
             .fillMaxWidth()
@@ -397,9 +426,10 @@ private fun Controls(
             if (state.isLive) {
                 JbosButton(
                     "Audio (${state.audioTracks.size})",
-                    onClick = onTracks,
+                    onClick = { onTracks(TrackSection.AUDIO) },
                     modifier = Modifier.focusRequester(primaryFocus),
                 )
+                if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(
                     if (state.isFavorite) "★  Favourite" else "☆  Add to Favourites",
                     onClick = onToggleFavorite,
@@ -414,7 +444,8 @@ private fun Controls(
                 )
                 JbosButton("−10s", onClick = { player.seekBy(-10_000) })
                 JbosButton("+30s", onClick = { player.seekBy(30_000) })
-                JbosButton("Audio (${state.audioTracks.size})", onClick = onTracks)
+                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
+                JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 state.nextEpisodeTitle?.let { next ->
                     JbosButton("Next episode ▸", onClick = player::playNextEpisode)
                     Text(next, style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -451,45 +482,90 @@ private fun Progress(vm: PlayerViewModel) {
 }
 
 
+enum class TrackSection { AUDIO, SUBTITLES }
+
+/** Subtitle text height as a fraction of the video height. */
+private fun subtitleTextSize(size: SubtitleSize): Float = when (size) {
+    SubtitleSize.SMALL -> 0.045f
+    SubtitleSize.MEDIUM -> 0.058f
+    SubtitleSize.LARGE -> 0.075f
+}
+
+/** "English · Forced" -> "English": short enough for a button. */
+private fun shortLabel(option: TrackOption): String = option.label.substringBefore(" · ")
+
+/**
+ * Audio tracks on the left, subtitles (Off + tracks, then text size) on the right.
+ * Focus starts on the selected entry of [initialSection].
+ */
 @Composable
-private fun AudioTrackDialog(
-    options: List<AudioTrackOption>,
-    onSelect: (AudioTrackOption) -> Unit,
+private fun TracksDialog(
+    state: PlayerUiState,
+    initialSection: TrackSection,
+    onSelectAudio: (TrackOption) -> Unit,
+    onSelectSubtitles: (TrackOption?) -> Unit,
+    onSize: (SubtitleSize) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        val selectedFocus = remember { FocusRequester() }
-        val closeFocus = remember { FocusRequester() }
-        Column(
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val audioFocus = remember { FocusRequester() }
+        val subtitleFocus = remember { FocusRequester() }
+        Row(
             Modifier
-                .width(460.dp)
+                .width(820.dp)
+                .heightIn(max = 460.dp)
                 .background(JbosColors.Surface, RoundedCornerShape(16.dp))
                 .padding(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            Text("Audio", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            if (options.isEmpty()) {
-                Text("No selectable audio tracks for this stream.", color = JbosColors.Muted)
-                Spacer(Modifier.height(16.dp))
-                JbosButton("Close", onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
-                InitialFocus(closeFocus)
-            } else {
-                // Initial focus: the track that is currently playing.
-                val selectedIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(options) { index, option ->
-                        JbosListRow(
-                            onClick = { onSelect(option) },
-                            selected = option.selected,
-                            modifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier,
-                        ) {
-                            Text(if (option.selected) "✓" else "", modifier = Modifier.width(20.dp))
-                            Text(option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text("Audio", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(12.dp))
+                if (state.audioTracks.isEmpty()) {
+                    Text("No selectable audio tracks for this stream.", color = JbosColors.Muted)
+                } else {
+                    val selected = state.audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        itemsIndexed(state.audioTracks) { index, option ->
+                            TrackRow(option.label, option.selected, { onSelectAudio(option) }, if (index == selected) Modifier.focusRequester(audioFocus) else Modifier)
                         }
                     }
                 }
-                InitialFocus(selectedFocus)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Subtitles", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(12.dp))
+                val tracks = state.subtitleTracks
+                val selected = tracks.indexOfFirst { it.selected } // -1: Off
+                LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    item {
+                        TrackRow("Off", selected < 0, { onSelectSubtitles(null) }, if (selected < 0) Modifier.focusRequester(subtitleFocus) else Modifier)
+                    }
+                    itemsIndexed(tracks) { index, option ->
+                        TrackRow(option.label, option.selected, { onSelectSubtitles(option) }, if (index == selected) Modifier.focusRequester(subtitleFocus) else Modifier)
+                    }
+                }
+                if (tracks.isEmpty()) {
+                    Text("This stream has no subtitles.", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted, modifier = Modifier.padding(top = 8.dp))
+                } else {
+                    Text("Text size", style = MaterialTheme.typography.titleSmall, color = JbosColors.Muted, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (size in SubtitleSize.entries) {
+                            JbosButton(size.label, onClick = { onSize(size) }, selected = size == state.subtitlePrefs.size)
+                        }
+                    }
+                }
             }
         }
+        val audioAvailable = state.audioTracks.isNotEmpty()
+        InitialFocus(if (initialSection == TrackSection.AUDIO && audioAvailable) audioFocus else subtitleFocus)
+    }
+}
+
+@Composable
+private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    JbosListRow(onClick = onClick, selected = selected, modifier = modifier) {
+        Text(if (selected) "✓" else "", modifier = Modifier.width(20.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
