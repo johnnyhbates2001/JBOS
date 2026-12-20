@@ -155,3 +155,27 @@ object TitleNormalizer {
     fun extractYear(title: String): Int? =
         yearRegex.findAll(title).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
 }
+
+/**
+ * Spots the same title listed several times: providers repeat a film per language, country
+ * or quality ("IN - Udta Teer (2026)", "AR-IN-S - Udta Teer (2026)", "Udta Teer (2026) 4K").
+ */
+object TitleDedupe {
+    // Leading provider tags: "UK|", "4K | ", "IN - ", "AR-IN-S - ", "IN-CAM - ", "NF: ".
+    // Dash and colon tags must be upper case, so titles like "Mission: Impossible" survive.
+    private val leadingTags = listOf(
+        Regex("""^\s*[A-Za-z0-9+&]{1,6}(?:[-/][A-Za-z0-9]{1,6})*\s*\|\s*"""),
+        Regex("""^\s*[A-Z0-9]{1,6}(?:[-/][A-Z0-9]{1,6})*\s+[-–]\s+"""),
+        Regex("""^\s*[A-Z0-9]{2,4}\s*:\s+"""),
+    )
+
+    /** The title without provider and quality tags, normalised: equal keys mean the same title. */
+    fun key(name: String): String {
+        var s = name
+        repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
+        return QualityDedupe.baseKey(s).ifBlank { TitleNormalizer.normalize(name) }
+    }
+
+    /** Keeps the first item of each title (so the newest, when [items] are newest first). */
+    fun <T : CatalogItem> distinct(items: Sequence<T>): Sequence<T> = items.distinctBy { key(it.name) }
+}

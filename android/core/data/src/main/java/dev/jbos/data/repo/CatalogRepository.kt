@@ -19,6 +19,7 @@ import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.NameCleaner
+import dev.jbos.domain.rules.TitleDedupe
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
 import dev.jbos.domain.rules.showingOnly
@@ -245,7 +246,9 @@ class CatalogRepository(
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .map { it.renamed(r) }.take(limit).toList()
+                .map { it.renamed(r) }
+                .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
 
@@ -255,7 +258,9 @@ class CatalogRepository(
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .map { it.renamed(r) }.take(limit).toList()
+                .map { it.renamed(r) }
+                .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
 
