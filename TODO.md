@@ -1,0 +1,228 @@
+# JBOS to-do list
+
+This is the shared to-do list for JBOS, the Fire TV IPTV app in `android/`. The owner and
+Claude Code both use it. It records what has been agreed to build, enough context to start
+each item cold, and the decisions made along the way.
+
+## How to use this file
+
+**If you are Claude Code starting a session:**
+
+1. Read this file, then `README.md` (features) and `docs/architecture.md` (modules, focus
+   rules, testing). Most items touch focus handling on a TV remote, and the rules there
+   matter.
+2. Work on an item only when the owner asks for it (by number or name). This list says what
+   has been agreed, not what to do next on your own.
+3. When you start an item, change its box to `[~]`. When it's finished (built, tested and
+   committed), change it to `[x]` and add the date and commit hash under the item. Update
+   this file in the same commit as the work.
+4. If you find something worth doing that isn't asked for, add it under **Ideas** rather than
+   doing it. When the owner decides something, write it down under the item's **Decisions**
+   so the next session doesn't ask again.
+5. Keep each item self-contained: why it's wanted, what to build, how to tell it's done, and
+   open questions. Remove context that has gone stale.
+
+**Status:** `[ ]` to do · `[~]` in progress · `[x]` done · `[-]` dropped (say why)
+
+## Working rules
+
+These come from the owner and apply to every item.
+
+- **Never install on the TV, push, merge or release without asking first.** Installing
+  restarts the app and interrupts whoever is watching, so ask even if the owner said yes for
+  an earlier build.
+- Work on a feature branch. Commit when the work is done and tested. Commit messages end
+  with the `Co-Authored-By` line Claude Code is given.
+- **Never log or print stream URLs**: Xtream URLs contain the username and password. Use
+  `JbosLog` with labels like "channel 123". Never commit or print `android/keystore/` or
+  `android/keystore.properties`.
+- Provider data copied off the TV for debugging stays on this machine.
+- Run the full suite before committing (from `android/`):
+  `./gradlew :core:xtream:test :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest assembleDebug`
+- Pure rules go in `core:domain` with JUnit 5 tests (see `EpisodeMarkers`, `TitleDedupe`).
+  Remote-control behaviour gets a Robolectric test in `app/src/test` (see `TestSupport.kt`).
+- The device is a Fire TV Stick 4K (2018): Android 7.1 (API 25), 1.5 GB RAM. Keep work off the
+  main thread and memory modest. Blur isn't available.
+
+---
+
+## 1. Catch-up TV `[ ]`
+
+**Why:** start a programme from the beginning, or watch one that already aired, on channels
+whose provider keeps recordings.
+
+**What we know:**
+- Xtream marks catch-up channels with `tv_archive` (0/1) and `tv_archive_duration` (days).
+  The parser reads both (`XtreamParser`, `archiveDurationDays`), but `LiveStreamEntity`
+  only stores `hasArchive`. The duration needs a new column, which means a Room migration
+  (see `DatabaseMigrationTest`).
+- The owner's provider flags 982 of about 58,000 channels (checked December 2026).
+- The usual timeshift URL is
+  `{base}/timeshift/{user}/{pass}/{durationMinutes}/{YYYY-MM-DD:HH-MM}/{streamId}.ts`
+  (some panels use `streaming/timeshift.php?...`). Times are usually in the server's
+  timezone (`serverTimezone` in `AccountStatus`). Check this against the real provider
+  before building the UI. Never log the URL.
+- The guide currently keeps programmes from an hour ago to about 30 hours ahead
+  (`EpgRepository`). Catch-up channels need their past days kept, up to their archive
+  duration.
+
+**Plan:**
+1. Store the archive duration. Write a `timeshiftUrl(...)` builder in `core:xtream` with unit
+   tests. Try one real catch-up programme on the TV.
+2. Guide: on catch-up channels, Left can move into past programmes (marked with a ↺ badge),
+   and OK on a past programme plays it from its start.
+3. Player: a new `PlayerKind.CATCHUP` that can seek within the programme (skipping and
+   scanning as for movies). It shows the programme title and time, and a "Live" button that
+   jumps to the channel's live stream.
+4. Optional: "Start over" in the live player when the current programme is on a catch-up
+   channel.
+
+**Done when:** a past programme on a catch-up channel plays from its start on the TV and can
+be skipped through. Channels without catch-up behave as today.
+
+**Open questions:** how far back the guide should show (archive duration vs. guide storage
+on a 1.5 GB device).
+
+## 2. Auto-reconnect when a stream drops `[ ]`
+
+**Why:** IPTV streams often stall briefly. At the moment that shows an error panel with Retry
+(`PlayerViewModel.onPlayerError` → `PlaybackErrors`).
+
+**Plan:**
+- For network and IO errors (not "not found" or "forbidden", which won't recover), retry
+  quietly up to 3 times with growing delays (about 1 s, 2 s, 4 s). Show the spinner and a
+  small "Reconnecting…" label, then the error panel if every retry fails.
+- Live TV reconnects at the live edge; movies and episodes resume where they stopped.
+- Reset the retry count once playback has run smoothly for a while (e.g. 30 s), so a stream
+  that drops once an hour always gets its retries.
+- Log each attempt with the error code name. Never log the URL.
+
+**Done when:** pulling the network briefly during live TV recovers by itself. A dead channel
+still shows the error panel after the retries. Unit-test the retry and backoff decision as a
+pure function.
+
+## 3. Previous channel `[ ]`
+
+**Why:** flipping between two channels (e.g. two matches) currently means zapping through
+the list. Left and Right do nothing on live TV (`PlayerScreen` key handling).
+
+**Plan:**
+- The player remembers the previous channel during the session, including across a channel
+  picked from the guide and back.
+- **Left** on live TV jumps to the previous channel, and Left again jumps back. The channel
+  banner shows it (e.g. "◀ Previous: Sky Sports Main Event").
+- It can reach outside the current zapping category. If the previous channel is in another
+  category, Up/Down then zap through that channel's category.
+
+**Open questions:** what Right does on live TV (nothing for now, or maybe open the guide).
+
+**Done when:** a Robolectric test shows Left toggling between two channels and the banner
+naming the previous one.
+
+## 4. Picture size: Fit / Fill / Zoom `[ ]`
+
+**Why:** many IPTV channels are letterboxed or 4:3, which leaves black bars.
+
+**Plan:**
+- Add a button in the player controls that cycles **Fit** (today's default) → **Zoom**
+  (crop to fill) → **Stretch**. The `PlayerView` setting is `resizeMode`
+  (`AspectRatioFrameLayout.RESIZE_MODE_*`).
+- Remember the choice per live channel, and globally for movies and episodes, in
+  `SettingsStore`. A toast confirms the mode.
+
+**Done when:** the mode survives leaving and reopening the channel or the app.
+
+## 5. Remember the audio language `[ ]`
+
+**Why:** subtitles already carry over between movies and episodes (`SubtitlePrefs`); audio
+should too, for files with several dubs.
+
+**Plan:**
+- When the user picks an audio track, store its language (key `audio_language`, as with
+  `subtitles`). In `PlayerViewModel.setMedia`, call `setPreferredAudioLanguage(...)`.
+- Many IPTV files don't label languages. When the picked track has no language, store
+  nothing and keep the default.
+- Live TV uses the same preference.
+
+**Done when:** after picking e.g. English audio in one movie, the next movie with an English
+track starts in English. Write a unit test like `SubtitlePrefsTest`.
+
+## 8. Watched ticks in episode lists `[ ]`
+
+**Why:** in a series, it's hard to see which episodes you've watched.
+
+**What we know:** `LibraryRepository.saveEpisodePosition` keeps a position only while it can
+be resumed, and deletes it when the episode is nearly finished. So the app currently doesn't
+remember which episodes were watched, only the series' latest episode (`series_progress`).
+Check what `SeriesDetailScreen` shows today before designing.
+
+**Plan:**
+- Record watched episodes, e.g. a `watched` flag on `playback_positions` instead of deleting,
+  or a small `watched_episodes` table. Either needs a Room migration.
+- Show a ✓ on watched episodes, a progress bar on a part-watched one, and maybe "3 of 10
+  watched" per season.
+- Hold OK (or ☰) on an episode toggles watched or unwatched.
+
+**Done when:** watching an episode to the end (or moving on from the Next episode pop-up)
+ticks it, and the tick survives a restart.
+
+## 10. Profiles (people + a household profile) `[ ]`
+
+**Why:** several people use the TV, and their favourites and Continue watching get mixed up.
+
+**Proposed design (agreed in principle, details below still open):**
+- **Profiles:** each person gets their own favourites, Continue watching, resume points,
+  series progress and watched ticks (item 8).
+- **Household profile:** a built-in profile for shared viewing (family movie night, guests).
+  It's the default, so the app works as today until someone makes a personal profile, and
+  watching in it doesn't clutter anyone's personal Continue watching.
+- **Shared by everyone:** the catalog, hidden categories, the account, the TV guide, picture
+  and subtitle defaults, and learned intros and credits (`ShowMarkers`), because a show's
+  intro is the same for everyone.
+- **Switching:** the app opens on the last-used profile (no picker on every launch). A
+  profile chip next to the ⚙ on the home page opens a picker, and Settings has profile
+  management (add, rename, pick a colour or emoji, delete). A setting could ask "Who's
+  watching?" on launch, for households that want it.
+- **Storage:** library tables (`favorites`, `playback_positions`, `series_progress`) are
+  keyed by `accountId`. Either add a `profileId` column (Room migration), or scope them by a
+  combined key such as `"$accountId#$profileId"`, which avoids touching the catalog tables.
+  Decide when starting. Existing data moves into the household profile.
+
+**Open questions for the owner:**
+- Should personal profiles also see the household profile's favourites (e.g. the shared
+  sports channels), or only their own?
+- Should the household profile's Continue watching appear in personal profiles?
+- PIN-protected profiles (e.g. for a kids' profile)? This links to the PIN-lock idea below.
+
+**Done when:** two profiles keep separate favourites and Continue watching, switching takes
+two presses from the home page, and an upgrade keeps all existing favourites (in the
+household profile).
+
+---
+
+## Ideas (not agreed yet)
+
+From the December 2026 review. The owner chose 1–5, 8 and 10 above. The numbers were in
+that list, so the gaps are intentional.
+
+- **6. Sleep timer:** stop playback after 30/60/90 minutes or at the end of the episode.
+- **7. Programme reminders:** hold OK on a future programme in the guide to get a reminder
+  when it starts, with an option to switch to it.
+- **9. PIN lock:** a PIN on chosen categories and on Settings, so children can't unhide
+  categories.
+- **11. Self-update for the release app:** check a download location the owner controls and
+  offer "Update available" using Android's install prompt, so updates don't need adb.
+- **12. Backup and restore:** export and import favourites, hidden categories and learned
+  markers, for a reinstall or a new device.
+
+## Done
+
+Built on `feature/favourites-categories` (not merged yet), newest first:
+
+- Skip intro and a Next episode pop-up, learned per show (bfd9a0b). Not yet installed on the TV.
+- Home page recent rows show each title once (4c09321)
+- Home page; the TV guide replaces the Live TV tab; "N min left" (7136746)
+- Skipping rework: growing Left/Right skips, Rewind/Fast-forward scanning (e937b87, 933f365)
+- Subtitles for movies, episodes and live TV (45ef4ea)
+- Fix for the "Release should only be called once" crash (95d3baa)
+- TV guide, series, search, duplicate-category controls, favourites, category manager
