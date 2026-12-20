@@ -3,7 +3,6 @@ package dev.jbos.tv.ui.search
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -34,19 +33,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
@@ -64,6 +57,14 @@ import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.movies.PosterTile
 import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosType
+import dev.jbos.tv.ui.components.ArtCard
+import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.ChannelTile
+import dev.jbos.tv.ui.components.focusProgress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.Text as M3Text
 
 /**
@@ -238,60 +239,38 @@ private fun whenText(p: EpgProgramme): String {
     return (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + "at ${Format.time(p.startMs)}"
 }
 
-/** A guide programme: its title, the channel, and when ("Now" in the accent colour). */
+/** A guide programme: when (red while on now), its title, and the channel. */
 @Composable
 private fun ProgrammeCard(hit: ProgrammeHit, onClick: () -> Unit) {
     val p = hit.programme
     val onNow = p.isOnAt(System.currentTimeMillis())
-    Card(
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    ArtCard(
         onClick = onClick,
-        modifier = Modifier.size(width = 260.dp, height = 112.dp),
-        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(
-            focusedBorder = Border(BorderStroke(3.dp, JbosPalette.Focus), shape = RoundedCornerShape(10.dp)),
-        ),
-        colors = CardDefaults.colors(containerColor = JbosPalette.PanelHigh),
+        onLongClick = null,
+        interaction = interaction,
+        progress = focusProgress(focused),
+        modifier = Modifier.size(width = 260.dp, height = 112.dp).zIndex(if (focused) 1f else 0f),
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             Text(
                 if (onNow) "● Now, until ${Format.time(p.stopMs)}" else (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + Format.timeRange(p.startMs, p.stopMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = if (onNow) JbosPalette.Text else JbosPalette.Secondary,
+                style = JbosType.Meta,
+                color = if (onNow) JbosPalette.Live else JbosPalette.Secondary,
                 maxLines = 1,
             )
-            Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(p.title, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.weight(1f))
-            Text(hit.channel.name, style = MaterialTheme.typography.bodySmall, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChannelLogo(hit.channel.name, hit.channel.logoUrl, Modifier.size(width = 36.dp, height = 22.dp))
+                Text(hit.channel.name, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
 
 @Composable
 private fun ChannelCard(channel: Channel, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.size(width = 200.dp, height = 112.dp),
-        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = CardDefaults.scale(focusedScale = 1.08f),
-        border = CardDefaults.border(
-            focusedBorder = Border(BorderStroke(3.dp, JbosPalette.Focus), shape = RoundedCornerShape(10.dp)),
-        ),
-        colors = CardDefaults.colors(containerColor = JbosPalette.PanelHigh),
-    ) {
-        Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                channel.logoUrl?.let {
-                    AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.height(48.dp))
-                }
-            }
-            Text(
-                channel.name,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    ChannelTile(name = channel.name, logoUrl = channel.logoUrl, onClick = onClick, number = channel.number, width = 200.dp)
 }

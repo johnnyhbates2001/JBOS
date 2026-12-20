@@ -51,7 +51,7 @@ private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 
  * when focused. A thin white ring marks focus even on dark artwork.
  */
 @Composable
-private fun ArtCard(
+internal fun ArtCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     interaction: MutableInteractionSource,
