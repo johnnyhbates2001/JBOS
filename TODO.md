@@ -430,6 +430,148 @@ Continue watching (it only helps if the provider has the same title).
 **Done when:** watching a movie to the end marks it watched on Trakt, and an episode watched
 elsewhere shows as watched in JBOS.
 
+## 27. Sort and filter in Movies and TV Shows `[ ]`
+
+**Why:** categories show in the provider's order only.
+
+**What we know:** `Sorting.sort(items, SortOrder)` in `core:domain` (`CatalogFilters.kt`)
+already sorts by provider order, name (ignoring "The"), newest added, rating and year.
+Nothing in the app uses it yet. Check how `PosterBrowserScreen` loads a category: if large
+categories are paged from Room, sorting belongs in the DAO query (`ORDER BY`), not in memory.
+
+**Plan:**
+- A **Sort** button at the top of the poster grid (or ☰ on a category) cycles or picks
+  Provider order · A–Z · Recently added · Rating · Year. Remember it per section (Movies,
+  TV Shows) in `SettingsStore`.
+- A **Hide watched** toggle once item 8 (watched ticks) exists.
+- Keep focus sensible after re-sorting: back to the first item, not lost.
+
+**Done when:** each order sorts correctly (unit-test the DAO ordering or `Sorting`), and the
+choice survives a restart.
+
+## 28. Search the TV guide `[ ]`
+
+**Why:** to find a programme ("Arsenal", "F1", a film's title) on any channel in the next day
+or so. Search today covers channel, movie and series names only.
+
+**Plan:**
+- Add a **Programmes** row to Search: upcoming and on-now programmes whose title (and maybe
+  description) matches, with channel, day and time. OK on one that's on now plays the
+  channel. OK on a future one opens the guide at it, and can offer a reminder later (idea 7
+  in Ideas).
+- Query `epg_programmes` by title within the stored window, limited to visible channels
+  plus favourites. Add a normalized-title column or index if a LIKE query is too slow on the
+  Stick (about 10,000 programmes today; measure first).
+
+**Done when:** searching a programme title lists its airings, and OK on a current one plays
+it. Write a DAO/repository test with the seeded guide.
+
+## 29. "Coming up for you" on the home page `[ ]`
+
+**Why:** to see at a glance when your teams or shows are on, without searching.
+
+**Plan:**
+- Settings → **Things I follow**: add and remove keywords (e.g. "Arsenal", "Formula 1").
+  Adding one could also be offered from a guide search result (item 28).
+- The home page gets a "Coming up for you" row: matching programmes in the next 24 hours,
+  soonest first, live ones first with a "Live" badge. OK plays if it's on now, otherwise it
+  opens the guide at it. Hidden when there are none.
+- Reuse item 28's search. Keywords are stored per profile once item 10 exists.
+
+**Done when:** a keyword matching a programme in the seeded guide shows it on the home page.
+
+## 30. Your own channel lists `[ ]`
+
+**Why:** group channels your way ("Football", "Kids", "News") beyond the single Favourites
+list.
+
+**Plan:**
+- In the guide, hold OK or ☰ on a channel opens a small menu: ★ Favourites, then
+  **Add to list…** (pick or create a list), alongside the reorder option from item 15.
+- Lists show as categories at the top of the guide (under ★ Favourites), and work as zap
+  lists in the player. Manage them in Settings: rename, delete, reorder.
+- Storage: new `channel_lists` and `channel_list_items` tables (Room migration), per
+  account, and per profile once item 10 exists. Share the ordering code with item 15.
+
+**Done when:** a channel added to a new list appears in that list in the guide, and Up/Down
+in the player zap within the list.
+
+## 31. Customise the home page `[ ]`
+
+**Why:** different households want different rows on the home page.
+
+**Plan:**
+- Settings → **Home page**: turn rows on or off and reorder them (Continue watching, On now,
+  Recent channels, Coming up for you, Recently added movies, Recently updated TV shows, New
+  episodes…).
+- **Pin a category as a row:** from a category in Movies or TV Shows, hold OK or ☰ →
+  "Show on home page". It appears as a poster row using that category's sort order (item 27).
+- Stored in `SettingsStore`, per profile once item 10 exists. `HomeScreen` builds its
+  `LazyColumn` from that configuration.
+
+**Done when:** hiding a row and pinning a category both show on the home page and survive a
+restart.
+
+## 32. Quick resume `[ ]`
+
+**Why:** the most common action on the home page is carrying on with what you were watching.
+
+**Plan:** on the home page, the remote's **▶/❚❚** key starts the first Continue watching item
+(live channel, movie or episode) straight away, using the same `HomeViewModel.target()` as
+OK on its card. It does nothing when Continue watching is empty. A small hint near the row
+title: "▶ to resume".
+
+**Done when:** a Robolectric test presses Play on the home page and the first item's route is
+played.
+
+## 33. Skip recap `[ ]`
+
+**Why:** many shows open with "Previously on…". It's the same idea as Skip intro, and it's
+learned the same way.
+
+**Plan:**
+- Extend `ShowMarkers` with a recap window (`recapStartMs`, `recapEndMs`). Keep the
+  encoding backward-compatible: append fields, so old strings still decode.
+- Learning in `EpisodeMarkers`: a forward skip of 20 s to 2 min that starts in the first
+  ~2 minutes, before a known intro, is a recap. Without a known intro, treat the first such
+  skip as the intro (as now). A second, later skip that matches the intro rules then makes
+  the first one the recap. Unit-test these cases.
+- The player shows **Skip recap** like Skip intro (OK skips). The ☰ menu gets
+  **Recap ends here** and **Forget recap**.
+
+**Done when:** after skipping a recap and then an intro in one episode, the next episode
+offers both at the right times.
+
+## 34. Offline mode `[ ]`
+
+**Why:** when the internet is down, the app today shows separate errors for each stream or
+request.
+
+**Plan:**
+- Watch connectivity (`ConnectivityManager` network callback; API 25 is fine). When
+  offline, show one clear banner at the top ("No internet connection. You can still browse;
+  playback will work again when it's back"). Hide it when the connection returns.
+- Browsing the downloaded catalog and guide keeps working. Opening a stream while offline
+  shows a short "no internet" message instead of a provider error. Skip account checks and
+  guide refreshes while offline, and run them when the connection returns.
+- When the connection returns during playback, item 2's reconnect should take over.
+
+**Done when:** with the network off, the home page and guide work with the banner showing,
+and playback works again once the network returns (check on the TV).
+
+## 35. Refresh the README screenshots `[ ]`
+
+**Why:** the screenshot table at the top of `README.md` still shows the old Live TV page,
+which no longer exists.
+
+**Plan:** the UI tests write screenshots to `android/app/build/screenshots`. Copy the
+current ones (home page `20_home`, `21_home_continue_watching`, guide
+`01_guide_opened`, movies grid `03_movies_grid`, movie detail `06_movie_detail`)
+into `docs/screenshots/`. Delete the ones no longer used, and update the table and its
+captions. Check that the images contain only the tests' fake data.
+
+**Done when:** the README shows the current app.
+
 ---
 
 ## Ideas (not agreed yet)
