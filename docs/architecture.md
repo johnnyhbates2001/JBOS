@@ -126,11 +126,20 @@ Focus is the most important part of a TV UI. These are the rules every screen fo
 1. **Initial focus is explicit.** `InitialFocus(requester)` requests focus one frame after
    the target is laid out. Onboarding focuses the Server URL field, movie detail focuses
    Play, and so on.
-2. **Each list remembers its own position.** `Modifier.focusRestorer` is applied to *each*
-   `LazyColumn` or grid individually. When focus re-enters a list, it lands on the last
-   focused item, or on the selected or first item. **Never put a `focusRestorer` on a
-   container that holds *two* lists side by side.** It captures Left/Right and you can't
-   move between them; a UI test caught this bug.
+2. **Each list remembers its own position.** `Modifier.restoreFocus(memory) { fallback }`
+   goes on *each* `LazyColumn` or grid, and `Modifier.rememberedFocus(memory, id)` on its
+   items (`ui/common/FocusMemory.kt`). When focus re-enters a list, it lands on the last
+   focused item, or on the fallback (the selected or first item). The memory is kept in
+   saved state, so it survives a trip to the player, and lists that change with the
+   category get one memory per category. **Never put it on a container that holds *two*
+   lists side by side.** It captures Left/Right and you can't move between them; a UI test
+   caught this bug.
+
+   Don't use Compose's `focusRestorer` on lazy lists. In Compose 1.7 it "pins" the item
+   focus left from, and if the list then drops that item (category change, favourite
+   removed), the pin is released twice and the app crashes with "Release should only be
+   called once". This happened on the Fire TV; `FocusRestoreCrashTest` reproduces it.
+   (The tab bar still uses `focusRestorer`: it isn't a lazy list, so nothing is pinned.)
 3. **Tab bar → content.** Each tab sets `focusProperties { down = contentEntry }`.
    `EntryFocus` is a `FocusRequester` that a screen attaches to its "front door": the
    selected category on Live, the selected category on Movies, or Refresh on Settings. If

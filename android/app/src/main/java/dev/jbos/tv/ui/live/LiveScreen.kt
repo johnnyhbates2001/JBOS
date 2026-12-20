@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.live
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -89,6 +91,7 @@ fun LiveScreen(
     val categoryEntry = rememberEntryFocus()
     val firstChannelEntry = rememberEntryFocus()
     val restoreEntry = rememberEntryFocus()
+    val categoryMemory = rememberFocusMemory()
 
     val cats = categories
     when {
@@ -105,13 +108,14 @@ fun LiveScreen(
     val categoryListState = rememberLazyListState()
     // A fresh scroll position per category, but kept across trips to the player.
     val channelListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
+    val channelMemory = rememberFocusMemory(selectedId)
 
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxSize()
                 .padding(start = 48.dp, end = 48.dp),
-            // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+            // No focus restoring on this outer Row: nesting it around the two lists blocks moving
             // Left/Right between them. The tab bar's Down target (entry) does that job instead.
         ) {
             LazyColumn(
@@ -119,7 +123,7 @@ fun LiveScreen(
                 modifier = Modifier
                     .width(260.dp)
                     .fillMaxHeight()
-                    .focusRestorer { categoryEntry.orDefault() },
+                    .restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -136,6 +140,7 @@ fun LiveScreen(
                                 }
                             }
                             .focusProperties { right = if (canEnterChannels) FocusRequester.Default else FocusRequester.Cancel }
+                            .rememberedFocus(categoryMemory, category.id)
                             .entryFocus(categoryEntry, active = isSelected)
                             .entryFocus(entry, active = isSelected && !vm.focusInChannels),
                     ) {
@@ -178,7 +183,7 @@ fun LiveScreen(
                         }
                         LazyColumn(
                             state = channelListState,
-                            modifier = Modifier.fillMaxSize().focusRestorer { firstChannelEntry.orDefault() },
+                            modifier = Modifier.fillMaxSize().restoreFocus(channelMemory) { firstChannelEntry.orDefault() },
                             contentPadding = PaddingValues(vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -210,6 +215,7 @@ fun LiveScreen(
                                                 vm.focusInChannels = true
                                             }
                                         }
+                                        .rememberedFocus(channelMemory, channel.id)
                                         .entryFocus(firstChannelEntry, active = index == 0)
                                         .entryFocus(entry, active = vm.focusInChannels && channel.id == vm.lastFocusedChannelId)
                                         .entryFocus(restoreEntry, active = channel.id == vm.lastFocusedChannelId),

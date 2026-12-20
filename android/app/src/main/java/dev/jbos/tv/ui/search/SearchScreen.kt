@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.search
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +34,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -191,16 +193,17 @@ private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (Str
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key: (T) -> Any, card: @Composable (T) -> Unit) {
+    val memory = rememberFocusMemory()
     Column {
         Text(title, style = MaterialTheme.typography.titleSmall, color = JbosColors.Muted, modifier = Modifier.padding(top = 12.dp))
         LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(),
+            modifier = Modifier.fillMaxWidth().restoreFocus(memory),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             // Room for the focus scale-up.
             contentPadding = PaddingValues(vertical = 14.dp, horizontal = 8.dp),
         ) {
             itemsIndexed(items, key = { _, it -> key(it) }) { index, item ->
-                Box(if (first != null && index == 0) Modifier.entryFocus(first) else Modifier) { card(item) }
+                Box((if (first != null && index == 0) Modifier.entryFocus(first) else Modifier).rememberedFocus(memory, key(item))) { card(item) }
             }
         }
     }

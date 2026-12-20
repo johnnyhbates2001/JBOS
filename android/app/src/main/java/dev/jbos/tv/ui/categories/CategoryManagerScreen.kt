@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.categories
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,7 +24,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,8 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
 
     val groupEntry = rememberEntryFocus()
     val categoryEntry = rememberEntryFocus()
+    val groupMemory = rememberFocusMemory()
+    val categoryMemory = rememberFocusMemory()
 
     val s = state ?: return LoadingState()
     if (s.totalCount == 0) {
@@ -115,7 +119,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                 if (showGroups) {
                     LazyColumn(
                         state = rememberLazyListState(),
-                        modifier = Modifier.width(280.dp).fillMaxHeight().focusRestorer { groupEntry.orDefault() },
+                        modifier = Modifier.width(280.dp).fillMaxHeight().restoreFocus(groupMemory) { groupEntry.orDefault() },
                         contentPadding = PaddingValues(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -140,6 +144,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                 modifier = Modifier
                                     .onMenuKey(showOnly)
                                     .onFocusChanged { if (it.isFocused) vm.selectedGroup.value = group.key }
+                                    .rememberedFocus(groupMemory, group.key)
                                     .entryFocus(groupEntry, active = if (selectedGroupKey == null) index == 0 else isSelected),
                             ) {
                                 val hidden = group.hiddenCount == group.total
@@ -177,7 +182,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                     }
                     LazyColumn(
                         state = categoryListState,
-                        modifier = Modifier.fillMaxSize().focusRestorer { categoryEntry.orDefault() },
+                        modifier = Modifier.fillMaxSize().restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                         contentPadding = PaddingValues(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -200,6 +205,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                 },
                                 modifier = Modifier
                                     .onMenuKey(togglePin)
+                                    .rememberedFocus(categoryMemory, item.category.id)
                                     .entryFocus(categoryEntry, active = index == 0)
                             ) {
                                 Text(

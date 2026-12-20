@@ -113,7 +113,8 @@ fun HomeScreen(
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 TabRow(
                     selectedTabIndex = vm.selectedTab,
-                    // Re-entering the tab row (pressing Up) lands on the selected tab.
+                    // Re-entering the tab row (pressing Up) lands on the selected tab. (focusRestorer is safe
+                    // here: the tab row is not a lazy list, so nothing gets pinned. See FocusMemory.)
                     modifier = Modifier.focusRestorer { tabRequesters[vm.selectedTab] },
                     indicator = { tabPositions, doesTabRowHaveFocus ->
                         TabRowDefaults.PillIndicator(

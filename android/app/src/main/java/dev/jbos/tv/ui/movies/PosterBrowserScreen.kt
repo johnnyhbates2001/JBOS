@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.movies
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
@@ -94,6 +96,7 @@ fun PosterBrowserScreen(
     val categoryEntry = rememberEntryFocus()
     val firstPosterEntry = rememberEntryFocus()
     val restoreEntry = rememberEntryFocus()
+    val categoryMemory = rememberFocusMemory()
 
     val cats = categories
     when {
@@ -108,13 +111,14 @@ fun PosterBrowserScreen(
     // through to Android's own focus search, which jumps to the tab bar.
     val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.items.isNotEmpty() }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
+    val posterMemory = rememberFocusMemory(selectedId)
 
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxSize()
                 .padding(start = 48.dp, end = 48.dp),
-            // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+            // No focus restoring on this outer Row: nesting it around the two lists blocks moving
             // Left/Right between them. The tab bar's Down target (entry) does that job instead.
         ) {
             LazyColumn(
@@ -122,7 +126,7 @@ fun PosterBrowserScreen(
                 modifier = Modifier
                     .width(240.dp)
                     .fillMaxHeight()
-                    .focusRestorer { categoryEntry.orDefault() },
+                    .restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -139,6 +143,7 @@ fun PosterBrowserScreen(
                                 }
                             }
                             .focusProperties { right = if (canEnterGrid) FocusRequester.Default else FocusRequester.Cancel }
+                            .rememberedFocus(categoryMemory, category.id)
                             .entryFocus(categoryEntry, active = isSelected)
                             .entryFocus(entry, active = isSelected && !vm.focusInGrid),
                     ) {
@@ -176,7 +181,7 @@ fun PosterBrowserScreen(
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(5),
-                            modifier = Modifier.fillMaxSize().focusRestorer { firstPosterEntry.orDefault() },
+                            modifier = Modifier.fillMaxSize().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
                             // Extra padding so the focus scale-up isn't clipped at the edges.
                             contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -208,6 +213,7 @@ fun PosterBrowserScreen(
                                                 vm.focusInGrid = true
                                             }
                                         }
+                                        .rememberedFocus(posterMemory, movie.id)
                                         .entryFocus(firstPosterEntry, active = index == 0)
                                         .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedId)
                                         .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedId),

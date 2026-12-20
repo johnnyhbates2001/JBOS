@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -97,6 +99,7 @@ fun GuideScreen(
     val categoryEntry = rememberEntryFocus()
     val firstRowEntry = rememberEntryFocus()
     val restoreEntry = rememberEntryFocus()
+    val categoryMemory = rememberFocusMemory()
     // Right from a category: the grid starts lower than the category list, so a geometric search
     // would pick the tab bar. Point it at the row to enter instead.
     val gridEntry = rememberEntryFocus()
@@ -123,11 +126,12 @@ fun GuideScreen(
     val canEnterGrid = channelList.let { it != null && it.categoryId == selectedId && it.channels.isNotEmpty() }
     val categoryListState = rememberLazyListState()
     val rowListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
+    val rowMemory = rememberFocusMemory(selectedId)
 
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp)) {
         LazyColumn(
             state = categoryListState,
-            modifier = Modifier.width(240.dp).fillMaxHeight().focusRestorer { categoryEntry.orDefault() },
+            modifier = Modifier.width(240.dp).fillMaxHeight().restoreFocus(categoryMemory) { categoryEntry.orDefault() },
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -144,6 +148,7 @@ fun GuideScreen(
                             }
                         }
                         .focusProperties { right = if (canEnterGrid) gridEntry.orDefault() else FocusRequester.Cancel }
+                        .rememberedFocus(categoryMemory, category.id)
                         .entryFocus(categoryEntry, active = isSelected)
                         .entryFocus(entry, active = isSelected && !vm.focusInGrid),
                 ) {
@@ -192,7 +197,7 @@ fun GuideScreen(
                         .takeIf { it >= 0 && rowListState.layoutInfo.visibleItemsInfo.any { v -> v.index == it } } ?: rowListState.firstVisibleItemIndex
                     LazyColumn(
                         state = rowListState,
-                        modifier = Modifier.fillMaxSize().focusRestorer { firstRowEntry.orDefault() },
+                        modifier = Modifier.fillMaxSize().restoreFocus(rowMemory) { firstRowEntry.orDefault() },
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -223,6 +228,7 @@ fun GuideScreen(
                                             else -> false
                                         }
                                     }
+                                    .rememberedFocus(rowMemory, channel.id)
                                     .entryFocus(firstRowEntry, active = index == 0)
                                     .entryFocus(gridEntry, active = index == enterAt)
                                     .entryFocus(entry, active = vm.focusInGrid && channel.id == vm.lastFocusedChannelId)

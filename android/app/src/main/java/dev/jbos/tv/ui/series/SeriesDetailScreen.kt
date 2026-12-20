@@ -1,5 +1,8 @@
 package dev.jbos.tv.ui.series
 
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberedFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -79,6 +81,8 @@ fun SeriesDetailScreen(
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val seasonEntry = rememberEntryFocus()
+    val seasonMemory = rememberFocusMemory()
+    val episodeMemory = rememberFocusMemory()
     val episodeEntry = rememberEntryFocus()
     BackHandler(onBack = onBack)
 
@@ -176,7 +180,7 @@ fun SeriesDetailScreen(
                 val seasons = details?.seasons.orEmpty()
                 if (seasons.size > 1) {
                     LazyRow(
-                        modifier = Modifier.fillMaxWidth().focusRestorer { seasonEntry.orDefault() },
+                        modifier = Modifier.fillMaxWidth().restoreFocus(seasonMemory) { seasonEntry.orDefault() },
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp),
                     ) {
@@ -188,6 +192,7 @@ fun SeriesDetailScreen(
                                 selected = selected,
                                 modifier = Modifier
                                     .onFocusChanged { if (it.isFocused) vm.selectedSeason.value = season.number }
+                                    .rememberedFocus(seasonMemory, season.number)
                                     .entryFocus(seasonEntry, active = selected),
                             )
                         }
@@ -198,7 +203,7 @@ fun SeriesDetailScreen(
                 key(selectedSeason) {
                     LazyColumn(
                         state = rememberLazyListState(),
-                        modifier = Modifier.fillMaxSize().focusRestorer { episodeEntry.orDefault() },
+                        modifier = Modifier.fillMaxSize().restoreFocus(episodeMemory) { episodeEntry.orDefault() },
                         contentPadding = PaddingValues(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -208,7 +213,7 @@ fun SeriesDetailScreen(
                             JbosListRow(
                                 onClick = { onPlay(episode, resume?.positionMs ?: 0L, series) },
                                 selected = isCurrent,
-                                modifier = Modifier.entryFocus(episodeEntry, active = index == 0),
+                                modifier = Modifier.rememberedFocus(episodeMemory, episode.id).entryFocus(episodeEntry, active = index == 0),
                             ) {
                                 Text(
                                     episode.number?.toString() ?: "•",
