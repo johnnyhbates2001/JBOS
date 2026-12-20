@@ -26,13 +26,14 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun liveStreamDao(): LiveStreamDao
     abstract fun vodStreamDao(): VodStreamDao
     abstract fun epgDao(): EpgDao
+    abstract fun playbackDao(): PlaybackDao
+    abstract fun favoriteDao(): FavoriteDao
 
     companion object {
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")
-                // The DB is only a cache of provider data, so during early development a schema
-                // change may simply rebuild it (it is re-synced). Replace with real migrations once
-                // user data (favourites, resume points) is stored.
+                // The catalog is a cache of provider data, but favourites and resume points are
+                // user data now: the next schema change needs a real Migration, or they are lost.
                 .fallbackToDestructiveMigration()
                 .build()
     }

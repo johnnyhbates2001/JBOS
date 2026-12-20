@@ -37,6 +37,7 @@ import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.artRequest
 import dev.jbos.tv.ui.components.artScrim
 import dev.jbos.tv.ui.components.bottomScrim
+import dev.jbos.tv.ui.player.clock
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
@@ -48,9 +49,10 @@ import java.util.Locale
  * Play. If details fail to load, the movie can still be played from the cached catalog entry.
  */
 @Composable
-fun MovieDetailScreen(streamId: Long, onPlay: (Movie) -> Unit, onBack: () -> Unit) {
-    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository) }
+fun MovieDetailScreen(streamId: Long, onPlay: (movie: Movie, startPositionMs: Long) -> Unit, onBack: () -> Unit) {
+    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val resume by vm.resume.collectAsStateWithLifecycle()
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val context = LocalContext.current
@@ -131,13 +133,26 @@ fun MovieDetailScreen(streamId: Long, onPlay: (Movie) -> Unit, onBack: () -> Uni
             }
 
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                JbosButton(
-                    "Play",
-                    icon = JbosIcons.Play,
-                    primary = true,
-                    onClick = { onPlay(movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension)) },
-                    modifier = Modifier.focusRequester(playFocus),
-                )
+                val playable = movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension)
+                val point = resume
+                if (point != null) {
+                    JbosButton(
+                        "Resume from ${clock(point.positionMs)}",
+                        icon = JbosIcons.Play,
+                        primary = true,
+                        onClick = { onPlay(playable, point.positionMs) },
+                        modifier = Modifier.focusRequester(playFocus),
+                    )
+                    JbosButton("Play from start", onClick = { vm.startOver(); onPlay(playable, 0) }, icon = JbosIcons.Rewind)
+                } else {
+                    JbosButton(
+                        "Play",
+                        icon = JbosIcons.Play,
+                        primary = true,
+                        onClick = { onPlay(playable, 0) },
+                        modifier = Modifier.focusRequester(playFocus),
+                    )
+                }
                 if (state.error != null) JbosButton("Retry details", onClick = vm::load, icon = JbosIcons.Refresh)
             }
 

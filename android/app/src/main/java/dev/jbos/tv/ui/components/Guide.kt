@@ -93,6 +93,7 @@ fun GuideRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     favourite: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     channelColumn: Dp = GuideChannelColumn,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -100,6 +101,7 @@ fun GuideRow(
     val p = focusProgress(focused)
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().height(GuideRowHeight).zIndex(if (focused) 1f else 0f),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),

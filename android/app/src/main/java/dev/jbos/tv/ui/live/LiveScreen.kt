@@ -31,6 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,13 +82,14 @@ fun LiveScreen(
     onFocusRestored: () -> Unit,
     onPlay: (Channel) -> Unit,
 ) {
-    val vm = jbosViewModel { LiveViewModel(catalogRepository, epgRepository, settingsStore) }
+    val vm = jbosViewModel { LiveViewModel(catalogRepository, epgRepository, settingsStore, libraryRepository) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
     val programmes by vm.programmes.collectAsStateWithLifecycle()
     val nowMs by vm.nowMs.collectAsStateWithLifecycle()
     val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
+    val favourites by vm.favouriteIds.collectAsStateWithLifecycle()
 
     val categoryEntry = rememberEntryFocus()
     val firstChannelEntry = rememberEntryFocus()
@@ -193,7 +198,15 @@ fun LiveScreen(
                                 windowStart = windowStart,
                                 nowMs = nowMs,
                                 onClick = { play(channel) },
+                                favourite = channel.id in favourites,
+                                onLongClick = { vm.toggleFavourite(channel) },
                                 modifier = Modifier
+                                    // The remote's Menu (≡) key also toggles the favourite.
+                                    .onPreviewKeyEvent {
+                                        if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) {
+                                            vm.toggleFavourite(channel); true
+                                        } else false
+                                    }
                                     .onFocusChanged {
                                         if (it.isFocused) {
                                             vm.lastFocusedChannelId = channel.id
@@ -274,6 +287,7 @@ private fun NowPanel(
             next?.let {
                 Text("Next  ${clockTime(it.startEpochMs)}  ${it.title}", style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
             }
+            Text("Hold Select or press ≡ to add to or remove from Favourites", style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

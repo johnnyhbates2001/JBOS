@@ -103,6 +103,34 @@ class HomeFocusTest {
     }
 
     @Test
+    fun guide_menuKeyTogglesFavourite() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { AppShell(onPlayChannel = {}, onOpenMovie = {}, onChangeAccount = {}, onResync = {}, onSignedOut = {}) }
+            }
+        }
+        compose.awaitFocusOn("Home")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Live")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("UK | News")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
+        compose.awaitFocusOn("News 2")
+
+        // Menu (≡) adds the channel to favourites: a Favourites pill appears and lists it.
+        compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Favourites")
+        compose.awaitFocusOn("News 2")
+        compose.press(KeyEvent.KEYCODE_DPAD_UP, 2)
+        compose.awaitFocusOn("UK | News")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Favourites")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News 2")
+        compose.screenshot("02b_live_favourites")
+    }
+
+    @Test
     fun moviesSection_dpadNavigation() {
         var opened: Movie? = null
         compose.setContent {
@@ -193,7 +221,7 @@ class HomeFocusTest {
         var played: Movie? = null
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme { MovieDetailScreen(streamId = 5003, onPlay = { played = it }, onBack = {}) }
+                JbosTheme { MovieDetailScreen(streamId = 5003, onPlay = { m, _ -> played = m }, onBack = {}) }
             }
         }
         // get_vod_info can't reach the (fake) server; the cached catalog entry still allows playback.

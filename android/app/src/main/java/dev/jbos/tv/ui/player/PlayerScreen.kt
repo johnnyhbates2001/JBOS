@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, playerHttpClient, epgRepository)
+        PlayerViewModel(app, route, catalogRepository, playerHttpClient, epgRepository, libraryRepository, appScope)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,7 +130,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause() }
+                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause(); vm.saveProgress() }
                 Lifecycle.Event.ON_START -> if (wasPlaying) {
                     if (state.isLive) vm.player.seekToDefaultPosition() // jump back to the live edge
                     vm.player.play()
@@ -208,7 +208,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { vm.seekBy(-30_000); true }
                     AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { vm.seekBy(30_000); true }
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        vm.togglePlayPause(); showControls(); true
+                        vm.togglePlayPause(); vm.saveProgress(); showControls(); true
                     }
                     AndroidKeyEvent.KEYCODE_MENU -> { showTracks = true; true }
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER ->
@@ -265,6 +265,8 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     onGuide = { exiting = true; onExit() },
                     onTracks = { showTracks = true },
                     onInfo = { infoExpanded = !infoExpanded; showControls() },
+                    favourite = state.favourite,
+                    onToggleFavourite = { vm.toggleFavourite(); showControls() },
                 )
             } else {
                 FilmBar(state = state, vm = vm, primaryFocus = primaryControlFocus, onTracks = { showTracks = true })

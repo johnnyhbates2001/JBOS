@@ -35,6 +35,8 @@ data class PlayerRoute(
     val categoryId: String? = null,
     val title: String? = null,
     val containerExtension: String? = null,
+    /** Movies: where to start (a resume point), in ms. */
+    val startPositionMs: Long = 0,
 )
 
 @Serializable enum class PlayerKind { LIVE, MOVIE }
@@ -82,8 +84,8 @@ fun JbosNavHost(container: AppContainer) {
         composable<MovieDetailRoute> { entry ->
             MovieDetailScreen(
                 streamId = entry.toRoute<MovieDetailRoute>().streamId,
-                onPlay = { movie ->
-                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension))
+                onPlay = { movie, startMs ->
+                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startMs))
                 },
                 onBack = { nav.popBackStack() },
             )

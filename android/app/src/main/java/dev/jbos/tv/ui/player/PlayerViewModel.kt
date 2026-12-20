@@ -22,6 +22,8 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Programme
 import dev.jbos.data.repo.EpgRepository
+import dev.jbos.data.repo.LibraryRepository
+import kotlinx.coroutines.CoroutineScope
 import dev.jbos.tv.ui.components.GuideProgramme
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
@@ -59,6 +61,8 @@ data class PlayerUiState(
     /** Live: programme on now and the one after it (from the EPG), when known. */
     val now: GuideProgramme? = null,
     val next: GuideProgramme? = null,
+    /** Live: whether the current channel is a favourite. */
+    val favourite: Boolean = false,
 )
 
 /**
@@ -72,6 +76,9 @@ class PlayerViewModel(
     private val repo: CatalogRepository,
     httpClient: OkHttpClient,
     private val epg: EpgRepository? = null,
+    private val library: LibraryRepository? = null,
+    /** Outlives this ViewModel, so the last resume point is saved after the screen closes. */
+    private val saveScope: CoroutineScope? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -97,6 +104,7 @@ class PlayerViewModel(
     private var zapIndex = -1
     private var tuneJob: Job? = null
     private var epgJob: Job? = null
+    private var favouriteIds: Set<Long> = emptySet()
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
@@ -142,6 +150,38 @@ class PlayerViewModel(
         player.addListener(listener)
         player.playWhenReady = true
         viewModelScope.launch { start() }
+        if (route.kind == PlayerKind.MOVIE) {
+            // Resume point every 10 s while playing (plus on pause, background and exit).
+            viewModelScope.launch {
+                while (true) {
+                    delay(10_000)
+                    if (player.isPlaying) saveProgress()
+                }
+            }
+        }
+        if (route.kind == PlayerKind.LIVE && library != null) {
+            viewModelScope.launch {
+                library.favouriteChannelIds().collect { ids ->
+                    favouriteIds = ids
+                    _state.update { it.copy(favourite = it.channel?.id in ids) }
+                }
+            }
+        }
+    }
+
+    /** Stores the film's resume point (no-op for live TV or before the duration is known). */
+    fun saveProgress() {
+        if (route.kind != PlayerKind.MOVIE || library == null || saveScope == null) return
+        if (player.currentMediaItem == null || _state.value.error != null) return
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+        val position = player.currentPosition
+        saveScope.launch { runCatching { library.savePosition(route.streamId, position, duration) } }
+    }
+
+    fun toggleFavourite() {
+        val channel = _state.value.channel ?: return
+        val lib = library ?: return
+        viewModelScope.launch { runCatching { lib.toggleFavouriteChannel(channel.id) } }
     }
 
     private suspend fun start() {
@@ -162,7 +202,7 @@ class PlayerViewModel(
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}")
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", route.startPositionMs)
                 }
             }
         } catch (e: Exception) {
@@ -197,6 +237,7 @@ class PlayerViewModel(
                 error = null,
                 now = null,
                 next = null,
+                favourite = channel?.id in favouriteIds,
             )
         }
         loadNowNext(channel)
@@ -226,6 +267,7 @@ class PlayerViewModel(
     private suspend fun tune(streamId: Long, title: String) {
         try {
             setMedia(repo.liveStreamUrl(streamId), title, "channel $streamId")
+            library?.let { lib -> saveScope?.launch { runCatching { lib.recordChannelWatched(streamId) } } }
         } catch (e: Exception) {
             JbosLog.w(TAG, "Can't tune channel $streamId", e)
             _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
@@ -235,7 +277,7 @@ class PlayerViewModel(
     // ---------- Common ----------
 
     /** [logLabel] identifies the item in the log, e.g. "channel 123". Never log [url]: it holds the credentials. */
-    private fun setMedia(url: String, title: String, logLabel: String) {
+    private fun setMedia(url: String, title: String, logLabel: String, startPositionMs: Long = 0) {
         val format = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "unknown")
         JbosLog.i(TAG, "Opening $logLabel ($format)")
         mediaSetAt = System.nanoTime()
@@ -250,6 +292,7 @@ class PlayerViewModel(
                 .setUri(url)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
                 .build(),
+            startPositionMs.coerceAtLeast(0),
         )
         player.prepare()
         player.play()
@@ -332,6 +375,7 @@ class PlayerViewModel(
 
     override fun onCleared() {
         JbosLog.i(TAG, "Player closed")
+        saveProgress()
         player.removeListener(listener)
         player.release()
     }

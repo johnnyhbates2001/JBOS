@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
+import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
@@ -39,11 +40,19 @@ class LiveViewModel(
     private val repo: CatalogRepository,
     private val epg: EpgRepository,
     settings: SettingsStore,
+    private val library: LibraryRepository,
 ) : ViewModel() {
 
-    /** null while loading. Eagerly shared so returning from the player shows data instantly. */
-    val categories: StateFlow<List<Category>?> = repo.categories(ContentType.LIVE)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val favouriteIds: StateFlow<Set<Long>> = library.favouriteChannelIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /**
+     * The provider's categories, with "Favourites" first once there are any.
+     * null while loading. Eagerly shared so returning from the player shows data instantly.
+     */
+    val categories: StateFlow<List<Category>?> = combine(repo.categories(ContentType.LIVE), favouriteIds) { cats, favs ->
+        if (favs.isEmpty()) cats else listOf(Category(FAVOURITES, ContentType.LIVE, "Favourites")) + cats
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
@@ -62,7 +71,8 @@ class LiveViewModel(
             if (id == null) flow { emit(null) }
             else flow {
                 emit(null)
-                emitAll(repo.channels(id).map { ChannelList(id, it) })
+                val source = if (id == FAVOURITES) library.favouriteChannels() else repo.channels(id)
+                emitAll(source.map { ChannelList(id, it) })
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -112,4 +122,13 @@ class LiveViewModel(
     }
 
     suspend fun streamUrl(channel: Channel): String = repo.liveStreamUrl(channel.id)
+
+    fun toggleFavourite(channel: Channel) {
+        viewModelScope.launch { runCatching { library.toggleFavouriteChannel(channel.id) } }
+    }
+
+    companion object {
+        /** Id of the pseudo-category holding favourite channels. */
+        const val FAVOURITES = "jbos:favourites"
+    }
 }
