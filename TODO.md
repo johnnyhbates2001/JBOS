@@ -348,7 +348,7 @@ and compiles it; ask the owner first).
 **Done when:** a Robolectric test opens the panel, moves down two channels, tunes one, and
 the panel closes with the new channel playing.
 
-## 21. New episodes badge `[ ]`
+## 21. New episodes badge `[x]`
 
 **Why:** to notice when a series you're watching gets new episodes.
 
@@ -363,6 +363,19 @@ the panel closes with the new channel playing.
 
 **Done when:** a series whose episode count grows after a sync shows the badge and the home
 row, and opening it clears both.
+
+**Done:** 2026-12-20, "New episodes badge and home row". A new table `series_episode_counts`
+(Room v9, MIGRATION_8_9) keeps, for each series being watched or in Favourites, the episode
+count when the user last opened it and at the last check. After each successful sync
+(including the nightly one), `CatalogRepository.checkNewEpisodes` fetches episodes only for
+series whose provider `lastModifiedEpochSec` changed, at most 25 per run. The first check is
+a baseline. The rules are in `core:domain` `NewEpisodes`. A series with more episodes gets a
+white "NEW" pill on its poster in TV Shows and appears in a "New episodes" row on Home,
+below Coming up for you. Opening the series (its details loading) clears both. Tests:
+`NewEpisodesTest` in core:domain and app, plus DatabaseMigrationTest at v9.
+Still to do: check on the TV how long the after-sync check takes with a real provider, and
+whether its `lastModified` actually changes when episodes are added. If it doesn't, every
+watched series is fetched on each sync (still capped at 25).
 
 ## 22. Guide paging `[x]`
 

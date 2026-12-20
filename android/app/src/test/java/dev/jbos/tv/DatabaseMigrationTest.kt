@@ -72,6 +72,7 @@ class DatabaseMigrationTest {
                     assertEquals(emptyList<Long>(), db.channelFailureDao().observeIdsSince("acc", 0).first())
                     assertEquals(0, db.guideMatchDao().feedChannelCount("acc"))
                     assertEquals(emptyList<Any>(), db.channelListDao().getLists("acc"))
+                    assertEquals(null, db.seriesEpisodeCountDao().get("acc", 1))
                 }
             } finally {
                 db.close()
@@ -81,6 +82,6 @@ class DatabaseMigrationTest {
 
     private companion object {
         /** Keep in step with JbosDatabase's version. */
-        const val CURRENT_VERSION = 8
+        const val CURRENT_VERSION = 9
     }
 }

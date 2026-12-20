@@ -66,6 +66,8 @@ class NightlySyncWorker(context: Context, params: WorkerParameters) : CoroutineW
         // A successful sync starts the guide update by itself; otherwise update the guide anyway.
         if (sync !is SyncState.Done) container.epgRepository.refresh()
         val guide = container.epgRepository.awaitRefresh()
+        // Also started after the sync, but awaited here so it finishes while the worker runs.
+        if (sync is SyncState.Done) runCatching { container.catalogRepository.checkNewEpisodes() }
         val ok = sync is SyncState.Done && guide !is GuideState.Failed
         JbosLog.i(TAG, "Nightly sync ${if (ok) "finished" else "failed"} (catalog: ${sync::class.simpleName}, guide: ${guide::class.simpleName})")
         container.settingsStore.setLastBackgroundSync(BackgroundSyncRun(System.currentTimeMillis(), ok))

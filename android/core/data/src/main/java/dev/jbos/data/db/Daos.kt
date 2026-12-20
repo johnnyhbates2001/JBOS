@@ -338,6 +338,33 @@ interface SeriesProgressDao {
     suspend fun delete(accountId: String, seriesId: Long)
 }
 
+@Dao
+interface SeriesEpisodeCountDao {
+    @Query("SELECT * FROM series_episode_counts WHERE accountId = :accountId AND seriesId = :seriesId")
+    suspend fun get(accountId: String, seriesId: Long): SeriesEpisodeCountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: SeriesEpisodeCountEntity)
+
+    /** Series being watched or in Favourites, most recently watched first, with what is known of them. */
+    @Query(
+        "SELECT s.seriesId, s.lastModifiedEpochSec, c.seenCount, c.latestCount, c.checkedLastModified FROM series s " +
+            "LEFT JOIN series_episode_counts c ON c.accountId = s.accountId AND c.seriesId = s.seriesId " +
+            "LEFT JOIN series_progress p ON p.accountId = s.accountId AND p.seriesId = s.seriesId " +
+            "WHERE s.accountId = :accountId AND (p.seriesId IS NOT NULL OR s.seriesId IN " +
+            "(SELECT contentId FROM favorites WHERE accountId = :accountId AND contentType = 'SERIES')) " +
+            "ORDER BY p.updatedAtEpochMs DESC",
+    )
+    suspend fun toCheck(accountId: String): List<SeriesToCheck>
+
+    /** Series with more episodes than when the user last opened them, most recently updated first. */
+    @Query(
+        "SELECT s.* FROM series s JOIN series_episode_counts c ON c.accountId = s.accountId AND c.seriesId = s.seriesId " +
+            "WHERE s.accountId = :accountId AND c.latestCount > c.seenCount ORDER BY s.lastModifiedEpochSec DESC",
+    )
+    fun observeWithNew(accountId: String): Flow<List<SeriesEntity>>
+}
+
 /** Search over the catalog by normalised name. Prefix matches rank first. */
 @Dao
 interface SearchDao {

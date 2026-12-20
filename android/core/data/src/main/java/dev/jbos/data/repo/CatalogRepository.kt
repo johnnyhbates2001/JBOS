@@ -1,6 +1,8 @@
 package dev.jbos.data.repo
 
 import dev.jbos.data.db.JbosDatabase
+import dev.jbos.data.db.SeriesEpisodeCountEntity
+import dev.jbos.data.db.SeriesToCheck
 import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
@@ -18,6 +20,8 @@ import dev.jbos.domain.PosterItem
 import dev.jbos.domain.Series
 import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.rules.CatalogRules
+import dev.jbos.domain.rules.EpisodeCount
+import dev.jbos.domain.rules.NewEpisodes
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.rules.SeparatorRows
@@ -40,6 +44,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Read side of the catalog: Room-backed Flows for the UI, plus on-demand network calls for
@@ -357,6 +363,60 @@ class CatalogRepository(
     }
 
     /** Most recently updated series in visible categories, for the home page. */
+    // ---------- New episodes ----------
+
+    /** Series with more episodes than when the user last opened them. */
+    fun seriesWithNewEpisodes(): Flow<List<Series>> = perAccount(emptyList()) { id ->
+        combine(db.seriesEpisodeCountDao().observeWithNew(id), rules(id, ContentType.SERIES)) { rows, r ->
+            rows.map { it.toDomain().renamed(r) }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    /** The user has seen [details]' episodes: clears its "New episodes" badge. */
+    suspend fun markSeriesSeen(details: SeriesDetails) {
+        val id = accounts.currentCredentials().accountId
+        val lastModified = db.seriesDao().get(id, details.series.id)?.lastModifiedEpochSec
+        val c = NewEpisodes.afterOpen(details.episodes.size, lastModified)
+        db.seriesEpisodeCountDao().upsert(SeriesEpisodeCountEntity(id, details.series.id, c.seenCount, c.latestCount, c.checkedLastModified))
+    }
+
+    /**
+     * Counts the episodes of watched and favourite series the provider says have changed, at most
+     * [NewEpisodes.MAX_CHECKS] per run. Returns how many have new episodes. Run after a sync.
+     */
+    suspend fun checkNewEpisodes(
+        /** Fetches a series' episode count; the provider's get_series_info by default. */
+        countEpisodes: suspend (Long) -> Int = { seriesId -> accounts.client().seriesInfo(seriesId).episodes.size },
+    ): Int = newEpisodesCheck.withLock {
+        val id = accounts.currentCredentials().accountId
+        val dao = db.seriesEpisodeCountDao()
+        val due = dao.toCheck(id).filter { row ->
+            NewEpisodes.needsCheck(row.known(), row.lastModifiedEpochSec)
+        }.take(NewEpisodes.MAX_CHECKS)
+        var withNew = 0
+        for (row in due) {
+            val count = try {
+                countEpisodes(row.seriesId) // the same count markSeriesSeen sees
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't count the episodes of series ${row.seriesId}", e)
+                continue
+            }
+            val c = NewEpisodes.afterCheck(row.known(), count, row.lastModifiedEpochSec)
+            dao.upsert(SeriesEpisodeCountEntity(id, row.seriesId, c.seenCount, c.latestCount, c.checkedLastModified))
+            if (c.hasNew) withNew++
+        }
+        JbosLog.i(TAG, "Checked ${due.size} series for new episodes; $withNew have some")
+        withNew
+    }
+
+    /** One check at a time: the nightly job and the after-sync hook can both start one. */
+    private val newEpisodesCheck = Mutex()
+
+    private fun SeriesToCheck.known(): EpisodeCount? =
+        if (seenCount == null || latestCount == null) null else EpisodeCount(seenCount, latestCount, checkedLastModified)
+
     fun recentSeries(limit: Int = RECENT_LIMIT): Flow<List<Series>> = perAccount(emptyList()) { id ->
         combine(db.seriesDao().observeRecent(id, limit * RECENT_OVERFETCH), categories(ContentType.SERIES), rules(id, ContentType.SERIES)) { rows, cats, r ->
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }

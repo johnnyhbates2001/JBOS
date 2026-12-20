@@ -74,6 +74,8 @@ class SeriesDetailViewModel(
             try {
                 val details = repo.seriesDetails(seriesId)
                 _state.update { it.copy(details = details, series = details.series, loading = false) }
+                // Seen now: clears the "New episodes" badge.
+                runCatching { repo.markSeriesSeen(details) }.onFailure { JbosLog.w(TAG, "Couldn't record series $seriesId as seen", it) }
                 if (selectedSeason.value == null) {
                     selectedSeason.value = progress.value?.season?.takeIf { s -> details.seasons.any { it.number == s } }
                         ?: details.seasons.firstOrNull()?.number

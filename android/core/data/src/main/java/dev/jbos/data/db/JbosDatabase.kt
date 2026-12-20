@@ -27,8 +27,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GuideFeedChannelEntity::class,
         ChannelListEntity::class,
         ChannelListItemEntity::class,
+        SeriesEpisodeCountEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -45,6 +46,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun watchedEpisodeDao(): WatchedEpisodeDao
     abstract fun channelFailureDao(): ChannelFailureDao
     abstract fun channelListDao(): ChannelListDao
+    abstract fun seriesEpisodeCountDao(): SeriesEpisodeCountDao
 
     companion object {
         /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */
@@ -138,7 +140,18 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+        /** 8 → 9: episode counts for the "New episodes" badge (new table only). */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_episode_counts` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, " +
+                        "`seenCount` INTEGER NOT NULL, `latestCount` INTEGER NOT NULL, `checkedLastModified` INTEGER, " +
+                        "PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

@@ -1,5 +1,6 @@
 package dev.jbos.tv.di
 
+import kotlinx.coroutines.launch
 import android.app.Application
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.db.JbosDatabase
@@ -63,7 +64,10 @@ class AppContainer(
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
     val syncManager: SyncManager by lazy {
-        SyncManager(database, accountRepository, settingsStore, appScope, onFinished = { epgRepository.refresh() })
+        SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
+            epgRepository.refresh()
+            appScope.launch { runCatching { catalogRepository.checkNewEpisodes() } } // the "New episodes" badge
+        })
     }
     /** Whether there is an internet connection: drives the offline banner, and holds back network work. */
     val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(app) }

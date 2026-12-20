@@ -47,6 +47,7 @@ import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
 import dev.jbos.tv.ui.common.ProgrammeCard
+import dev.jbos.tv.ui.components.NewEpisodesBadge
 import dev.jbos.tv.ui.common.programmeLater
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
@@ -119,6 +120,7 @@ fun HomeScreen(
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
     val recentSeries by vm.recentSeries.collectAsStateWithLifecycle()
+    val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val apps by vm.installedApps.collectAsStateWithLifecycle()
     val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
     val warning by vm.accountWarning.collectAsStateWithLifecycle()
@@ -159,6 +161,7 @@ fun HomeScreen(
         lastChannel?.let { add("live:preview") }
         liveTiles.forEach { add("fav:${it.id}") }
         comingUp.forEach { add("coming:${it.key}") }
+        newEpisodes.forEach { add("new:${it.id}") }
         recentChannels.forEach { add("recent:${it.id}") }
         recentMovies.forEach { add("movie:${it.id}") }
         recentSeries.forEach { add("series:${it.id}") }
@@ -219,6 +222,7 @@ fun HomeScreen(
         "continue".takeIf { continueItems.isNotEmpty() },
         "live".takeIf { lastChannel != null || liveTiles.isNotEmpty() },
         "coming".takeIf { comingUp.isNotEmpty() },
+        "new".takeIf { newEpisodes.isNotEmpty() },
         "recent".takeIf { recentChannels.isNotEmpty() },
         "movies".takeIf { recentMovies.isNotEmpty() },
         "series".takeIf { recentSeries.isNotEmpty() },
@@ -389,6 +393,24 @@ fun HomeScreen(
                                     .rememberedFocus(memory, hit.key)
                                     .homeItem("coming:${hit.key}", first.takeIf { i == 0 }) { setBackdrop(null) },
                             )
+                        }
+                    }
+                }
+
+                if (newEpisodes.isNotEmpty()) {
+                    val first = firstOf("new")
+                    val memory = rememberFocusMemory()
+                    JbosRow("New episodes", Modifier.homeRow("new"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(newEpisodes, key = { _, it -> it.id }) { i, series ->
+                            PosterCard(
+                                title = series.name,
+                                imageUrl = series.posterUrl,
+                                width = 128.dp,
+                                onClick = { leave(); onOpenSeries(series.id) },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, series.id)
+                                    .homeItem("new:${series.id}", first.takeIf { i == 0 }) { setBackdrop(series.posterUrl) },
+                            ) { NewEpisodesBadge() }
                         }
                     }
                 }

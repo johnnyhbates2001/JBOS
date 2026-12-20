@@ -304,3 +304,18 @@ fun AppTile(
         )
     }
 }
+
+/** "New" in a white pill at a poster's top left: the series has episodes the user hasn't seen listed. */
+@Composable
+fun BoxScope.NewEpisodesBadge() {
+    Text(
+        "NEW",
+        style = JbosType.Meta,
+        color = JbosPalette.Base,
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+            .background(JbosPalette.Text, JbosShapes.Pill)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}

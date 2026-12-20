@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -44,6 +45,10 @@ class PosterBrowserViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Series with new episodes (always empty for movies). */
+    val newEpisodeIds: StateFlow<Set<Long>> = (if (type == ContentType.SERIES) repo.seriesWithNewEpisodes().map { l -> l.mapTo(HashSet()) { it.id } as Set<Long> } else flowOf(emptySet<Long>()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** How far through each movie (or the current episode of each series) the user is, for progress bars. */

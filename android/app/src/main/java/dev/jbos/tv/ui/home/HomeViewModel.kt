@@ -135,6 +135,8 @@ class HomeViewModel(
     fun launchApp(packageName: String) { apps?.launch(packageName) }
 
     suspend fun streamUrl(channel: Channel): String = repo.liveStreamUrl(channel.id)
+    /** Series being watched (or favourites) with episodes the user hasn't seen listed. */
+    val newEpisodes: StateFlow<List<Series>> = repo.seriesWithNewEpisodes().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentSeries: StateFlow<List<Series>> = repo.recentSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _accountWarning = MutableStateFlow<String?>(null)

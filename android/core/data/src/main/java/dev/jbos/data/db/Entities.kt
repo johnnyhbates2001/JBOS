@@ -148,6 +148,29 @@ data class SeriesEntity(
 )
 
 /**
+ * How many episodes a watched or favourite series had when the user last opened it
+ * ([seenCount]) and at the last background check ([latestCount]): more means new episodes.
+ */
+@Entity(tableName = "series_episode_counts", primaryKeys = ["accountId", "seriesId"])
+data class SeriesEpisodeCountEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val seenCount: Int,
+    val latestCount: Int,
+    /** The series' lastModifiedEpochSec when last counted. */
+    val checkedLastModified: Long?,
+)
+
+/** A series to check for new episodes, with its record if it has one. */
+data class SeriesToCheck(
+    val seriesId: Long,
+    val lastModifiedEpochSec: Long?,
+    val seenCount: Int?,
+    val latestCount: Int?,
+    val checkedLastModified: Long?,
+)
+
+/**
  * Where the user is in each series: the last episode played and how far into it. One row per
  * series, so "Continue watching" lists series, not individual episodes.
  */

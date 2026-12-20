@@ -72,6 +72,7 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.PosterCard
+import dev.jbos.tv.ui.components.NewEpisodesBadge
 import dev.jbos.tv.ui.shell.LocalBackdrop
 import androidx.compose.foundation.layout.size
 import androidx.tv.material3.Icon
@@ -93,6 +94,7 @@ fun PosterBrowserScreen(
 ) {
     val vm = jbosViewModel(key = "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val newEpisodeIds by vm.newEpisodeIds.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val noun = if (type == ContentType.SERIES) "series" else "movies"
     val toast = rememberToastState()
@@ -247,6 +249,7 @@ fun PosterBrowserScreen(
                                 PosterTile(
                                     movie = movie,
                                     isFavorite = movie.id in favoriteIds,
+                                    newEpisodes = movie.id in newEpisodeIds,
                                     moving = moving,
                                     progress = progress[movie.id],
                                     onClick = { onOpen(movie) },
@@ -333,6 +336,8 @@ internal fun PosterTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A series with episodes the user hasn't seen listed. */
+    newEpisodes: Boolean = false,
 ) {
     PosterCard(
         title = movie.name,
@@ -342,6 +347,7 @@ internal fun PosterTile(
         progress = progress,
         modifier = modifier.onMenuKey(onLongClick),
     ) {
+        if (newEpisodes && !moving) NewEpisodesBadge()
         if (moving) Badge(Modifier.align(Alignment.TopStart)) {
             Text("↕", style = JbosType.BodyStrong, color = JbosPalette.Text)
         }
