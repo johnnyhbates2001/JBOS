@@ -85,7 +85,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
   "Reconnecting…") before showing an error. Errors become readable messages with a Retry
   button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
-  Off) and a text size; the choice carries over to the next movie or episode.
+  Off) and a text size; the choice carries over to the next movie or episode. The audio
+  language you pick is remembered too, for files with several dubs.
   **⛶ Picture** in the controls cycles Fit / Zoom / Stretch for letterboxed or 4:3
   channels; it is remembered per channel, and once for all movies and episodes.
 - **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses

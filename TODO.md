@@ -138,7 +138,9 @@ naming the previous one.
 
 **Done when:** the mode survives leaving and reopening the channel or the app.
 
-## 5. Remember the audio language `[ ]`
+## 5. Remember the audio language `[x]`
+
+**Done:** 2026-12-20. Commit "Remember the audio language". Key `audio_language` in `SettingsStore`, applied with `setPreferredAudioLanguage` in `setMedia`, for live TV too. Tracks without a language (or "und") don't change it.
 
 **Why:** subtitles already carry over between movies and episodes (`SubtitlePrefs`); audio
 should too, for files with several dubs.

@@ -201,6 +201,8 @@ class PlayerViewModel(
 
     // Quiet reconnects after a dropped stream.
     private var reconnectAttempts = 0
+    /** The remembered audio language (see [selectAudioTrack]). */
+    private var preferredAudioLanguage: String? = null
     private var reconnectJob: Job? = null
     private var stableJob: Job? = null
 
@@ -297,6 +299,7 @@ class PlayerViewModel(
         viewModelScope.launch {
             // The subtitle choice must be known before the first stream opens.
             _state.update { it.copy(subtitlePrefs = settings.subtitles.first()) }
+            preferredAudioLanguage = runCatching { settings.audioLanguage.first() }.getOrNull()
             start()
         }
         viewModelScope.launch {
@@ -603,6 +606,7 @@ class PlayerViewModel(
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguage(preferredAudioLanguage)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subs.enabled)
             .setPreferredTextLanguage(subs.language)
             // Many IPTV files don't label their subtitle languages: pick those when "on".
@@ -747,7 +751,17 @@ class PlayerViewModel(
         player.seekTo((player.currentPosition + ms).coerceIn(0, duration))
     }
 
+    /**
+     * Plays [option]'s audio. Its language is remembered, so later movies, episodes and channels
+     * start in the same language when they have it. Unlabelled tracks change nothing.
+     */
     fun selectAudioTrack(option: TrackOption) {
+        val language = option.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+        if (language != null && language != preferredAudioLanguage) {
+            preferredAudioLanguage = language
+            appScope.launch { runCatching { settings.setAudioLanguage(language) } }
+            JbosLog.i(TAG, "Audio language remembered: $language")
+        }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
             .build()

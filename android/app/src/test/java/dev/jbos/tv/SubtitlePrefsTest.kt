@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The subtitle choice is remembered between movies: off, on in a language, or on for unlabelled tracks. */
+/** Subtitle and audio choices are remembered between movies: off, on in a language, or on for unlabelled tracks. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SubtitlePrefsTest {
@@ -30,5 +30,14 @@ class SubtitlePrefsTest {
 
         store.setSubtitles(enabled = false, language = null)
         assertEquals(SubtitlePrefs(enabled = false, size = SubtitleSize.LARGE), store.subtitles.first())
+    }
+
+    @Test
+    fun audioLanguage_isRemembered() = runBlocking {
+        val store = SettingsStore(RuntimeEnvironment.getApplication())
+        store.setAudioLanguage("en")
+        assertEquals("en", store.audioLanguage.first())
+        store.setAudioLanguage("hi")
+        assertEquals("hi", store.audioLanguage.first())
     }
 }

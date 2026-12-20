@@ -42,6 +42,7 @@ class SettingsStore(context: Context) {
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
+    private val audioLanguageKey = stringPreferencesKey("audio_language")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
     /** [scope]: "vod" for movies and episodes, or "live:<accountId>:<channelId>" per channel. */
     private fun pictureModeKey(scope: String) = stringPreferencesKey("picture_mode:$scope")
@@ -68,6 +69,13 @@ class SettingsStore(context: Context) {
     /** Turns subtitles off, or on in [language] (null: tracks that don't name a language). */
     suspend fun setSubtitles(enabled: Boolean, language: String?) {
         dataStore.edit { it[subtitlesKey] = if (enabled) "on:" + language.orEmpty() else "off" }
+    }
+
+    /** The language of the audio track last picked (an IETF tag such as "en"), or null. */
+    val audioLanguage: Flow<String?> = dataStore.data.map { it[audioLanguageKey] }
+
+    suspend fun setAudioLanguage(language: String) {
+        dataStore.edit { it[audioLanguageKey] = language }
     }
 
     suspend fun setSubtitleSize(size: SubtitleSize) {
