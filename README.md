@@ -60,8 +60,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   focused item scales up.
 - **TV guide.** Channels against a 2-hour timeline, by category, with logos. This is the
   channel list: there is no separate Live TV page. Up/Down changes channel, Left/Right
-  steps through programmes (the timeline slides along), and OK plays the channel full
-  screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
+  steps through programmes (the timeline slides along), **Fast-forward**/**Rewind** jump
+  2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
+  **Play/Pause** comes back to now, and OK plays the channel full screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
   **Left** jumps back to the previous channel (press again to return, even across
   categories), and the channel banner shows what's on now and next. The guide
   downloads after each sync and when it is more than 12 hours old. Channels the provider

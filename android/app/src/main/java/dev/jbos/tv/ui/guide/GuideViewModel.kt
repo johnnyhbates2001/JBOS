@@ -156,7 +156,26 @@ class GuideViewModel(
         return true
     }
 
-    /** Back to now: used when the guide is opened again. */
+    /** Fast-forward: the window jumps [PAGE_MS] ahead; the cursor goes to its start. */
+    fun pageAhead() {
+        val now = System.currentTimeMillis()
+        val last = floorToSlot(now) + MAX_AHEAD_MS - WINDOW_MS
+        val start = minOf(windowStart.value + PAGE_MS, maxOf(last, floorToSlot(now)))
+        windowStart.value = start
+        cursor = maxOf(start, now)
+    }
+
+    /** Rewind: the window jumps [PAGE_MS] back, but not before now. Returns false when already at now. */
+    fun pageBack(): Boolean {
+        val now = System.currentTimeMillis()
+        if (windowStart.value <= floorToSlot(now)) return false
+        val start = maxOf(windowStart.value - PAGE_MS, floorToSlot(now))
+        windowStart.value = start
+        cursor = maxOf(start, now)
+        return true
+    }
+
+    /** Back to now: used when the guide is opened again, and by Play/Pause in the grid. */
     fun resetToNow() {
         cursor = System.currentTimeMillis()
         windowStart.value = floorToSlot(cursor)
@@ -165,6 +184,8 @@ class GuideViewModel(
     companion object {
         const val SLOT_MS = 30 * 60 * 1000L
         const val WINDOW_MS = 4 * SLOT_MS
+        /** How far Fast-forward and Rewind move the window. */
+        const val PAGE_MS = 4 * SLOT_MS
         /** The guide download keeps about 30 hours ahead. */
         const val MAX_AHEAD_MS = 28 * 60 * 60 * 1000L
 

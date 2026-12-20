@@ -23,6 +23,21 @@ object Format {
     /** Clock time of day: "21:30". */
     fun time(epochMs: Long): String = timeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
 
+    private val weekdayFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
+
+    /** The day of [epochMs] relative to [nowMs]: null for today, else "Tomorrow", "Yesterday" or "Tue 22 Dec". */
+    fun relativeDay(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String? {
+        val zone = ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        return when (day) {
+            today -> null
+            today.plusDays(1) -> "Tomorrow"
+            today.minusDays(1) -> "Yesterday"
+            else -> weekdayFormatter.format(day)
+        }
+    }
+
     /** "21:30 – 22:15" */
     fun timeRange(startMs: Long, stopMs: Long): String = "${time(startMs)} – ${time(stopMs)}"
 

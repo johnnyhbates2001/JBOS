@@ -242,6 +242,10 @@ fun GuideScreen(
                                         when (event.key) {
                                             Key.DirectionRight -> { vm.moveRight(programmes); true }
                                             Key.DirectionLeft -> vm.moveLeft(programmes)
+                                            // Page the guide 2 hours at a time; Play/Pause comes back to now.
+                                            Key.MediaFastForward -> { vm.pageAhead(); true }
+                                            Key.MediaRewind -> { vm.pageBack(); true }
+                                            Key.MediaPlayPause, Key.MediaPlay -> { vm.resetToNow(); true }
                                             else -> false
                                         }
                                     }
@@ -296,8 +300,11 @@ private fun TimeRuler(windowStartMs: Long) {
         BoxWithConstraints(Modifier.weight(1f)) {
             val slots = (GuideViewModel.WINDOW_MS / GuideViewModel.SLOT_MS).toInt()
             for (i in 0 until slots) {
+                val at = windowStartMs + i * GuideViewModel.SLOT_MS
+                // The day goes on the first label, and on midnight, when it isn't today: "Tomorrow 20:00".
+                val day = if (i == 0 || Format.time(at) == "00:00") Format.relativeDay(at) else null
                 Text(
-                    Format.time(windowStartMs + i * GuideViewModel.SLOT_MS),
+                    if (day != null) "$day ${Format.time(at)}" else Format.time(at),
                     style = MaterialTheme.typography.labelMedium,
                     color = JbosColors.Muted,
                     modifier = Modifier.offset(x = maxWidth * i / slots).padding(start = 6.dp),

@@ -348,7 +348,9 @@ the panel closes with the new channel playing.
 **Done when:** a series whose episode count grows after a sync shows the badge and the home
 row, and opening it clears both.
 
-## 22. Guide paging `[ ]`
+## 22. Guide paging `[x]`
+
+**Done:** 2026-12-20. In the guide grid, Fast-forward/Rewind page the window 2 hours (GuideViewModel.pageAhead/pageBack, PAGE_MS); Rewind stops at now and Play/Pause calls resetToNow. Paging is capped at the guide's ~28 hours ahead. The ruler's first label (and midnight) shows the day when it isn't today: Format.relativeDay gives Tomorrow / Yesterday / "Tue 22 Dec". Going back before now waits for item 1 (catch-up). Tests: GuidePagingTest.
 
 **Why:** in the guide, Left/Right step one programme at a time, which is slow for looking
 ahead to tonight.
