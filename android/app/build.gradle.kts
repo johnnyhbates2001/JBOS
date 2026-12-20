@@ -53,7 +53,7 @@ android {
         debug {
             // Lets the debug build sit next to a release build on the same Fire TV.
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "JBOS Debug")
+            resValue("string", "app_name", "JBOS Test")
         }
         release {
             resValue("string", "app_name", "JBOS")

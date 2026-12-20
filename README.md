@@ -185,8 +185,10 @@ cd android
   They press real D-pad keys on a simulated 1080p TV and check which element has focus.
   They also save screenshots to `android/app/build/screenshots/`.
 
-The **debug** build installs as "JBOS Debug" (`dev.jbos.tv.debug`). It can sit next to a
-**release** build ("JBOS", `dev.jbos.tv`). To build a signed release APK, see
+The **debug** build installs as "JBOS Test" (`dev.jbos.tv.debug`), with an orange banner
+marked TEST so it is easy to tell apart. It keeps its own data and sits next to the
+**release** build ("JBOS", `dev.jbos.tv`), so try new versions on it first
+(`./gradlew installDebug`) before installing them on the real one. To build a signed release APK, see
 [docs/signing.md](docs/signing.md). Without a keystore, `assembleRelease` produces an
 unsigned APK, which Android will refuse to install.
 
