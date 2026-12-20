@@ -8,11 +8,13 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.home.HomeScreen
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
+import dev.jbos.tv.ui.categories.CategoryManagerScreen
 import dev.jbos.tv.ui.player.PlayerScreen
 import dev.jbos.tv.ui.sync.SyncScreen
 import kotlinx.coroutines.flow.first
@@ -27,6 +29,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object HomeRoute
 @Serializable data class MovieDetailRoute(val streamId: Long)
 
+/** [type] is a [ContentType] name: LIVE or MOVIE. */
+@Serializable data class CategoryManagerRoute(val type: String)
+
 @Serializable
 data class PlayerRoute(
     val kind: PlayerKind,
@@ -35,6 +40,8 @@ data class PlayerRoute(
     val categoryId: String? = null,
     val title: String? = null,
     val containerExtension: String? = null,
+    /** Movies: where to start, for resuming. */
+    val startPositionMs: Long = 0,
 )
 
 @Serializable enum class PlayerKind { LIVE, MOVIE }
@@ -70,21 +77,30 @@ fun JbosNavHost(container: AppContainer) {
         }
         composable<HomeRoute> {
             HomeScreen(
-                onPlayChannel = { channel ->
-                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name))
+                onPlayChannel = { channel, categoryId ->
+                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name))
                 },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
                 onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
                 onResync = { nav.resetTo(SyncRoute) },
+                onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },
                 onSignedOut = { nav.resetTo(OnboardingRoute()) },
             )
         }
         composable<MovieDetailRoute> { entry ->
             MovieDetailScreen(
                 streamId = entry.toRoute<MovieDetailRoute>().streamId,
-                onPlay = { movie ->
-                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension))
+                onPlay = { movie, startPositionMs ->
+                    nav.navigate(
+                        PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startPositionMs),
+                    )
                 },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable<CategoryManagerRoute> { entry ->
+            CategoryManagerScreen(
+                type = ContentType.valueOf(entry.toRoute<CategoryManagerRoute>().type),
                 onBack = { nav.popBackStack() },
             )
         }

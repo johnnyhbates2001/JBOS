@@ -3,6 +3,7 @@ package dev.jbos.tv.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.AccountRepository
+import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.tv.ui.common.Format
@@ -25,6 +26,7 @@ data class StatusState(val loading: Boolean = false, val status: AccountStatus? 
 class SettingsViewModel(
     private val accounts: AccountRepository,
     private val settings: SettingsStore,
+    private val catalog: CatalogRepository,
 ) : ViewModel() {
     val credentials: StateFlow<XtreamCredentials?> =
         accounts.credentials.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -50,6 +52,13 @@ class SettingsViewModel(
                 _status.update { it.copy(loading = false, error = Format.error(e)) }
             }
         }
+    }
+
+    /** Whether country tags ("UK| ", "UK: ", "EN - ") are removed from names. */
+    val stripPrefixes: StateFlow<Boolean> = catalog.stripPrefixes().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setStripPrefixes(enabled: Boolean) {
+        viewModelScope.launch { catalog.setStripPrefixes(enabled) }
     }
 
     fun setLiveFormat(format: LiveFormat) {

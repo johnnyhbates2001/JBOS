@@ -73,7 +73,7 @@ fun ComposeTestRule.focusedTexts(): List<String> =
  * through the Activity exactly like a Fire TV remote's input. Back therefore also reaches the
  * OnBackPressedDispatcher.
  */
-fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: Int = 1) {
+fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: Int = 1, settleMs: Long = 150) {
     repeat(times) {
         runOnUiThread {
             val now = SystemClock.uptimeMillis()
@@ -83,7 +83,7 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: 
                 )
             }
         }
-        waitFor(150) { false } // let focus moves, scrolling and short delays settle
+        if (settleMs > 0) waitFor(settleMs) { false } // let focus moves, scrolling and short delays settle
     }
 }
 
@@ -105,8 +105,8 @@ fun ComposeTestRule.waitFor(timeoutMs: Long = 5_000, condition: () -> Boolean): 
     return false
 }
 
-fun ComposeTestRule.awaitText(text: String, timeoutMs: Long = 5_000) {
-    if (!waitFor(timeoutMs) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }) {
+fun ComposeTestRule.awaitText(text: String, timeoutMs: Long = 5_000, substring: Boolean = false) {
+    if (!waitFor(timeoutMs) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }) {
         (this as? AndroidComposeTestRule<*, out ComponentActivity>)?.screenshot("FAILED_waiting_for_text")
         throw AssertionError("Text \"$text\" never appeared")
     }

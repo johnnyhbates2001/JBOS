@@ -47,10 +47,11 @@ class HomeFocusTest {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
                     HomeScreen(
-                        onPlayChannel = { played = it },
+                        onPlayChannel = { channel, _ -> played = channel },
                         onOpenMovie = {},
                         onChangeAccount = {},
                         onResync = {},
+                        onManageCategories = {},
                         onSignedOut = {},
                     )
                 }
@@ -98,7 +99,7 @@ class HomeFocusTest {
         // Up from the top of a list reaches the tab bar.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("UK | Sport")
-        compose.press(KeyEvent.KEYCODE_DPAD_UP, 2)
+        compose.press(KeyEvent.KEYCODE_DPAD_UP, 3) // past "★ Favourites" at the top
         compose.awaitFocusOn("Live")
     }
 
@@ -108,7 +109,7 @@ class HomeFocusTest {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
-                    HomeScreen(onPlayChannel = {}, onOpenMovie = { opened = it }, onChangeAccount = {}, onResync = {}, onSignedOut = {})
+                    HomeScreen(onPlayChannel = { _, _ -> }, onOpenMovie = { opened = it }, onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = {})
                 }
             }
         }
@@ -182,7 +183,7 @@ class HomeFocusTest {
         var played: Movie? = null
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme { MovieDetailScreen(streamId = 5003, onPlay = { played = it }, onBack = {}) }
+                JbosTheme { MovieDetailScreen(streamId = 5003, onPlay = { movie, _ -> played = movie }, onBack = {}) }
             }
         }
         // get_vod_info can't reach the (fake) server; the cached catalog entry still allows playback.

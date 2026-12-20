@@ -5,6 +5,7 @@ import dev.jbos.data.log.JbosLog
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.store.CredentialStore
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.data.store.StringCipher
@@ -58,6 +59,7 @@ class AppContainer(
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }
+    val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
     val syncManager: SyncManager by lazy { SyncManager(database, accountRepository, settingsStore, appScope) }
 
     companion object {

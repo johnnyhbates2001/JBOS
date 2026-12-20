@@ -8,6 +8,11 @@ data class CatalogRules(
     /** Applied in order to category names (and optionally item names). */
     val renameRules: List<RenameRule> = emptyList(),
     val hiddenCategoryIds: Set<String> = emptySet(),
+    /**
+     * Hidden category groups, as given by [CategoryGroups.groupOf] (e.g. "AR" hides every "AR| …"
+     * category). Stored as groups, not ids, so categories the provider adds later stay hidden too.
+     */
+    val hiddenGroups: Set<String> = emptySet(),
     /** Regexes: a category whose *raw* name matches any of these is hidden. */
     val hiddenCategoryPatterns: List<String> = emptyList(),
     /** Collapse "Channel SD / HD / FHD" copies into one entry. */
@@ -18,7 +23,26 @@ data class CatalogRules(
 ) {
     companion object {
         val Default = CatalogRules()
+
+        /**
+         * Strips a leading country or provider tag: "UK| NEWS" (categories), "UK: BBC ONE"
+         * (channels), "EN - The Hangover (2011)" (movies), "IN-BG: …", "AR-SUBS - …".
+         * Case-sensitive and limited to short upper-case tags followed by a separator and a
+         * space, so ordinary titles are left alone.
+         */
+        val COUNTRY_PREFIX = RenameRule("""^\s*[A-Z0-9][A-Z0-9-]{0,7}\s*(?:\||:|\s-)\s+""", ignoreCase = false)
     }
+}
+
+/**
+ * Groups categories by their leading tag: "UK| NEWS" → "UK", "4K| RELAX" → "4K". Providers
+ * typically tag live categories by country, so a group is usually a country.
+ */
+object CategoryGroups {
+    private val prefix = Regex("""^\s*([A-Za-z0-9][A-Za-z0-9+&-]{0,5})\s*\|""")
+
+    /** The category's group, or null when its name has no leading tag. */
+    fun groupOf(rawName: String): String? = prefix.find(rawName)?.groupValues?.get(1)?.uppercase()
 }
 
 /**

@@ -1,12 +1,17 @@
 package dev.jbos.data.store
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.xtream.LiveFormat
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
@@ -30,5 +35,50 @@ class SettingsStore(context: Context) {
 
     suspend fun setLastSync(accountId: String, epochMs: Long) {
         dataStore.edit { it[lastSyncKey(accountId)] = epochMs }
+    }
+
+    // ---- Catalog clean-up (per account; hidden categories also per content type) ----
+
+    private fun hiddenIdsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_ids:${type.name}:$accountId")
+    private fun hiddenGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_groups:${type.name}:$accountId")
+    private fun stripPrefixesKey(accountId: String) = booleanPreferencesKey("strip_prefixes:$accountId")
+
+    /** The user's clean-up rules for one content type. */
+    fun catalogRules(accountId: String, type: ContentType): Flow<CatalogRules> = dataStore.data.map { prefs ->
+        CatalogRules(
+            hiddenCategoryIds = prefs[hiddenIdsKey(accountId, type)].orEmpty(),
+            hiddenGroups = prefs[hiddenGroupsKey(accountId, type)].orEmpty(),
+            renameRules = if (prefs[stripPrefixesKey(accountId)] == true) listOf(CatalogRules.COUNTRY_PREFIX) else emptyList(),
+        )
+    }.distinctUntilChanged()
+
+    fun stripPrefixes(accountId: String): Flow<Boolean> = dataStore.data.map { it[stripPrefixesKey(accountId)] == true }
+
+    suspend fun setStripPrefixes(accountId: String, enabled: Boolean) {
+        dataStore.edit { it[stripPrefixesKey(accountId)] = enabled }
+    }
+
+    suspend fun setCategoriesHidden(accountId: String, type: ContentType, categoryIds: Collection<String>, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val key = hiddenIdsKey(accountId, type)
+            val current = prefs[key].orEmpty()
+            prefs[key] = if (hidden) current + categoryIds else current - categoryIds.toSet()
+        }
+    }
+
+    suspend fun setGroupHidden(accountId: String, type: ContentType, group: String, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val key = hiddenGroupsKey(accountId, type)
+            val current = prefs[key].orEmpty()
+            prefs[key] = if (hidden) current + group else current - group
+        }
+    }
+
+    /** Shows every category of [type] again. */
+    suspend fun showAllCategories(accountId: String, type: ContentType) {
+        dataStore.edit { prefs ->
+            prefs.remove(hiddenIdsKey(accountId, type))
+            prefs.remove(hiddenGroupsKey(accountId, type))
+        }
     }
 }

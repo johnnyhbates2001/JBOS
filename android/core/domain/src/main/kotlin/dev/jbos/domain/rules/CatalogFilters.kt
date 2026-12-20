@@ -21,16 +21,21 @@ object NameCleaner {
 }
 
 object CategoryFilter {
-    /** Hides categories by id or raw-name pattern, then applies rename rules to the display name. */
+    /** Hides categories by id, group or raw-name pattern, then applies rename rules to the display name. */
     fun apply(categories: List<Category>, rules: CatalogRules): List<Category> {
         val hidePatterns = rules.hiddenCategoryPatterns.mapNotNull {
             runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull()
         }
         return categories
-            .filterNot { it.id in rules.hiddenCategoryIds }
+            .filterNot { isHidden(it, rules) }
             .filterNot { cat -> hidePatterns.any { it.containsMatchIn(cat.rawName) } }
             .map { it.copy(name = NameCleaner.clean(it.rawName, rules.renameRules)) }
     }
+
+    /** Hidden by its own id or because its whole group is hidden. */
+    fun isHidden(category: Category, rules: CatalogRules): Boolean =
+        category.id in rules.hiddenCategoryIds ||
+            (rules.hiddenGroups.isNotEmpty() && CategoryGroups.groupOf(category.rawName) in rules.hiddenGroups)
 }
 
 object QualityDedupe {

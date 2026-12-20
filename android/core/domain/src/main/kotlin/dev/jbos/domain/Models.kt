@@ -14,7 +14,21 @@ data class Category(
     val rawName: String,
     /** Name after clean-up rules; what the UI shows. */
     val name: String = rawName,
-)
+) {
+    /** Built by JBOS (Favourites, Continue watching), not from the provider. */
+    val isVirtual: Boolean get() = id.startsWith(VIRTUAL_PREFIX)
+
+    companion object {
+        private const val VIRTUAL_PREFIX = "jbos:"
+        const val FAVORITES_ID = "${VIRTUAL_PREFIX}favorites"
+        const val CONTINUE_WATCHING_ID = "${VIRTUAL_PREFIX}continue"
+    }
+}
+
+/** Where to resume a movie. */
+data class ResumePoint(val positionMs: Long, val durationMs: Long) {
+    val fraction: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+}
 
 /** Common shape for anything the rules engine can sort or dedupe. */
 interface CatalogItem {

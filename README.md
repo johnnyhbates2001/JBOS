@@ -33,7 +33,7 @@ Inside `android/`:
 
 More detail is in [docs/architecture.md](docs/architecture.md).
 
-## Phase 1 features
+## Features
 
 - **Onboarding.** Enter server URL, username and password. JBOS checks them with the
   provider (`player_api.php`) and shows account status, expiry date and max connections.
@@ -49,6 +49,17 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   crashes the app. **Menu** (☰) opens audio track selection. For movies, Left/Right seek
   10 s and Play/Pause works.
 - **Back** always goes one step back. Focus returns to the channel or movie you came from.
+- **Favourites.** Hold OK, or press **Menu** (☰), on a channel or movie to add or remove
+  it. In the player, live TV has a ★ button. Favourites appear as the first category in
+  Live and Movies. If you start a channel from Favourites, Up/Down in the player zaps
+  through your favourites.
+- **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
+  watched. They appear in a "Continue watching" category with a progress bar on the
+  poster. The detail screen offers **Resume** and **Play from start**.
+- **Category manager.** **Settings → Categories** hides whole countries (for example every
+  `AR|` category at once) or single categories, separately for Live and Movies. **Show
+  all** undoes everything. Settings can also remove country tags from names, so
+  `UK| SPORTS ᴴᴰ` shows as `SPORTS ᴴᴰ` and `UK: Sky News` as `Sky News`.
 
 ## Building
 
@@ -89,6 +100,19 @@ The **debug** build installs as "JBOS Debug" (`dev.jbos.tv.debug`). It can sit n
 **release** build ("JBOS", `dev.jbos.tv`). To build a signed release APK, see
 [docs/signing.md](docs/signing.md). Without a keystore, `assembleRelease` produces an
 unsigned APK, which Android will refuse to install.
+
+Once signing is set up, one command builds the release, installs it on the connected
+device and pre-compiles it, so it's smooth from the first launch:
+
+```bash
+cd android
+adb connect <tv-ip>:5555
+./gradlew deployRelease
+```
+
+**Version numbers.** `versionCode` is the number of git commits (`git rev-list --count HEAD`),
+so every committed build is newer than the last and installs over the top. `versionName`
+is set by hand in `app/build.gradle.kts`. **Settings → About** shows both.
 
 ## Installing on a Fire TV Stick (sideloading)
 
@@ -183,7 +207,6 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 
 ## Roadmap
 
-- **Phase 2+:** series, EPG/TV guide, favourites, continue watching, search, user-defined
-  category rules (regex rename, hide, dedupe, sort), a home "OS" layer, and sync with the
-  Pi server and PWA.
+- **Next:** series, EPG/TV guide, search, more category rules (custom regex renames,
+  dedupe, sort), a home "OS" layer, and sync with the Pi server and PWA.
 - The database and rules engine already have hooks for these; see the architecture doc.

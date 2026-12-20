@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
@@ -48,11 +51,15 @@ import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import dev.jbos.domain.Category
 import dev.jbos.domain.Movie
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.onMenuKey
+import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
@@ -69,7 +76,10 @@ fun MoviesScreen(
     onFocusRestored: () -> Unit,
     onOpen: (Movie) -> Unit,
 ) {
-    val vm = jbosViewModel { MoviesViewModel(catalogRepository) }
+    val vm = jbosViewModel { MoviesViewModel(catalogRepository, libraryRepository) }
+    val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val resumePoints by vm.resumePoints.collectAsStateWithLifecycle()
+    val toast = rememberToastState()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val movieList by vm.movies.collectAsStateWithLifecycle()
@@ -88,105 +98,140 @@ fun MoviesScreen(
         )
     }
 
+    // While the grid is loading or empty there is nothing to move to. Without this, Right falls
+    // through to Android's own focus search, which jumps to the tab bar.
+    val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.movies.isNotEmpty() }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
 
-    Row(
-        Modifier
-            .fillMaxSize()
-            .padding(start = 48.dp, end = 48.dp),
-        // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
-        // Left/Right between them. The tab bar's Down target (entry) does that job instead.
-    ) {
-        LazyColumn(
-            state = rememberLazyListState(),
-            modifier = Modifier
-                .width(240.dp)
-                .fillMaxHeight()
-                .focusRestorer { categoryEntry.orDefault() },
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 48.dp, end = 48.dp),
+            // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+            // Left/Right between them. The tab bar's Down target (entry) does that job instead.
         ) {
-            itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
-                val isSelected = category.id == selectedId
-                JbosListRow(
-                    selected = isSelected,
-                    onClick = { focusManager.moveFocus(FocusDirection.Right) },
-                    modifier = Modifier
-                        .onFocusChanged {
-                            if (it.isFocused) {
-                                vm.selectCategory(category.id)
-                                vm.focusInGrid = false
+            LazyColumn(
+                state = rememberLazyListState(),
+                modifier = Modifier
+                    .width(240.dp)
+                    .fillMaxHeight()
+                    .focusRestorer { categoryEntry.orDefault() },
+                contentPadding = PaddingValues(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
+                    val isSelected = category.id == selectedId
+                    JbosListRow(
+                        selected = isSelected,
+                        onClick = { focusManager.moveFocus(FocusDirection.Right) },
+                        modifier = Modifier
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    vm.selectCategory(category.id)
+                                    vm.focusInGrid = false
+                                }
                             }
-                        }
-                        .entryFocus(categoryEntry, active = isSelected)
-                        .entryFocus(entry, active = isSelected && !vm.focusInGrid),
-                ) {
-                    Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            .focusProperties { right = if (canEnterGrid) FocusRequester.Default else FocusRequester.Cancel }
+                            .entryFocus(categoryEntry, active = isSelected)
+                            .entryFocus(entry, active = isSelected && !vm.focusInGrid),
+                    ) {
+                        Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(24.dp))
 
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            val list = movieList
-            when {
-                list == null || list.categoryId != selectedId -> LoadingState()
-                list.movies.isEmpty() -> MessageState(title = "No movies in this category", message = null)
-                else -> {
-                    LaunchedEffect(restoreFocus, restoreKey, list) {
-                        if (!restoreFocus) return@LaunchedEffect
-                        var restored = false
-                        val index = list.movies.indexOfFirst { it.id == vm.lastFocusedMovieId }
-                        if (index >= 0) {
-                            val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
-                            if (!visible) gridState.scrollToItem(index)
-                            // Wait until the item is laid out and its requester attached.
-                            repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                val list = movieList
+                when {
+                    list == null || list.categoryId != selectedId -> LoadingState()
+                    list.movies.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
+                        title = "No favourite movies yet",
+                        message = "Hold Select (or press ≡ Menu) on a movie to add it here.",
+                    )
+                    list.movies.isEmpty() -> MessageState(title = "No movies in this category", message = null)
+                    else -> {
+                        LaunchedEffect(restoreFocus, restoreKey, list) {
+                            if (!restoreFocus) return@LaunchedEffect
+                            var restored = false
+                            val index = list.movies.indexOfFirst { it.id == vm.lastFocusedMovieId }
+                            if (index >= 0) {
+                                val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                                if (!visible) gridState.scrollToItem(index)
+                                // Wait until the item is laid out and its requester attached.
+                                repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
+                            }
+                            if (!restored) restored = categoryEntry.tryFocus()
+                            // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
+                            if (restored) onFocusRestored()
                         }
-                        if (!restored) restored = categoryEntry.tryFocus()
-                        // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
-                        if (restored) onFocusRestored()
-                    }
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(5),
-                        modifier = Modifier.fillMaxSize().focusRestorer { firstPosterEntry.orDefault() },
-                        // Extra padding so the focus scale-up isn't clipped at the edges.
-                        contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        itemsIndexed(list.movies, key = { _, m -> m.id }) { index, movie ->
-                            PosterCard(
-                                movie = movie,
-                                onClick = { onOpen(movie) },
-                                modifier = Modifier
-                                    .onFocusChanged {
-                                        if (it.hasFocus) {
-                                            vm.lastFocusedMovieId = movie.id
-                                            vm.focusInGrid = true
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(5),
+                            modifier = Modifier.fillMaxSize().focusRestorer { firstPosterEntry.orDefault() },
+                            // Extra padding so the focus scale-up isn't clipped at the edges.
+                            contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            itemsIndexed(list.movies, key = { _, m -> m.id }) { index, movie ->
+                                val toggleFavorite = {
+                                    if (list.categoryId == Category.FAVORITES_ID) {
+                                        // The poster is about to disappear: move focus off it first.
+                                        when {
+                                            index < list.movies.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                            index > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                            else -> categoryEntry.tryFocus()
                                         }
                                     }
-                                    .entryFocus(firstPosterEntry, active = index == 0)
-                                    .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedMovieId)
-                                    .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedMovieId),
-                            )
+                                    val added = vm.toggleFavorite(movie)
+                                    toast.show(if (added) "★ Added ${movie.name} to Favourites" else "Removed ${movie.name} from Favourites")
+                                }
+                                PosterCard(
+                                    movie = movie,
+                                    isFavorite = movie.id in favoriteIds,
+                                    progress = resumePoints[movie.id]?.fraction,
+                                    onClick = { onOpen(movie) },
+                                    onLongClick = toggleFavorite,
+                                    modifier = Modifier
+                                        .onFocusChanged {
+                                            if (it.hasFocus) {
+                                                vm.lastFocusedMovieId = movie.id
+                                                vm.focusInGrid = true
+                                            }
+                                        }
+                                        .entryFocus(firstPosterEntry, active = index == 0)
+                                        .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedMovieId)
+                                        .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedMovieId),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        ToastHost(toast)
     }
 }
 
 @Composable
-private fun PosterCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PosterCard(
+    movie: Movie,
+    isFavorite: Boolean,
+    /** How far through the movie the resume point is, or null if there is none. */
+    progress: Float?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var focused by remember { mutableStateOf(false) }
     Column(modifier.onFocusChanged { focused = it.hasFocus }) {
         Card(
             onClick = onClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+            onLongClick = onLongClick,
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onMenuKey(onLongClick),
             shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
             scale = CardDefaults.scale(focusedScale = 1.1f),
             border = CardDefaults.border(
@@ -212,6 +257,29 @@ private fun PosterCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = M
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+                if (isFavorite) {
+                    Text(
+                        "★",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = JbosColors.Accent,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .background(JbosColors.Background.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                if (progress != null) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .background(JbosColors.Background.copy(alpha = 0.7f)),
+                    ) {
+                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(JbosColors.Accent))
+                    }
                 }
             }
         }

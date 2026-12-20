@@ -26,6 +26,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
@@ -37,11 +39,15 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.onMenuKey
+import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
@@ -63,13 +69,16 @@ fun LiveScreen(
     /** Changes each time Home is shown again; re-triggers the restore attempt. */
     restoreKey: Int,
     onFocusRestored: () -> Unit,
-    onPlay: (Channel) -> Unit,
+    /** The channel, and the category to zap through in the player (may be Favourites). */
+    onPlay: (Channel, String) -> Unit,
 ) {
-    val vm = jbosViewModel { LiveViewModel(catalogRepository) }
+    val vm = jbosViewModel { LiveViewModel(catalogRepository, libraryRepository) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
+    val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val toast = rememberToastState()
 
     val categoryEntry = rememberEntryFocus()
     val firstChannelEntry = rememberEntryFocus()
@@ -84,106 +93,139 @@ fun LiveScreen(
         )
     }
 
+    // While the right-hand pane is loading or empty there is nothing to move to. Without this, Right
+    // falls through to Android's own focus search, which jumps to the tab bar.
+    val canEnterChannels = channelList.let { it != null && it.categoryId == selectedId && it.channels.isNotEmpty() }
     val categoryListState = rememberLazyListState()
     // A fresh scroll position per category, but kept across trips to the player.
     val channelListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
 
-    Row(
-        Modifier
-            .fillMaxSize()
-            .padding(start = 48.dp, end = 48.dp),
-        // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
-        // Left/Right between them. The tab bar's Down target (entry) does that job instead.
-    ) {
-        LazyColumn(
-            state = categoryListState,
-            modifier = Modifier
-                .width(260.dp)
-                .fillMaxHeight()
-                .focusRestorer { categoryEntry.orDefault() },
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+    Box(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 48.dp, end = 48.dp),
+            // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
+            // Left/Right between them. The tab bar's Down target (entry) does that job instead.
         ) {
-            itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
-                val isSelected = category.id == selectedId
-                JbosListRow(
-                    selected = isSelected,
-                    onClick = { focusManager.moveFocus(FocusDirection.Right) },
-                    modifier = Modifier
-                        .onFocusChanged {
-                            if (it.isFocused) {
-                                vm.selectCategory(category.id)
-                                vm.focusInChannels = false
+            LazyColumn(
+                state = categoryListState,
+                modifier = Modifier
+                    .width(260.dp)
+                    .fillMaxHeight()
+                    .focusRestorer { categoryEntry.orDefault() },
+                contentPadding = PaddingValues(vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
+                    val isSelected = category.id == selectedId
+                    JbosListRow(
+                        selected = isSelected,
+                        onClick = { focusManager.moveFocus(FocusDirection.Right) },
+                        modifier = Modifier
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    vm.selectCategory(category.id)
+                                    vm.focusInChannels = false
+                                }
                             }
-                        }
-                        .entryFocus(categoryEntry, active = isSelected)
-                        .entryFocus(entry, active = isSelected && !vm.focusInChannels),
-                ) {
-                    Text(
-                        category.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                            .focusProperties { right = if (canEnterChannels) FocusRequester.Default else FocusRequester.Cancel }
+                            .entryFocus(categoryEntry, active = isSelected)
+                            .entryFocus(entry, active = isSelected && !vm.focusInChannels),
+                    ) {
+                        Text(
+                            category.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(24.dp))
 
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            val list = channelList
-            when {
-                list == null || list.categoryId != selectedId -> LoadingState()
-                list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
-                else -> {
-                    // Restore focus to the channel we came back from (player -> Back).
-                    LaunchedEffect(restoreFocus, restoreKey, list) {
-                        if (!restoreFocus) return@LaunchedEffect
-                        var restored = false
-                        val index = list.channels.indexOfFirst { it.id == vm.lastFocusedChannelId }
-                        if (index >= 0) {
-                            val visible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == index }
-                            if (!visible) channelListState.scrollToItem(index)
-                            // Wait until the item is laid out and its requester attached.
-                            repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                val list = channelList
+                when {
+                    list == null || list.categoryId != selectedId -> LoadingState()
+                    list.channels.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
+                        title = "No favourite channels yet",
+                        message = "Hold Select (or press ≡ Menu) on a channel to add it here.",
+                    )
+                    list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
+                    else -> {
+                        // Restore focus to the channel we came back from (player -> Back).
+                        LaunchedEffect(restoreFocus, restoreKey, list) {
+                            if (!restoreFocus) return@LaunchedEffect
+                            var restored = false
+                            val index = list.channels.indexOfFirst { it.id == vm.lastFocusedChannelId }
+                            if (index >= 0) {
+                                val visible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                                if (!visible) channelListState.scrollToItem(index)
+                                // Wait until the item is laid out and its requester attached.
+                                repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
+                            }
+                            if (!restored) restored = categoryEntry.tryFocus()
+                            // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
+                            if (restored) onFocusRestored()
                         }
-                        if (!restored) restored = categoryEntry.tryFocus()
-                        // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
-                        if (restored) onFocusRestored()
-                    }
-                    LazyColumn(
-                        state = channelListState,
-                        modifier = Modifier.fillMaxSize().focusRestorer { firstChannelEntry.orDefault() },
-                        contentPadding = PaddingValues(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
-                            ChannelRow(
-                                channel = channel,
-                                onClick = { onPlay(channel) },
-                                modifier = Modifier
-                                    .onFocusChanged {
-                                        if (it.isFocused) {
-                                            vm.lastFocusedChannelId = channel.id
-                                            vm.focusInChannels = true
+                        LazyColumn(
+                            state = channelListState,
+                            modifier = Modifier.fillMaxSize().focusRestorer { firstChannelEntry.orDefault() },
+                            contentPadding = PaddingValues(vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
+                                val toggleFavorite = {
+                                    val inFavorites = list.categoryId == Category.FAVORITES_ID
+                                    if (inFavorites) {
+                                        // The row is about to disappear: move focus off it first, or
+                                        // nothing would be focused and the remote would stop working.
+                                        when {
+                                            index < list.channels.lastIndex -> focusManager.moveFocus(FocusDirection.Down)
+                                            index > 0 -> focusManager.moveFocus(FocusDirection.Up)
+                                            else -> categoryEntry.tryFocus()
                                         }
                                     }
-                                    .entryFocus(firstChannelEntry, active = index == 0)
-                                    .entryFocus(entry, active = vm.focusInChannels && channel.id == vm.lastFocusedChannelId)
-                                    .entryFocus(restoreEntry, active = channel.id == vm.lastFocusedChannelId),
-                            )
+                                    val added = vm.toggleFavorite(channel)
+                                    toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
+                                }
+                                ChannelRow(
+                                    channel = channel,
+                                    isFavorite = channel.id in favoriteIds,
+                                    onClick = { onPlay(channel, list.categoryId) },
+                                    onLongClick = toggleFavorite,
+                                    modifier = Modifier
+                                        .onFocusChanged {
+                                            if (it.isFocused) {
+                                                vm.lastFocusedChannelId = channel.id
+                                                vm.focusInChannels = true
+                                            }
+                                        }
+                                        .entryFocus(firstChannelEntry, active = index == 0)
+                                        .entryFocus(entry, active = vm.focusInChannels && channel.id == vm.lastFocusedChannelId)
+                                        .entryFocus(restoreEntry, active = channel.id == vm.lastFocusedChannelId),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+        ToastHost(toast)
     }
 }
 
 @Composable
-private fun ChannelRow(channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    JbosListRow(onClick = onClick, modifier = modifier) {
+private fun ChannelRow(
+    channel: Channel,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    JbosListRow(onClick = onClick, onLongClick = onLongClick, modifier = modifier.onMenuKey(onLongClick)) {
         Text(
             channel.number?.toString() ?: "",
             style = MaterialTheme.typography.labelMedium,
@@ -214,5 +256,6 @@ private fun ChannelRow(channel: Channel, onClick: () -> Unit, modifier: Modifier
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (isFavorite) Text("★", style = MaterialTheme.typography.titleSmall, color = JbosColors.Accent)
     }
 }

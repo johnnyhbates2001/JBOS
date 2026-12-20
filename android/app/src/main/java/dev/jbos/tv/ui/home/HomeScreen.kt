@@ -34,6 +34,7 @@ import androidx.tv.material3.TabRow
 import androidx.tv.material3.TabRowDefaults
 import androidx.tv.material3.Text
 import dev.jbos.domain.Channel
+import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.jbosViewModel
@@ -60,10 +61,12 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(
-    onPlayChannel: (Channel) -> Unit,
+    /** The channel, and the category to zap through in the player. */
+    onPlayChannel: (Channel, String) -> Unit,
     onOpenMovie: (Movie) -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
+    onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val vm = jbosViewModel { HomeViewModel() }
@@ -150,7 +153,7 @@ fun HomeScreen(
                     restoreFocus = restoring,
                     restoreKey = vm.resumeCount,
                     onFocusRestored = onRestored,
-                    onPlay = { vm.requestRestoreOnReturn(); onPlayChannel(it) },
+                    onPlay = { channel, categoryId -> vm.requestRestoreOnReturn(); onPlayChannel(channel, categoryId) },
                 )
                 HomeTab.MOVIES -> MoviesScreen(
                     entry = contentEntry,
@@ -167,6 +170,7 @@ fun HomeScreen(
                     entry = contentEntry,
                     onChangeAccount = { vm.requestRestoreOnReturn(); onChangeAccount() },
                     onResync = onResync,
+                    onManageCategories = onManageCategories,
                     onSignedOut = onSignedOut,
                 )
             }

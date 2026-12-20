@@ -18,7 +18,9 @@ app (Compose for TV screens, ViewModels, Media3 player, AppContainer DI)
 - **`core:domain`** is what the UI works with: `Category`, `Channel`, `Movie`,
   `MovieDetails`, `AccountStatus`, plus `CatalogRules`, a configurable pipeline
   (`NameCleaner` regex renames → `CategoryFilter` hide/allow → `QualityDedupe` →
-  `Sorting`). Phase 1 uses `CatalogRules.Default`. In Phase 2 the user edits these rules.
+  `Sorting`). `SettingsStore.catalogRules(accountId, type)` builds the rules from the
+  user's choices: hidden category ids, hidden country groups (`CategoryGroups.groupOf`
+  reads the `XX|` prefix), and the optional `COUNTRY_PREFIX` rename.
 - **`core:data`** owns persistence. The UI never calls `core:xtream` directly; it goes
   through `AccountRepository` and `CatalogRepository`.
 - **`app`** holds the screens. Each screen has a `ViewModel` that exposes Compose state or
@@ -52,8 +54,30 @@ it. It exposes `StateFlow<SyncState>`. For each content type:
 So if the network drops halfway, the old catalog remains complete and usable. Next time,
 the half-written new generation is simply overwritten.
 
-`EpgImporter` (XMLTV → `epg_programmes`) and the `favorites`/`playback_positions`
-tables exist already but are not wired into the UI yet.
+`EpgImporter` (XMLTV → `epg_programmes`) exists already but is not wired into the UI yet.
+
+## User data: favourites, resume points and category choices
+
+- **`LibraryRepository`** owns favourites (`favorites` table) and movie resume points
+  (`playback_positions`). Both are keyed by `accountId` and the provider's stream id, and
+  sync never touches them. They are read with a JOIN against the current catalog, so
+  a channel the provider removes simply drops out of Favourites, and comes back if it
+  returns with the same id.
+- A position is only kept when it is worth resuming: at least 1 minute in and under 95 %
+  watched. The player saves every 15 s while playing, on pause, and when it closes
+  (on the app scope, so leaving the screen doesn't cancel the write). Reaching the end
+  clears it.
+- **Virtual categories.** `CatalogRepository.categories()` puts "★ Favourites" (and, for
+  movies, "Continue watching" when it has entries) in front of the provider's categories.
+  Their ids start with `jbos:` (`Category.FAVORITES_ID`, `CONTINUE_WATCHING_ID`), and
+  `channels()`/`movies()` resolve them. An empty Favourites is never the default
+  selection, so a first launch opens on real channels.
+- **Category choices** (hidden ids, hidden groups, "remove country tags") live in
+  DataStore, per account and content type. `CatalogRepository.allCategories()` returns
+  the unfiltered list for the category manager.
+- **Database migrations.** The database now holds data the user can't re-download, so a
+  schema change needs a real Room `Migration`. `fallbackToDestructiveMigrationOnDowngrade()`
+  only wipes the database when an older APK is installed over a newer one.
 
 ## Focus model
 
@@ -80,6 +104,11 @@ Focus is the most important part of a TV UI. These are the rules every screen fo
    (`repeatOnLifecycle(RESUMED)` increments `resumeCount`), the screen scrolls to the last
    channel or movie and focuses it. If that fails within a few frames, focus falls back
    to the category, then to the tab bar. Nothing is ever left without focus.
+6. **Never point a move at nothing.** If Compose finds no target, Android's own View
+   focus search takes over and jumps somewhere unexpected, usually the tab bar. So a
+   category row sets `focusProperties { right = Cancel }` while its channel list or poster
+   grid is loading or empty. Removing a favourite from inside Favourites moves focus to a
+   neighbouring row *before* the row disappears.
 
 ### Testing focus
 
@@ -124,8 +153,9 @@ stutter. A **Baseline Profile** lists code to compile ahead of time instead.
   never go stale.
 - `androidx.profileinstaller` writes the profile on first launch, so sideloaded APKs
   benefit without the Play Store. Android then compiles in the background when the device
-  is idle. To compile right away after installing:
-  `adb shell cmd package compile -f -m speed-profile dev.jbos.tv`.
+  is idle. `./gradlew deployRelease` installs the release build and compiles it right
+  away: it sends profileinstaller's `INSTALL_PROFILE` broadcast, then runs
+  `cmd package compile -f -m speed-profile dev.jbos.tv`.
 - **Debug builds never use it.** Android doesn't pre-compile debuggable apps, so measure
   performance on a release build.
 - To check the rules still match after a refactor, compare the uncompressed size in the
@@ -138,7 +168,6 @@ stutter. A **Baseline Profile** lists code to compile ahead of time instead.
 |---|---|
 | Series | `XtreamClient.series/seriesInfo` + parser exist; add entities, then fill the Series tab. |
 | EPG grid | `XmltvParser` + `EpgImporter` + `epg_programmes` table exist. |
-| Favourites / continue watching | `favorites`, `playback_positions` tables exist (keyed by accountId). |
-| Regex rules, hide, dedupe, sort | `CatalogRules` is already applied to every list; persist user rules and pass them in. |
+| Custom regex renames, dedupe, sort | `SettingsStore.catalogRules` already feeds `CatalogRules` into every list; store more fields there. |
 | Multiple accounts | Everything is keyed by `accountId`; add an account picker. |
 | Pi server / PWA | `core:xtream` and `core:domain` are pure Kotlin and could be shared via Kotlin Multiplatform, or the server can mirror `docs/xtream-api.md`. |

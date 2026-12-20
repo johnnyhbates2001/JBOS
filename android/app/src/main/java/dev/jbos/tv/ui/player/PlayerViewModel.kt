@@ -19,16 +19,22 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.domain.ContentType
 import dev.jbos.domain.Channel
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -53,6 +59,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val error: PlayerError? = null,
     val audioTracks: List<AudioTrackOption> = emptyList(),
+    /** Live: whether the current channel is a favourite. */
+    val isFavorite: Boolean = false,
 )
 
 /**
@@ -64,7 +72,10 @@ class PlayerViewModel(
     context: Context,
     private val route: PlayerRoute,
     private val repo: CatalogRepository,
+    private val library: LibraryRepository,
     httpClient: OkHttpClient,
+    /** Outlives this ViewModel: the final resume point is saved after the player screen closes. */
+    private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -103,13 +114,19 @@ class PlayerViewModel(
                     mediaSetAt = 0L
                 }
                 Player.STATE_BUFFERING -> if (mediaSetAt == 0L) JbosLog.i(TAG, "Rebuffering")
-                Player.STATE_ENDED -> JbosLog.i(TAG, "Playback ended")
+                Player.STATE_ENDED -> {
+                    JbosLog.i(TAG, "Playback ended")
+                    // Watched to the end: nothing left to resume.
+                    if (route.kind == PlayerKind.MOVIE) viewModelScope.launch { library.clearPosition(route.streamId) }
+                }
                 else -> Unit
             }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
+            // Pausing (or the app going to the background) is a natural point to save.
+            if (!isPlaying) saveResumePoint(viewModelScope)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -134,6 +151,38 @@ class PlayerViewModel(
         player.addListener(listener)
         player.playWhenReady = true
         viewModelScope.launch { start() }
+        if (route.kind == PlayerKind.MOVIE) {
+            // Save the resume point regularly too, in case the app is killed mid-movie.
+            viewModelScope.launch {
+                while (true) {
+                    delay(SAVE_INTERVAL_MS)
+                    if (player.isPlaying) saveResumePoint(viewModelScope)
+                }
+            }
+        } else {
+            // Live: keep the favourite star in step with the channel on screen.
+            viewModelScope.launch {
+                library.favoriteIds(ContentType.LIVE)
+                    .combine(_state.map { it.channel?.id }.distinctUntilChanged()) { favs, id -> id != null && id in favs }
+                    .collect { fav -> _state.update { it.copy(isFavorite = fav) } }
+            }
+        }
+    }
+
+    /** Live: adds or removes the current channel from Favourites; returns whether it is now one. */
+    fun toggleFavorite(): Boolean? {
+        val channel = _state.value.channel ?: return null
+        val nowFavorite = !_state.value.isFavorite
+        viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, nowFavorite) }
+        return nowFavorite
+    }
+
+    /** Movies: stores how far playback got. The repository ignores positions too close to either end. */
+    private fun saveResumePoint(scope: CoroutineScope) {
+        if (route.kind != PlayerKind.MOVIE || player.currentMediaItem == null) return
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
+        val position = player.currentPosition
+        scope.launch { library.savePosition(route.streamId, position, duration) }
     }
 
     private suspend fun start() {
@@ -154,7 +203,7 @@ class PlayerViewModel(
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}")
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = route.startPositionMs)
                 }
             }
         } catch (e: Exception) {
@@ -203,9 +252,9 @@ class PlayerViewModel(
     // ---------- Common ----------
 
     /** [logLabel] identifies the item in the log, e.g. "channel 123". Never log [url]: it holds the credentials. */
-    private fun setMedia(url: String, title: String, logLabel: String) {
+    private fun setMedia(url: String, title: String, logLabel: String, startPositionMs: Long = 0) {
         val format = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "unknown")
-        JbosLog.i(TAG, "Opening $logLabel ($format)")
+        JbosLog.i(TAG, "Opening $logLabel ($format)" + if (startPositionMs > 0) " from ${Format.clock(startPositionMs)}" else "")
         mediaSetAt = System.nanoTime()
         loggedVideoFormat = null
         _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList()) }
@@ -218,6 +267,7 @@ class PlayerViewModel(
                 .setUri(url)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
                 .build(),
+            /* startPositionMs = */ startPositionMs,
         )
         player.prepare()
         player.play()
@@ -300,11 +350,14 @@ class PlayerViewModel(
 
     override fun onCleared() {
         JbosLog.i(TAG, "Player closed")
+        // viewModelScope is already cancelled here, so the last save runs in the app scope.
+        saveResumePoint(appScope)
         player.removeListener(listener)
         player.release()
     }
 
     private companion object {
         const val TAG = "Player"
+        const val SAVE_INTERVAL_MS = 15_000L
     }
 }

@@ -1,4 +1,5 @@
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -14,6 +15,14 @@ val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
 }
 
+// versionCode = number of commits in the current branch's history. It grows with every commit,
+// so a newer build always installs over an older one (Android refuses downgrades). Falls back to
+// 1 if git isn't available.
+val gitCommitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
+        .standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "dev.jbos.tv"
     compileSdk = 35
@@ -24,8 +33,9 @@ android {
         // current sticks run Fire OS 7/8 (Android 9/11).
         minSdk = 25
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = gitCommitCount
+        // Bump by hand for notable releases. Settings → About shows "versionName (versionCode)".
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -118,4 +128,40 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.runtime) // tests seed the Room cache directly
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+/**
+ * Installs the release build on the connected Fire TV and compiles it with its Baseline Profile
+ * straight away, so the first launch after an update is already smooth. Without this, Fire OS
+ * only compiles the app later, while the device is idle.
+ *
+ *   ./gradlew deployRelease
+ *
+ * With more than one device connected, pick one first: set ANDROID_SERIAL=192.168.1.240:5555.
+ */
+abstract class CompileOnDeviceTask : DefaultTask() {
+    @get:Inject abstract val execOps: ExecOperations
+    @get:InputFile abstract val adb: RegularFileProperty
+    @get:Input abstract val applicationId: Property<String>
+
+    @TaskAction
+    fun compile() {
+        val pkg = applicationId.get()
+        fun adb(vararg args: String) {
+            execOps.exec { commandLine(adb.get().asFile.absolutePath, *args) }
+        }
+        // Ask profileinstaller to write the profile now (normally it waits for the first launch).
+        adb("shell", "am", "broadcast", "-a", "androidx.profileinstaller.action.INSTALL_PROFILE",
+            "-n", "$pkg/androidx.profileinstaller.ProfileInstallReceiver")
+        adb("shell", "cmd", "package", "compile", "-f", "-m", "speed-profile", pkg)
+        logger.lifecycle("Installed and compiled $pkg.")
+    }
+}
+
+tasks.register<CompileOnDeviceTask>("deployRelease") {
+    group = "install"
+    description = "Installs the release build on the connected device and pre-compiles it."
+    dependsOn("installRelease")
+    adb.set(androidComponents.sdkComponents.adb)
+    applicationId.set(android.defaultConfig.applicationId)
 }

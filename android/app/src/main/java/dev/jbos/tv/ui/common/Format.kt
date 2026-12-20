@@ -26,6 +26,15 @@ object Format {
 
     fun count(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
 
+    /** Playback position: "4:05" or "1:02:15". */
+    fun clock(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
     /** Turns any failure into a sentence a person on a sofa can act on. */
     fun error(t: Throwable): String = when (t) {
         is XtreamException.InvalidCredentials -> "The server rejected the username or password."

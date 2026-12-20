@@ -3,7 +3,11 @@ package dev.jbos.tv.ui.common
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 
 /*
  * D-pad focus helpers. On TV *something* must always be focused, or the remote does nothing.
@@ -26,5 +30,15 @@ fun InitialFocus(requester: FocusRequester, key: Any? = Unit, enabled: Boolean =
             withFrameNanos { }
             requester.tryRequestFocus()
         }
+    }
+}
+
+/** Runs [action] when the remote's Menu (≡) button is pressed while this element has focus. */
+fun Modifier.onMenuKey(action: () -> Unit): Modifier = onKeyEvent { event ->
+    if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_MENU) {
+        if (event.type == KeyEventType.KeyDown) action()
+        true
+    } else {
+        false
     }
 }

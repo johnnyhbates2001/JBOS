@@ -61,9 +61,12 @@ import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.common.JbosButton
 import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.nav.PlayerRoute
@@ -83,7 +86,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, playerHttpClient)
+        PlayerViewModel(app, route, catalogRepository, libraryRepository, playerHttpClient, appScope)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -96,6 +99,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     var bannerVisible by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
+    val toast = rememberToastState()
 
     fun showControls() {
         controlsVisible = true
@@ -267,6 +271,12 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 player = vm,
                 primaryFocus = primaryControlFocus,
                 onTracks = { showTracks = true },
+                onToggleFavorite = {
+                    lastInteraction = System.currentTimeMillis()
+                    vm.toggleFavorite()?.let { added ->
+                        toast.show(if (added) "★ Added to Favourites" else "Removed from Favourites")
+                    }
+                },
             )
         }
 
@@ -292,6 +302,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 }
             }
         }
+        ToastHost(toast)
     }
 
     if (showTracks) {
@@ -343,6 +354,7 @@ private fun Controls(
     player: PlayerViewModel,
     primaryFocus: FocusRequester,
     onTracks: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     Column(
         Modifier
@@ -367,6 +379,11 @@ private fun Controls(
                     "Audio (${state.audioTracks.size})",
                     onClick = onTracks,
                     modifier = Modifier.focusRequester(primaryFocus),
+                )
+                JbosButton(
+                    if (state.isFavorite) "★  Favourite" else "☆  Add to Favourites",
+                    onClick = onToggleFavorite,
+                    selected = state.isFavorite,
                 )
                 Text("Up / Down to change channel", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
             } else {
@@ -402,20 +419,13 @@ private fun Progress(vm: PlayerViewModel) {
             trackColor = Color.White.copy(alpha = 0.25f),
         )
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(clock(position), style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+            Text(Format.clock(position), style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
             Spacer(Modifier.weight(1f))
-            Text(if (duration > 0) clock(duration) else "--:--", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+            Text(if (duration > 0) Format.clock(duration) else "--:--", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
         }
     }
 }
 
-private fun clock(ms: Long): String {
-    val total = ms / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
 
 @Composable
 private fun AudioTrackDialog(

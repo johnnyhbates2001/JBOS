@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jbos.domain.AccountStatus
+import dev.jbos.domain.ContentType
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.EntryFocus
@@ -36,9 +37,11 @@ fun SettingsScreen(
     entry: EntryFocus,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
+    onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
-    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore) }
+    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore, catalogRepository) }
+    val stripPrefixes by vm.stripPrefixes.collectAsStateWithLifecycle()
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
@@ -75,6 +78,26 @@ fun SettingsScreen(
         )
         Row { JbosButton("Sync now", onClick = onResync) }
 
+        Section("Categories")
+        Text(
+            "Hide the countries and categories you never watch. Hidden ones stay hidden after a sync.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JbosButton("Live categories", onClick = { onManageCategories(ContentType.LIVE) })
+            JbosButton("Movie categories", onClick = { onManageCategories(ContentType.MOVIE) })
+        }
+        Text(
+            "Country tags at the start of names, such as \"UK| NEWS\", \"UK: BBC ONE\" or \"EN - Film (2020)\":",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JbosButton("Show them", onClick = { vm.setStripPrefixes(false) }, selected = !stripPrefixes)
+            JbosButton("Remove them", onClick = { vm.setStripPrefixes(true) }, selected = stripPrefixes)
+        }
+
         Section("Live stream format")
         Text(
             "MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.",
@@ -87,7 +110,7 @@ fun SettingsScreen(
         }
 
         Section("About")
-        Text("JBOS ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
+        Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
     }
 }
 

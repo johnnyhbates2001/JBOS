@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,6 +39,8 @@ import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.common.JbosButton
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.theme.JbosColors
 import java.util.Locale
@@ -46,9 +50,17 @@ import java.util.Locale
  * If details fail to load, the movie can still be played from the cached catalog entry.
  */
 @Composable
-fun MovieDetailScreen(streamId: Long, onPlay: (Movie) -> Unit, onBack: () -> Unit) {
-    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository) }
+fun MovieDetailScreen(
+    streamId: Long,
+    /** The movie and where to start (0 = beginning). */
+    onPlay: (Movie, Long) -> Unit,
+    onBack: () -> Unit,
+) {
+    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
+    val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val resumePoint by vm.resumePoint.collectAsStateWithLifecycle()
+    val toast = rememberToastState()
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     BackHandler(onBack = onBack)
@@ -65,7 +77,8 @@ fun MovieDetailScreen(streamId: Long, onPlay: (Movie) -> Unit, onBack: () -> Uni
         }
     }
 
-    InitialFocus(playFocus)
+    // Re-run when the resume point arrives: it swaps the Play button for Resume.
+    InitialFocus(playFocus, key = resumePoint != null)
 
     Box(Modifier.fillMaxSize()) {
         details?.backdropUrl?.let { url ->
@@ -129,14 +142,50 @@ fun MovieDetailScreen(streamId: Long, onPlay: (Movie) -> Unit, onBack: () -> Uni
                 details?.director?.let { Credit("Director", it) }
                 details?.cast?.let { Credit("Cast", it) }
 
-                Row(Modifier.padding(top = 28.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    JbosButton("▶  Play", onClick = {
-                        onPlay(movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension))
-                    }, modifier = Modifier.focusRequester(playFocus))
+                resumePoint?.let { resume ->
+                    Column(Modifier.padding(top = 24.dp).widthIn(max = 360.dp)) {
+                        LinearProgressIndicator(
+                            progress = { resume.fraction },
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = JbosColors.Accent,
+                            trackColor = JbosColors.SurfaceHigh,
+                        )
+                        Text(
+                            "Stopped at ${Format.clock(resume.positionMs)} of ${Format.clock(resume.durationMs)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = JbosColors.Muted,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+
+                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    val playable = movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension)
+                    val resume = resumePoint
+                    // The first button gets the initial focus: Resume when there is a resume point.
+                    if (resume != null) {
+                        JbosButton(
+                            "▶  Resume",
+                            onClick = { onPlay(playable, resume.positionMs) },
+                            modifier = Modifier.focusRequester(playFocus),
+                        )
+                        JbosButton("Play from start", onClick = { onPlay(playable, 0L) })
+                    } else {
+                        JbosButton("▶  Play", onClick = { onPlay(playable, 0L) }, modifier = Modifier.focusRequester(playFocus))
+                    }
+                    JbosButton(
+                        if (isFavorite) "★  Favourite" else "☆  Add to Favourites",
+                        onClick = {
+                            val added = vm.toggleFavorite()
+                            toast.show(if (added) "★ Added to Favourites" else "Removed from Favourites")
+                        },
+                        selected = isFavorite,
+                    )
                     if (state.error != null) JbosButton("Retry details", onClick = vm::load)
                 }
             }
         }
+        ToastHost(toast)
     }
 }
 
