@@ -691,7 +691,9 @@ in rebuffering during normal viewing.
 **Done when:** resting on a channel previews it within about 2 s, and OK goes full screen
 without a visible restart.
 
-## 39. Clear "too many devices" message `[ ]`
+## 39. Clear "too many devices" message `[x]`
+
+**Done:** 2026-12-20. Commit "Explain a refused stream when the account's connections are full". When a stream finally fails (after item 2's retries) with HTTP 401/403/429/458/509, a failed connection or an unspecified IO error (PlaybackErrors.mightBeConnectionLimit), the player refreshes the account status (AccountRepository.refreshStatus, passed in as a lambda). If active ≥ max (and max > 0), PlaybackErrors.connectionLimit replaces the error with "Too many devices: Your account is already streaming on another device (1 of 1). Stop it there, then press Retry.", and the channel is not marked as not working (item 14). Settings → Account shows "Streams in use 1 of 2". Tests: ConnectionLimitTest. **Still to do:** reproduce on the TV with a second device (with the owner's OK) and record which HTTP code this provider returns.
 
 **Why:** when the account's connection limit is reached, the provider refuses the stream, and
 the app shows a generic error.

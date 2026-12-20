@@ -200,7 +200,7 @@ fun AccountStatusPanel(status: AccountStatus) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Stat("Status", status.status ?: "Unknown", valueColor = if (status.isActive) JbosPalette.Success else JbosPalette.Error)
         Stat("Expires", status.expiresAtEpochSec?.let(Format::date) ?: "Never")
-        Stat("Connections", "${status.activeConnections ?: "?"} / ${status.maxConnections ?: "?"}")
+        Stat("Streams in use", "${status.activeConnections ?: "?"} of ${status.maxConnections ?: "?"}")
         if (status.isTrial) Stat("Plan", "Trial")
     }
 }

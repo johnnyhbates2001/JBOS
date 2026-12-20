@@ -114,7 +114,10 @@ fun PlayerScreen(
     pauseScreenAfterMs: Long = PAUSE_SCREEN_AFTER_MS,
 ) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online)
+        PlayerViewModel(
+            app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online,
+            accountStatus = { accountRepository.refreshStatus() },
+        )
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

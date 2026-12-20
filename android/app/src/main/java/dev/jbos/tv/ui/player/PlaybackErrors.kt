@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import dev.jbos.domain.AccountStatus
 
 data class PlayerError(val title: String, val message: String)
 
@@ -67,6 +68,36 @@ object PlaybackErrors {
         -> PlayerError("Audio problem", "The audio output couldn't start. Try another audio track or retry.")
 
         else -> PlayerError("Playback error", "${e.errorCodeName}. ${e.message ?: ""}".trim())
+    }
+
+    /**
+     * Whether a final playback error could be the provider refusing because the account's
+     * connection limit is reached. Providers differ: some answer 401/403, some the non-standard
+     * 458 or 509, some just close the connection. When this is true the player checks the
+     * account's connections (see [connectionLimit]).
+     */
+    fun mightBeConnectionLimit(errorCode: Int, httpCode: Int?): Boolean = when (errorCode) {
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> httpCode in LIMIT_HTTP_CODES
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        -> true
+        else -> false
+    }
+
+    private val LIMIT_HTTP_CODES = setOf(401, 403, 429, 458, 509)
+
+    /**
+     * The "too many devices" message when the account's streams are all in use, else null. The
+     * refused stream itself isn't counted by the provider, so "in use" means other devices.
+     */
+    fun connectionLimit(status: AccountStatus?): PlayerError? {
+        val max = status?.maxConnections?.takeIf { it > 0 } ?: return null
+        val active = status.activeConnections ?: return null
+        if (active < max) return null
+        return PlayerError(
+            "Too many devices",
+            "Your account is already streaming on another device ($active of $max). Stop it there, then press Retry.",
+        )
     }
 }
 

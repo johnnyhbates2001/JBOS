@@ -27,6 +27,7 @@ import dev.jbos.data.store.SettingsStore
 import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitlePrefs
 import dev.jbos.data.store.SubtitleSize
+import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Episode
@@ -144,6 +145,8 @@ class PlayerViewModel(
     private val appScope: CoroutineScope,
     /** Whether there is an internet connection. Offline errors wait for it, then retry by themselves. */
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
+    /** Fresh account status (connections in use), to explain a refused stream. Null when unknown. */
+    private val accountStatus: suspend () -> AccountStatus? = { null },
 ) : ViewModel() {
 
     /** Set when playback stopped because the connection was down: retried when it comes back. */
@@ -317,7 +320,9 @@ class PlayerViewModel(
                 return
             }
             _state.update { it.copy(reconnecting = false) }
-            _state.update { it.copy(error = PlaybackErrors.describe(error, it.isLive), isBuffering = false) }
+            val shown = PlaybackErrors.describe(error, _state.value.isLive)
+            _state.update { it.copy(error = shown, isBuffering = false) }
+            if (PlaybackErrors.mightBeConnectionLimit(error.errorCode, httpCode)) explainConnectionLimit(shown)
             // Retries didn't help: grey the channel out in the guide until it plays again.
             _state.value.channel?.id?.takeIf { _state.value.isLive }?.let { id ->
                 JbosLog.i(TAG, "Channel $id failed to play: marking it as not working")
@@ -395,6 +400,25 @@ class PlayerViewModel(
                 _state.map { it.channel?.epgChannelId }.distinctUntilChanged()
                     .flatMapLatest { id -> if (id.isNullOrBlank()) flowOf(null) else epg.nowNext(listOf(id)).map { it[id] } }
                     .collect { nn -> _state.update { it.copy(nowNext = nn) } }
+            }
+        }
+    }
+
+    /**
+     * A refused stream may mean the account's connections are all in use elsewhere. Checks the
+     * account and, if so, replaces [shown] with a clear message (unless the error changed meanwhile).
+     */
+    private fun explainConnectionLimit(shown: PlayerError) {
+        viewModelScope.launch {
+            val status = runCatching { accountStatus() }
+                .onFailure { JbosLog.w(TAG, "Couldn't check the account's connections", it) }
+                .getOrNull()
+            val limit = PlaybackErrors.connectionLimit(status)
+            JbosLog.i(TAG, "Account connections: ${status?.activeConnections ?: "?"} of ${status?.maxConnections ?: "?"}")
+            if (limit != null) {
+                // Not the channel's fault: don't mark it as not working.
+                _state.value.channel?.id?.let { id -> appScope.launch { library.clearChannelFailure(id) } }
+                _state.update { if (it.error == shown) it.copy(error = limit) else it }
             }
         }
     }
