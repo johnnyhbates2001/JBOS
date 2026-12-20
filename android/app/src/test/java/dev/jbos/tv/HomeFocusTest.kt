@@ -200,7 +200,7 @@ class HomeFocusTest {
         }
         // get_vod_info can't reach the (fake) server; the cached catalog entry still allows playback.
         compose.awaitText("Action Movie 3 (2013)")
-        compose.awaitFocusOn("▶  Play", timeoutMs = 15_000)
+        compose.awaitFocusOn("Play", timeoutMs = 15_000)
         compose.waitFor(15_000) { compose.onAllNodes(hasText("Retry details")).fetchSemanticsNodes().isNotEmpty() }
         compose.screenshot("06_movie_detail")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
