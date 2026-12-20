@@ -61,7 +61,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   channel list: there is no separate Live TV page. Up/Down changes channel, Left/Right
   steps through programmes (the timeline slides along), and OK plays the channel full
   screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
-  and the channel banner shows what's on now and next. The guide downloads after each sync and when it is
+  **Left** jumps back to the previous channel (press again to return, even across
+  categories), and the channel banner shows what's on now and next. The guide downloads after each sync and when it is
   more than 12 hours old. It only keeps the channels in the categories you show, plus
   your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
   shows when it last updated and can update it now.

@@ -103,7 +103,9 @@ on a 1.5 GB device).
 still shows the error panel after the retries. Unit-test the retry and backoff decision as a
 pure function.
 
-## 3. Previous channel `[ ]`
+## 3. Previous channel `[x]`
+
+**Done:** 2026-12-20. Commit "Left jumps back to the previous channel". Decision: Right on live TV still does nothing. The previous channel is the one actually tuned (not ones skipped past while zapping), and at start it's the last channel from history, so going guide → channel → guide → channel works.
 
 **Why:** flipping between two channels (e.g. two matches) currently means zapping through
 the list. Left and Right do nothing on live TV (`PlayerScreen` key handling).

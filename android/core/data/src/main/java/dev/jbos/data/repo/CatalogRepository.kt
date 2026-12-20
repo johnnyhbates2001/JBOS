@@ -244,6 +244,9 @@ class CatalogRepository(
     suspend fun setShowMarkers(seriesId: Long, markers: ShowMarkers) =
         settings.setShowMarkers(accounts.currentCredentials().accountId, seriesId, markers)
 
+    /** The live channel watched last, if any. */
+    suspend fun lastChannelId(): Long? = settings.lastChannel(accounts.currentCredentials().accountId).first()?.first
+
     /** Removes the last channel from Continue watching. */
     suspend fun forgetLastChannel() = settings.setLastChannel(accounts.currentCredentials().accountId, null)
 

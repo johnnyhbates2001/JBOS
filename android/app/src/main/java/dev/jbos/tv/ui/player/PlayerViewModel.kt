@@ -108,6 +108,8 @@ data class PlayerUiState(
     val nextUp: NextUpUi? = null,
     /** Reconnecting quietly after the stream dropped (see [ReconnectPolicy]). */
     val reconnecting: Boolean = false,
+    /** Live: the channel Left jumps back to, if any. */
+    val previousChannelName: String? = null,
 )
 
 /** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
@@ -174,6 +176,14 @@ class PlayerViewModel(
 
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
+
+    /** A channel within the list it zaps through. */
+    private data class ZapPosition(val list: List<Channel>, val index: Int) {
+        val channel: Channel? get() = list.getOrNull(index)
+    }
+    /** Live: the channel actually tuned (not just shown while zapping), and the one before it. */
+    private var tuned: ZapPosition? = null
+    private var previous: ZapPosition? = null
     private var tuneJob: Job? = null
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
@@ -467,6 +477,9 @@ class PlayerViewModel(
                         zapIndex = 0
                     }
                     val channel = zapList.getOrNull(zapIndex)
+                    // The channel watched before this one (maybe in another category) is "previous".
+                    previous = runCatching { previousFromHistory(channel?.id ?: route.streamId) }.getOrNull()
+                    tuned = ZapPosition(zapList, zapIndex)
                     showChannel(channel)
                     tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
                 }
@@ -500,8 +513,40 @@ class PlayerViewModel(
         tuneJob?.cancel()
         tuneJob = viewModelScope.launch {
             delay(350)
+            rememberTuned(ZapPosition(zapList, zapIndex))
             tune(channel.id, channel.name)
         }
+    }
+
+    /** Live, Left: back to the previous channel; pressing again returns. */
+    fun previousChannel() {
+        val target = previous?.takeIf { it.channel != null } ?: return
+        tuneJob?.cancel()
+        zapList = target.list
+        zapIndex = target.index
+        val channel = target.channel!!
+        JbosLog.i(TAG, "Previous channel")
+        rememberTuned(target)
+        showChannel(channel)
+        tuneJob = viewModelScope.launch { tune(channel.id, channel.name) }
+    }
+
+    private fun rememberTuned(position: ZapPosition) {
+        val current = tuned
+        if (current?.channel?.id != position.channel?.id) previous = current
+        tuned = position
+        _state.update { it.copy(previousChannelName = previous?.channel?.takeIf { p -> p.id != position.channel?.id }?.name) }
+    }
+
+    /** The last channel watched before [currentId], positioned in its own category. */
+    private suspend fun previousFromHistory(currentId: Long): ZapPosition? {
+        val lastId = repo.lastChannelId()?.takeIf { it != currentId } ?: return null
+        val inList = zapList.indexOfFirst { it.id == lastId }
+        if (inList >= 0) return ZapPosition(zapList, inList)
+        val channel = repo.channel(lastId) ?: return null
+        val list = channel.categoryId?.let { repo.channelsInCategory(it) }.orEmpty()
+        val index = list.indexOfFirst { it.id == lastId }
+        return if (index >= 0) ZapPosition(list, index) else ZapPosition(listOf(channel), 0)
     }
 
     private fun showChannel(channel: Channel?) {
@@ -510,6 +555,7 @@ class PlayerViewModel(
                 channel = channel,
                 title = channel?.name ?: it.title,
                 channelPosition = if (zapList.size > 1) "${zapIndex + 1} / ${zapList.size}" else null,
+                previousChannelName = previous?.channel?.takeIf { p -> p.id != channel?.id }?.name,
                 channelChangeCount = it.channelChangeCount + 1,
                 error = null,
             )

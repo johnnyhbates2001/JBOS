@@ -83,7 +83,8 @@ import kotlinx.coroutines.delay
  * Full-screen player.
  *
  * Remote mapping (overlay hidden):
- *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Select = info + controls
+ *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Left = back to the
+ *            previous channel (again to return) · Select = info + controls
  *  - Movies: Left/Right = skip (10 s, growing with quick repeated presses; one seek after the
  *            last press) · Rewind/Fast-forward = scan at ×10/×30/×120, OK/Play to jump there,
  *            Back to cancel · Select = controls
@@ -228,7 +229,11 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                         !controlsVisible && !hasError -> { showControls(); true }
                         else -> false
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> if (!controlsVisible && !hasError && !state.isLive) { vm.skip(-1, repeat); true } else false
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> when {
+                        controlsVisible || hasError -> false
+                        state.isLive -> { if (!repeat) vm.previousChannel(); true }
+                        else -> { vm.skip(-1, repeat); true }
+                    }
                     AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> if (!controlsVisible && !hasError && !state.isLive) { vm.skip(+1, repeat); true } else false
                     // Holding Rewind/Fast-forward doesn't cycle the speeds: only fresh presses count.
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> if (!hasError && !state.isLive) {
@@ -479,8 +484,20 @@ private fun ChannelBanner(state: PlayerUiState) {
                 Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
             }
         }
-        state.channelPosition?.let {
-            Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+        Column(horizontalAlignment = Alignment.End) {
+            state.channelPosition?.let {
+                Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+            }
+            state.previousChannelName?.let {
+                Text(
+                    "◀ Previous: $it",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JbosColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 320.dp),
+                )
+            }
         }
     }
 }
