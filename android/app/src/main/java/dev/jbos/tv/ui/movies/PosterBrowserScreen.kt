@@ -3,7 +3,6 @@ package dev.jbos.tv.ui.movies
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,11 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,18 +47,11 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
@@ -78,6 +67,14 @@ import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
+import dev.jbos.tv.ui.components.JbosIcons
+import dev.jbos.tv.ui.components.PosterCard
+import dev.jbos.tv.ui.shell.LocalBackdrop
+import androidx.compose.foundation.layout.size
+import androidx.tv.material3.Icon
 
 /**
  * Movies or series: categories on the left, poster grid on the right. Selecting a poster opens
@@ -108,6 +105,7 @@ fun PosterBrowserScreen(
     val movieList by vm.items.collectAsStateWithLifecycle()
     val sortOrder by vm.sortOrder.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    val setBackdrop = LocalBackdrop.current
 
     val categoryEntry = rememberEntryFocus()
     val firstPosterEntry = rememberEntryFocus()
@@ -133,14 +131,14 @@ fun PosterBrowserScreen(
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(start = 48.dp, end = 48.dp),
+                .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
             // No focus restoring on this outer Row: nesting it around the two lists blocks moving
             // Left/Right between them. The tab bar's Down target (entry) does that job instead.
         ) {
             LazyColumn(
                 state = rememberLazyListState(),
                 modifier = Modifier
-                    .width(240.dp)
+                    .width(200.dp)
                     .fillMaxHeight()
                     .restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                 contentPadding = PaddingValues(vertical = 16.dp),
@@ -171,12 +169,12 @@ fun PosterBrowserScreen(
                             .entryFocus(categoryEntry, active = isSelected)
                             .entryFocus(entry, active = isSelected && !vm.focusInGrid),
                     ) {
-                        Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(category.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
 
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(16.dp))
 
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val list = movieList
@@ -217,7 +215,7 @@ fun PosterBrowserScreen(
                             },
                             modifier = Modifier.padding(top = 12.dp, start = 8.dp).width(300.dp),
                         ) {
-                            Text("⇅  Sort: ${sortOrder.label}", style = MaterialTheme.typography.titleSmall, color = JbosPalette.Secondary, maxLines = 1)
+                            Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                         }
                         LazyVerticalGrid(
                             state = gridState,
@@ -225,7 +223,7 @@ fun PosterBrowserScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
                             // Extra padding so the focus scale-up isn't clipped at the edges.
                             contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
@@ -246,7 +244,7 @@ fun PosterBrowserScreen(
                                     if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = movie to removeFavorite else removeFavorite()
                                 }
                                 val moving = movingId == movie.id
-                                PosterCard(
+                                PosterTile(
                                     movie = movie,
                                     isFavorite = movie.id in favoriteIds,
                                     moving = moving,
@@ -276,6 +274,7 @@ fun PosterBrowserScreen(
                                             if (it.hasFocus) {
                                                 vm.lastFocusedId = movie.id
                                                 vm.focusInGrid = true
+                                                setBackdrop(movie.posterUrl)
                                             }
                                         }
                                         .rememberedFocus(posterMemory, movie.id)
@@ -322,8 +321,9 @@ internal val SortOrder.label: String
         SortOrder.YEAR_NEWEST -> "Year"
     }
 
+/** A poster in the browser or search: the redesign's card, with favourite and move badges. */
 @Composable
-internal fun PosterCard(
+internal fun PosterTile(
     movie: PosterItem,
     isFavorite: Boolean,
     /** Being moved within Favourites. */
@@ -334,82 +334,30 @@ internal fun PosterCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var focused by remember { mutableStateOf(false) }
-    Column(modifier.onFocusChanged { focused = it.hasFocus }) {
-        Card(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).onMenuKey(onLongClick),
-            shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-            scale = CardDefaults.scale(focusedScale = 1.1f),
-            border = CardDefaults.border(
-                focusedBorder = Border(BorderStroke(3.dp, JbosPalette.Focus), shape = RoundedCornerShape(10.dp)),
-            ),
-            colors = CardDefaults.colors(containerColor = JbosPalette.PanelHigh),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                // Title placeholder shows until (or if never) the poster loads.
-                Text(
-                    movie.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JbosPalette.Secondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(8.dp),
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (movie.posterUrl != null) {
-                    AsyncImage(
-                        model = movie.posterUrl,
-                        contentDescription = movie.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                if (moving) {
-                    Text(
-                        "↕",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = JbosPalette.Text,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                            .background(JbosPalette.Base.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                if (isFavorite) {
-                    Text(
-                        "★",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = JbosPalette.Text,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .background(JbosPalette.Base.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
-                if (progress != null) {
-                    Box(
-                        Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .background(JbosPalette.Base.copy(alpha = 0.7f)),
-                    ) {
-                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(JbosPalette.Text))
-                    }
-                }
-            }
+    PosterCard(
+        title = movie.name,
+        imageUrl = movie.posterUrl,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        progress = progress,
+        modifier = modifier.onMenuKey(onLongClick),
+    ) {
+        if (moving) Badge(Modifier.align(Alignment.TopStart)) {
+            Text("↕", style = JbosType.BodyStrong, color = JbosPalette.Text)
         }
-        Text(
-            movie.name,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = if (focused) 12.dp else 6.dp),
-        )
+        if (isFavorite) Badge(Modifier.align(Alignment.TopEnd)) {
+            Icon(JbosIcons.Star, contentDescription = "Favourite", tint = JbosPalette.Text, modifier = Modifier.size(14.dp))
+        }
     }
+}
+
+@Composable
+private fun Badge(modifier: Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier
+            .padding(6.dp)
+            .background(JbosPalette.Base.copy(alpha = 0.7f), JbosShapes.Pill)
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }

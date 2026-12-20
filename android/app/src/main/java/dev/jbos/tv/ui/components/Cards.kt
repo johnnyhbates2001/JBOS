@@ -108,6 +108,8 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     width: Dp? = null,
     progress: Float? = null,
+    /** Drawn over the artwork: a favourite star, a move marker. */
+    badges: @Composable BoxScope.() -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -119,6 +121,7 @@ fun PosterCard(
                 AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
+            badges()
         }
         Text(
             title,

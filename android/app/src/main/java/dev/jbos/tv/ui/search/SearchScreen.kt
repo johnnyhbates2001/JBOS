@@ -62,7 +62,7 @@ import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
-import dev.jbos.tv.ui.movies.PosterCard
+import dev.jbos.tv.ui.movies.PosterTile
 import dev.jbos.tv.ui.theme.JbosPalette
 import androidx.compose.material3.Text as M3Text
 
@@ -164,7 +164,7 @@ fun SearchScreen(
                             item(key = "movies") {
                                 ResultRow("Movies (${r.movies.size})", r.movies, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() }, key = { it.id }) { m ->
                                     Box(Modifier.width(120.dp)) {
-                                        PosterCard(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
+                                        PosterTile(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
                                     }
                                 }
                             }
@@ -173,7 +173,7 @@ fun SearchScreen(
                             item(key = "series") {
                                 ResultRow("Series (${r.series.size})", r.series, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() && r.movies.isEmpty() }, key = { it.id }) { s ->
                                     Box(Modifier.width(120.dp)) {
-                                        PosterCard(s, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenSeries(s) }, onLongClick = {})
+                                        PosterTile(s, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenSeries(s) }, onLongClick = {})
                                     }
                                 }
                             }
