@@ -120,7 +120,7 @@ class Scrubber {
 
     companion object {
         /** Presses closer together than this count as one run of skips. */
-        const val RUN_WINDOW_MS = 1_500L
+        const val RUN_WINDOW_MS = 2_000L
         /** The seek happens this long after the last skip press. */
         const val COMMIT_DELAY_MS = 700L
         /** Holding Left/Right steps at most this often (5 a second). */

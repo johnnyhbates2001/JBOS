@@ -64,7 +64,7 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
   Off) and a text size; the choice carries over to the next movie or episode.
 - **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses
-  (within 1.5 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts
+  (within 2 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts
   again at 10 s. The video jumps once, 0.7 s after the last press, and a bar shows where
   you'll land. **Rewind/Fast-forward** pause the picture and move a marker at ×10, press
   again for ×30 and ×120; the other key slows down, then reverses. **OK** or **Play**
