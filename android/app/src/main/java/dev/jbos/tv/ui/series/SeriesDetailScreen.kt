@@ -52,6 +52,7 @@ import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
@@ -76,6 +77,7 @@ fun SeriesDetailScreen(
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     val episodeResume by vm.episodeResume.collectAsStateWithLifecycle()
+    val watchedIds by vm.watchedIds.collectAsStateWithLifecycle()
     val selectedSeason by vm.selectedSeason.collectAsStateWithLifecycle()
     val toast = rememberToastState()
     val playFocus = remember { FocusRequester() }
@@ -199,6 +201,15 @@ fun SeriesDetailScreen(
                     }
                 }
                 val episodes = selectedSeason?.let { details?.episodesIn(it) }.orEmpty()
+                val watchedCount = episodes.count { it.id in watchedIds }
+                if (episodes.isNotEmpty()) {
+                    Text(
+                        (if (watchedCount > 0) "$watchedCount of ${episodes.size} watched  ·  " else "") + "Hold OK (or press ☰) to mark watched",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = JbosColors.Muted,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    )
+                }
                 // A fresh list (and scroll position) per season.
                 key(selectedSeason) {
                     LazyColumn(
@@ -210,22 +221,37 @@ fun SeriesDetailScreen(
                         itemsIndexed(episodes, key = { _, e -> e.id }) { index, episode ->
                             val resume = episodeResume[episode.id]
                             val isCurrent = progress?.episodeId == episode.id
+                            val watched = episode.id in watchedIds
+                            val toggleWatched = {
+                                val now = vm.toggleWatched(episode)
+                                toast.show(if (now) "✓ Marked ${episode.code} as watched" else "Marked ${episode.code} as not watched")
+                            }
                             JbosListRow(
                                 onClick = { onPlay(episode, resume?.positionMs ?: 0L, series) },
+                                onLongClick = toggleWatched,
                                 selected = isCurrent,
-                                modifier = Modifier.rememberedFocus(episodeMemory, episode.id).entryFocus(episodeEntry, active = index == 0),
+                                modifier = Modifier
+                                    .onMenuKey(toggleWatched)
+                                    .rememberedFocus(episodeMemory, episode.id)
+                                    .entryFocus(episodeEntry, active = index == 0),
                             ) {
                                 Text(
                                     episode.number?.toString() ?: "•",
                                     style = MaterialTheme.typography.titleSmall,
                                     modifier = Modifier.width(32.dp),
                                 )
+                                Text(
+                                    if (watched) "✓" else "",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = JbosColors.Accent,
+                                    modifier = Modifier.width(24.dp),
+                                )
                                 Column(Modifier.weight(1f)) {
                                     Text(episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val sub = listOfNotNull(
                                         episode.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
                                         resume?.let { Format.timeLeft(it.positionMs, it.durationMs) },
-                                        if (isCurrent && resume == null && (progress?.resumePoint?.fraction ?: 0f) >= 0.95f) "Watched" else null,
+                                        if (resume == null && (watched || (isCurrent && (progress?.resumePoint?.fraction ?: 0f) >= 0.95f))) "Watched" else null,
                                     ).joinToString("  ·  ")
                                     if (sub.isNotEmpty()) {
                                         Text(sub, style = MaterialTheme.typography.labelMedium, color = LocalContentColor.current.copy(alpha = 0.7f))

@@ -68,6 +68,7 @@ class DatabaseMigrationTest {
                     // Tables added since then exist and work.
                     assertEquals(0, db.seriesDao().observeCount("acc").first())
                     assertEquals(0, db.guideMatchDao().getAll("acc").size)
+                    assertEquals(emptyList<Long>(), db.watchedEpisodeDao().observeIds("acc").first())
                 }
             } finally {
                 db.close()
@@ -77,6 +78,6 @@ class DatabaseMigrationTest {
 
     private companion object {
         /** Keep in step with JbosDatabase's version. */
-        const val CURRENT_VERSION = 3
+        const val CURRENT_VERSION = 4
     }
 }

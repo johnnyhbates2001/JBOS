@@ -50,6 +50,17 @@ class SeriesDetailViewModel(
     val episodeResume: StateFlow<Map<Long, ResumePoint>> = library.episodeResumePoints()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** Episodes watched to the end or ticked by hand. */
+    val watchedIds: StateFlow<Set<Long>> = library.watchedEpisodeIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Hold OK (or ☰) on an episode: ticks or unticks it. Returns whether it is now watched. */
+    fun toggleWatched(episode: Episode): Boolean {
+        val nowWatched = episode.id !in watchedIds.value
+        viewModelScope.launch { library.setEpisodeWatched(episode, nowWatched) }
+        return nowWatched
+    }
+
     /** The season whose episodes are listed; null until details arrive. */
     val selectedSeason = MutableStateFlow<Int?>(null)
 

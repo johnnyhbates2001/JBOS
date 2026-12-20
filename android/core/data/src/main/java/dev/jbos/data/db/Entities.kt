@@ -90,6 +90,15 @@ data class PlaybackPositionEntity(
     val updatedAtEpochMs: Long,
 )
 
+/** Episodes the user has watched (to the end, or ticked by hand). Survives re-syncs. */
+@Entity(tableName = "watched_episodes", primaryKeys = ["accountId", "episodeId"])
+data class WatchedEpisodeEntity(
+    val accountId: String,
+    val episodeId: Long,
+    val seriesId: Long,
+    val watchedAtEpochMs: Long,
+)
+
 @Entity(
     tableName = "epg_programmes",
     indices = [Index("accountId", "channelId", "startEpochMs")],

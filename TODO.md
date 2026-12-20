@@ -155,7 +155,9 @@ should too, for files with several dubs.
 **Done when:** after picking e.g. English audio in one movie, the next movie with an English
 track starts in English. Write a unit test like `SubtitlePrefsTest`.
 
-## 8. Watched ticks in episode lists `[ ]`
+## 8. Watched ticks in episode lists `[x]`
+
+**Done:** 2026-12-20. New table watched_episodes (Room v4, MIGRATION_3_4, checked against the exported 4.json). saveEpisodePosition ticks an episode at 95% or more, which covers markEpisodeWatched from the Next episode pop-up and Next during the credits. LibraryRepository.watchedEpisodeIds / setEpisodeWatched; ticking or unticking by hand also clears the resume point. SeriesDetailScreen: ✓ column, "Watched" in the subtitle, "N of M watched · Hold OK (or press ☰) to mark watched" above the list, and hold OK / ☰ toggles with a toast. Tests: WatchedEpisodesTest (repository) and DatabaseMigrationTest (v1-3 to 4). Not screenshot-tested: the series screen needs get_series_info from a real server. Still to do: check on the TV. Item 27's Hide watched could now use watchedEpisodeIds for series, but movies have no watched record yet.
 
 **Why:** in a series, it's hard to see which episodes you've watched.
 

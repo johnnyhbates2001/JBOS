@@ -130,6 +130,18 @@ interface GuideMatchDao {
     suspend fun deleteAutomatic(accountId: String)
 }
 
+@Dao
+interface WatchedEpisodeDao {
+    @Query("SELECT episodeId FROM watched_episodes WHERE accountId = :accountId")
+    fun observeIds(accountId: String): Flow<List<Long>>
+
+    @Upsert
+    suspend fun upsert(item: WatchedEpisodeEntity)
+
+    @Query("DELETE FROM watched_episodes WHERE accountId = :accountId AND episodeId = :episodeId")
+    suspend fun delete(accountId: String, episodeId: Long)
+}
+
 /** Favourites, joined to the catalog so a favourite that left the provider's catalog just disappears. */
 @Dao
 interface FavoriteDao {

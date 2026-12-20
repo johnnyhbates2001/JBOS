@@ -4,6 +4,7 @@ import dev.jbos.data.db.FavoriteEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
 import dev.jbos.data.db.SeriesProgressEntity
+import dev.jbos.data.db.WatchedEpisodeEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
 import dev.jbos.domain.ContentType
@@ -108,6 +109,10 @@ class LibraryRepository(
         } else {
             positions.delete(id, EPISODE, episode.id)
         }
+        // Watched to the end (or into the credits): tick it.
+        if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION) {
+            db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
+        }
         // Barely started: don't move the series' "Continue" to this episode yet.
         if (positionMs < MIN_RESUME_MS && durationMs > 0 && positionMs < durationMs * WATCHED_FRACTION) return
         db.seriesProgressDao().upsert(
@@ -129,6 +134,19 @@ class LibraryRepository(
     /** Marks [episode] as watched to the end. */
     suspend fun markEpisodeWatched(episode: Episode, durationMs: Long) =
         saveEpisodePosition(episode, durationMs.coerceAtLeast(1), durationMs.coerceAtLeast(1))
+
+    /** Ids of the episodes the user has watched, for the ✓ in episode lists. */
+    fun watchedEpisodeIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+        db.watchedEpisodeDao().observeIds(id).map { it.toSet() }
+    }
+
+    /** Ticks or unticks [episode] by hand. Either way its resume point goes, so it starts from the beginning. */
+    suspend fun setEpisodeWatched(episode: Episode, watched: Boolean) {
+        val id = accountId()
+        db.playbackPositionDao().delete(id, EPISODE, episode.id)
+        if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
+        else db.watchedEpisodeDao().delete(id, episode.id)
+    }
 
     /** Removes a series from "Continue watching". */
     suspend fun clearSeriesProgress(seriesId: Long) {

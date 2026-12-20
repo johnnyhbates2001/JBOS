@@ -75,7 +75,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   shows when it last updated and can update it now.
 - **Series.** Poster grid per category, like Movies. A series opens on its seasons and
   episodes. **Continue** picks up the episode you stopped in, or the next one when you
-  finished it. The player has a **Next episode** button.
+  finished it. The player has a **Next episode** button. Episodes watched to the end get a
+  **✓**, each season shows "3 of 10 watched", and holding OK (or ☰) on an episode marks it
+  watched or not.
 - **Next episode pop-up.** Near the end of an episode a card counts down from 10 s, then
   plays the next one. **OK** plays it now, **Back** keeps watching (it still moves on at the
   end). It appears 45 s before the end until JBOS learns the show's credits: pressing
