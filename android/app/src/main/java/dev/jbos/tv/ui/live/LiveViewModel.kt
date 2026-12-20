@@ -6,11 +6,17 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.EpgRepository
+import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.Programme
+import dev.jbos.tv.ui.components.GUIDE_WINDOW_MS
+import dev.jbos.tv.ui.components.guideWindowStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,13 +26,20 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class ChannelList(val categoryId: String, val channels: List<Channel>)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class LiveViewModel(repo: CatalogRepository) : ViewModel() {
+class LiveViewModel(
+    private val repo: CatalogRepository,
+    private val epg: EpgRepository,
+    settings: SettingsStore,
+) : ViewModel() {
 
     /** null while loading. Eagerly shared so returning from the player shows data instantly. */
     val categories: StateFlow<List<Category>?> = repo.categories(ContentType.LIVE)
@@ -42,7 +55,7 @@ class LiveViewModel(repo: CatalogRepository) : ViewModel() {
 
     /** Channels of the selected category; null while that category is loading. */
     val channels: StateFlow<ChannelList?> = selectedCategoryId
-        // Scrolling quickly through categories shouldn't run a query per step.
+        // Moving quickly along the pills shouldn't run a query per step.
         .debounce(120)
         .distinctUntilChanged()
         .flatMapLatest { id ->
@@ -54,14 +67,49 @@ class LiveViewModel(repo: CatalogRepository) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Last item that had focus: restored after returning from the player/details, and the tab's
-     * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */
+    /** Wall clock for the guide's now-line, ticking every 30 s. */
+    val nowMs: StateFlow<Long> = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(30_000)
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, System.currentTimeMillis())
+
+    private val windowStart = nowMs.map(::guideWindowStart).distinctUntilChanged()
+    private val visibleIds = MutableStateFlow<List<Long>>(emptyList())
+
+    /** Guide programmes for the rows on screen, by stream id. */
+    val programmes: StateFlow<Map<Long, List<Programme>>> =
+        combine(visibleIds.debounce(250).distinctUntilChanged(), windowStart) { ids, start -> ids to start }
+            .flatMapLatest { (ids, start) -> epg.programmes(ids, start, start + GUIDE_WINDOW_MS) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    val livePreviews: StateFlow<Boolean> = settings.livePreviews.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    init {
+        // Fetch guide data for whatever scrolls into view (and again when the window moves on).
+        combine(visibleIds.debounce(400), windowStart) { ids, _ -> ids }
+            .onEach { ids -> launch { epg.refresh(ids) } }
+            .launchIn(viewModelScope)
+    }
+
+    private fun launch(block: suspend () -> Unit) = viewModelScope.launch { runCatching { block() } }
+
+    fun onVisible(ids: List<Long>) { visibleIds.value = ids }
+
+    /** Last item that had focus: restored after returning from the player, and the section's
+     * entry point when coming from the rail. Compose state, so modifiers follow it. */
     var lastFocusedChannelId by mutableStateOf<Long?>(null)
 
-    /** Whether focus was last in the item list (true) or the category list (false). */
+    /** The channel shown in the preview and info panel (last focused row). */
+    var focusedChannel by mutableStateOf<Channel?>(null)
+
+    /** Whether focus was last in the guide rows (true) or the category pills (false). */
     var focusInChannels by mutableStateOf(false)
 
     fun selectCategory(id: String) {
         requestedCategory.value = id
     }
+
+    suspend fun streamUrl(channel: Channel): String = repo.liveStreamUrl(channel.id)
 }

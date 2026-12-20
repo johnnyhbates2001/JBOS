@@ -68,8 +68,8 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
 
-        // Right moves into the channel list at the first channel; Down moves through channels.
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        // Down enters the guide at the first channel and moves through channels.
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("News 3")
@@ -80,26 +80,24 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { played != null })
         assertEquals(1003L, played?.id)
 
-        // Left returns to the categories; Down changes category and its channels.
-        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        // Up from the first row returns to the pills; Right changes category and its channels.
+        compose.press(KeyEvent.KEYCODE_DPAD_UP, 3)
         compose.awaitFocusOn("UK | News")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | Sport")
         compose.awaitText("Sport 1", 5_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Sport 1")
 
         // Back from inside the content jumps to the rail.
         back()
         compose.awaitFocusOn("Live")
 
-        // Right again restores the last focused item in the content.
+        // Right again restores the last focused channel.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Sport 1")
 
-        // Left from the content's left edge reaches the rail.
-        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
-        compose.awaitFocusOn("UK | Sport")
+        // Left from a guide row reaches the rail.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Live")
     }
@@ -169,7 +167,7 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.awaitText("News 1")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
         compose.awaitFocusOn("News 5")

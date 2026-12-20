@@ -135,7 +135,7 @@ fun GuideRow(
                 val windowEnd = windowStart + GUIDE_WINDOW_MS
                 val visible = programmes.filter { it.stopMs > windowStart && it.startMs < windowEnd }
                 if (visible.isEmpty()) {
-                    ProgrammeCell("No programme information", highlighted = focused, now = true, modifier = Modifier.fillMaxSize())
+                    ProgrammeCell("No programme information", highlighted = focused, now = false, modifier = Modifier.fillMaxSize())
                 } else {
                     visible.forEach { prog ->
                         val start = prog.startMs.coerceAtLeast(windowStart)

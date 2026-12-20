@@ -48,6 +48,7 @@ fun SettingsScreen(
     val status by vm.status.collectAsStateWithLifecycle()
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
+    val livePreviews by vm.livePreviews.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -94,6 +95,19 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("MPEG-TS (.ts)", onClick = { vm.setLiveFormat(LiveFormat.TS) }, selected = liveFormat == LiveFormat.TS)
                 JbosButton("HLS (.m3u8)", onClick = { vm.setLiveFormat(LiveFormat.HLS) }, selected = liveFormat == LiveFormat.HLS)
+            }
+        }
+
+        SettingsPanel("Live previews") {
+            Text(
+                "A small muted picture of the focused channel in the guide and on Home. " +
+                    "Turn it off if your provider allows only one connection at a time.",
+                style = JbosType.Body,
+                color = JbosPalette.Secondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
+                JbosButton("Off", onClick = { vm.setLivePreviews(false) }, selected = !livePreviews)
             }
         }
 

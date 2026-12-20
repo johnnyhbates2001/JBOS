@@ -31,6 +31,8 @@ class SettingsViewModel(
 
     val liveFormat: StateFlow<LiveFormat> = settings.liveFormat.stateIn(viewModelScope, SharingStarted.Eagerly, LiveFormat.TS)
 
+    val livePreviews: StateFlow<Boolean> = settings.livePreviews.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val lastSync: StateFlow<Long?> = accounts.credentials
         .flatMapLatest { c -> if (c == null) flowOf(null) else settings.lastSyncEpochMs(c.accountId) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -54,6 +56,10 @@ class SettingsViewModel(
 
     fun setLiveFormat(format: LiveFormat) {
         viewModelScope.launch { settings.setLiveFormat(format) }
+    }
+
+    fun setLivePreviews(enabled: Boolean) {
+        viewModelScope.launch { settings.setLivePreviews(enabled) }
     }
 
     fun signOut(onDone: () -> Unit) {

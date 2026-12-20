@@ -1,79 +1,109 @@
 package dev.jbos.tv.ui.live
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.domain.Channel
+import dev.jbos.domain.Programme
 import dev.jbos.tv.ui.common.EntryFocus
-import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
-import dev.jbos.tv.ui.theme.JbosColors
+import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.GuideProgramme
+import dev.jbos.tv.ui.components.GuideRow
+import dev.jbos.tv.ui.components.GuideTimeHeader
+import dev.jbos.tv.ui.components.LiveBadge
+import dev.jbos.tv.ui.components.PillRow
+import dev.jbos.tv.ui.components.ProgressLine
+import dev.jbos.tv.ui.components.clockTime
+import dev.jbos.tv.ui.components.guideWindowStart
+import dev.jbos.tv.ui.player.LivePreviewVideo
+import dev.jbos.tv.ui.player.PreviewWhenSettled
+import dev.jbos.tv.ui.player.rememberLivePreview
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
 
 /**
- * Live TV: categories on the left, channels on the right. Focusing a category shows its channels;
- * selecting a channel plays it full-screen.
+ * Live TV guide: a muted preview and now/next for the focused channel at the top, category
+ * pills, then one row per channel with its programmes on a two-hour time axis.
  *
- * Focus: Down from the tab bar lands on the selected category, or on the last focused channel
- * if you were in the channel list.
- * Right moves into the channel list, Left goes back to the categories.
+ * Focus: Right from the rail lands on the selected pill, or on the last focused channel if you
+ * were in the guide. Down from the pills enters the guide; Up from its first row returns.
+ * Up/Down move between channels, Select plays, Left returns to the rail.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LiveScreen(
     entry: EntryFocus,
     restoreFocus: Boolean,
-    /** Changes each time Home is shown again; re-triggers the restore attempt. */
+    /** Changes each time the shell is shown again; re-triggers the restore attempt. */
     restoreKey: Int,
     onFocusRestored: () -> Unit,
     onPlay: (Channel) -> Unit,
 ) {
-    val vm = jbosViewModel { LiveViewModel(catalogRepository) }
+    val vm = jbosViewModel { LiveViewModel(catalogRepository, epgRepository, settingsStore) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
-    val focusManager = LocalFocusManager.current
+    val programmes by vm.programmes.collectAsStateWithLifecycle()
+    val nowMs by vm.nowMs.collectAsStateWithLifecycle()
+    val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
 
     val categoryEntry = rememberEntryFocus()
     val firstChannelEntry = rememberEntryFocus()
     val restoreEntry = rememberEntryFocus()
+    val preview = rememberLivePreview()
+
+    // Preview the focused channel once focus rests on it.
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    val focused = vm.focusedChannel
+    LaunchedEffect(focused?.id, previewsOn) {
+        previewUrl = if (focused != null && previewsOn) runCatching { vm.streamUrl(focused) }.getOrNull() else null
+    }
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+
+    val play: (Channel) -> Unit = { channel ->
+        preview.stop() // free the provider connection before the full-screen player opens
+        previewUrl = null
+        onPlay(channel)
+    }
 
     val cats = categories
     when {
@@ -84,88 +114,90 @@ fun LiveScreen(
         )
     }
 
-    val categoryListState = rememberLazyListState()
     // A fresh scroll position per category, but kept across trips to the player.
-    val channelListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
+    val listState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
+    val windowStart = guideWindowStart(nowMs)
 
-    Row(
-        Modifier
-            .fillMaxSize()
-            .padding(start = 16.dp, end = 48.dp),
-        // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
-        // Left/Right between them. The tab bar's Down target (entry) does that job instead.
-    ) {
-        LazyColumn(
-            state = categoryListState,
-            modifier = Modifier
-                .width(260.dp)
-                .fillMaxHeight()
-                .focusRestorer { categoryEntry.orDefault() },
-            contentPadding = PaddingValues(vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
-                val isSelected = category.id == selectedId
-                ListItem(
-                    selected = isSelected,
-                    onClick = { focusManager.moveFocus(FocusDirection.Right) },
-                    modifier = Modifier
-                        .onFocusChanged {
-                            if (it.isFocused) {
-                                vm.selectCategory(category.id)
-                                vm.focusInChannels = false
-                            }
-                        }
-                        .entryFocus(categoryEntry, active = isSelected)
-                        .entryFocus(entry, active = isSelected && !vm.focusInChannels),
-                ) {
-                    Text(
-                        category.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+    Column(Modifier.fillMaxSize().padding(top = JbosSpacing.SafeVertical - 8.dp)) {
+        NowPanel(
+            channel = focused,
+            programmes = focused?.let { programmes[it.id] }.orEmpty(),
+            nowMs = nowMs,
+            video = { LivePreviewVideo(preview) },
+            modifier = Modifier.padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
+        )
 
-        Spacer(Modifier.width(24.dp))
+        PillRow(
+            items = cats,
+            key = { it.id },
+            label = { it.name },
+            selectedKey = selectedId,
+            onFocused = {
+                vm.selectCategory(it.id)
+                vm.focusInChannels = false
+            },
+            onClick = { firstChannelEntry.tryFocus() },
+            itemModifier = { _, selected ->
+                Modifier
+                    .entryFocus(categoryEntry, active = selected)
+                    .entryFocus(entry, active = selected && !vm.focusInChannels)
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
 
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        GuideTimeHeader(windowStart, Modifier.padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal))
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             val list = channelList
             when {
                 list == null || list.categoryId != selectedId -> LoadingState()
                 list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
                 else -> {
+                    // Tell the ViewModel which rows are on screen, for their guide data.
+                    LaunchedEffect(list, listState) {
+                        snapshotFlow { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long } }
+                            .collect(vm::onVisible)
+                    }
                     // Restore focus to the channel we came back from (player -> Back).
                     LaunchedEffect(restoreFocus, restoreKey, list) {
                         if (!restoreFocus) return@LaunchedEffect
                         var restored = false
                         val index = list.channels.indexOfFirst { it.id == vm.lastFocusedChannelId }
                         if (index >= 0) {
-                            val visible = channelListState.layoutInfo.visibleItemsInfo.any { it.index == index }
-                            if (!visible) channelListState.scrollToItem(index)
+                            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == index }
+                            if (!visible) listState.scrollToItem(index)
                             // Wait until the item is laid out and its requester attached.
                             repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
                         }
                         if (!restored) restored = categoryEntry.tryFocus()
-                        // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
+                        // If neither worked, leave the flag set: the shell then falls back to the rail.
                         if (restored) onFocusRestored()
                     }
                     LazyColumn(
-                        state = channelListState,
+                        state = listState,
                         modifier = Modifier.fillMaxSize().focusRestorer { firstChannelEntry.orDefault() },
-                        contentPadding = PaddingValues(vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(
+                            start = JbosSpacing.XL,
+                            end = JbosSpacing.SafeHorizontal,
+                            top = 6.dp,
+                            bottom = JbosSpacing.SafeVertical,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
-                            ChannelRow(
-                                channel = channel,
-                                onClick = { onPlay(channel) },
+                            GuideRow(
+                                number = channel.number,
+                                name = channel.name,
+                                logoUrl = channel.logoUrl,
+                                programmes = programmes[channel.id].orEmpty().map { it.toGuide() },
+                                windowStart = windowStart,
+                                nowMs = nowMs,
+                                onClick = { play(channel) },
                                 modifier = Modifier
                                     .onFocusChanged {
                                         if (it.isFocused) {
                                             vm.lastFocusedChannelId = channel.id
+                                            vm.focusedChannel = channel
                                             vm.focusInChannels = true
                                         }
                                     }
@@ -181,38 +213,67 @@ fun LiveScreen(
     }
 }
 
+private fun Programme.toGuide() = GuideProgramme(title, startEpochMs, stopEpochMs, description)
+
+/** Preview picture and what's on, for the focused channel. */
 @Composable
-private fun ChannelRow(channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(onClick = onClick, modifier = modifier) {
-        Text(
-            channel.number?.toString() ?: "",
-            style = MaterialTheme.typography.labelMedium,
-            color = LocalContentColor.current.copy(alpha = 0.6f),
-            modifier = Modifier.width(40.dp),
-            maxLines = 1,
-        )
+private fun NowPanel(
+    channel: Channel?,
+    programmes: List<Programme>,
+    nowMs: Long,
+    video: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth().height(132.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier
-                .size(width = 64.dp, height = 40.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(JbosColors.SurfaceHigh),
+            Modifier.size(width = 234.dp, height = 132.dp).clip(JbosShapes.Panel).background(JbosPalette.PanelHigh),
             contentAlignment = Alignment.Center,
         ) {
-            if (channel.logoUrl != null) {
-                AsyncImage(
-                    model = channel.logoUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(4.dp),
-                )
+            if (channel != null) {
+                ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 96.dp, height = 60.dp))
+                video()
+                LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp))
+            } else {
+                Text("Choose a channel", style = JbosType.Meta, color = JbosPalette.Tertiary)
             }
         }
-        Text(
-            channel.name,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            if (channel == null) {
+                Text("Live TV", style = JbosType.Headline.copy(fontSize = JbosType.Headline.fontSize * 1.4f))
+                Text("Pick a category, then a channel. Its programmes appear here.", style = JbosType.Body, color = JbosPalette.Secondary)
+                return@Column
+            }
+            Text(
+                listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                style = JbosType.Headline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val current = programmes.firstOrNull { it.isOnAt(nowMs) }
+            val next = programmes.firstOrNull { it.startEpochMs >= (current?.stopEpochMs ?: nowMs) }
+            if (current != null) {
+                Text(
+                    "${clockTime(current.startEpochMs)} – ${clockTime(current.stopEpochMs)}  ${current.title}",
+                    style = JbosType.BodyStrong,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                ProgressLine(
+                    ((nowMs - current.startEpochMs).toFloat() / (current.stopEpochMs - current.startEpochMs)),
+                    Modifier.padding(top = 6.dp).width(260.dp),
+                    color = JbosPalette.Live,
+                )
+                current.description?.let {
+                    Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+            } else {
+                Text("No programme information", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 4.dp))
+            }
+            next?.let {
+                Text("Next  ${clockTime(it.startEpochMs)}  ${it.title}", style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
     }
 }

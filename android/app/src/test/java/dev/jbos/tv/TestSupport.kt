@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.jbos.data.db.CategoryEntity
+import dev.jbos.data.db.EpgProgrammeEntity
 import dev.jbos.data.db.LiveStreamEntity
 import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.store.StringCipher
@@ -56,6 +57,20 @@ fun seededContainer(): AppContainer = runBlocking {
     db.vodStreamDao().upsertAll(
         (1..12).map { i ->
             VodStreamEntity(acc, 5000L + i, "Action Movie $i (20${10 + i})", "action movie $i", null, "10", 6.5, 1_700_000_000L + i, 2010 + i, "mp4", i, 1)
+        },
+    )
+    // A little guide data for the first channels (the fake server can't serve any).
+    val now = System.currentTimeMillis()
+    val half = 30 * 60_000L
+    val slot = now - Math.floorMod(now, half)
+    db.epgDao().insertAll(
+        (1001L..1004L).flatMap { id ->
+            val shift = (id - 1001) * 10 * 60_000L
+            listOf(
+                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot - half + shift, stopEpochMs = slot + half + shift, title = "Morning Report ${id - 1000}", description = "Headlines, business and sport."),
+                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot + half + shift, stopEpochMs = slot + 3 * half + shift, title = "Panel Discussion", description = null),
+                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot + 3 * half + shift, stopEpochMs = slot + 5 * half + shift, title = "World Tonight", description = null),
+            )
         },
     )
     container
