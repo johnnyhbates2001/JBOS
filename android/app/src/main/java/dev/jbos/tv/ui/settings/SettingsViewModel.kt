@@ -79,6 +79,13 @@ class SettingsViewModel(
         viewModelScope.launch { catalog.setHideSeparators(hide) }
     }
 
+    /** Hide live channels that failed to play recently, instead of greying them out. */
+    val hideDeadChannels: StateFlow<Boolean> = catalog.hideDeadChannels().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setHideDeadChannels(hide: Boolean) {
+        viewModelScope.launch { catalog.setHideDeadChannels(hide) }
+    }
+
     val guideState: StateFlow<GuideState> = epg.state
     val guideUpdatedAt: StateFlow<Long?> = epg.updatedAt().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

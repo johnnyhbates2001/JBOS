@@ -34,6 +34,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -95,6 +96,7 @@ fun GuideScreen(
 ) {
     val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val failedIds by vm.failedIds.collectAsStateWithLifecycle()
     val toast = rememberToastState()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
@@ -222,6 +224,7 @@ fun GuideScreen(
                             GuideRow(
                                 channel = channel,
                                 isFavorite = channel.id in favoriteIds,
+                                notWorking = channel.id in failedIds,
                                 onLongClick = toggleFavorite,
                                 programmes = programmes,
                                 loading = currentPage == null,
@@ -328,6 +331,8 @@ private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.NowMarker
 private fun GuideRow(
     channel: Channel,
     isFavorite: Boolean,
+    /** Failed to play recently: drawn faded, with a note. */
+    notWorking: Boolean = false,
     onLongClick: () -> Unit,
     programmes: List<EpgProgramme>?,
     loading: Boolean,
@@ -349,7 +354,7 @@ private fun GuideRow(
             focusedContentColor = JbosColors.OnBackground,
         ),
     ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().alpha(if (notWorking) 0.45f else 1f), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.width(NameWidth).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(4.dp)).background(JbosColors.SurfaceHigh),
@@ -367,6 +372,7 @@ private fun GuideRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (notWorking) Text("✕ ", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
                 if (isFavorite) Text("★", style = MaterialTheme.typography.labelMedium, color = JbosColors.Accent)
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp)) {

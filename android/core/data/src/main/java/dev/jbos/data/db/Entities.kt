@@ -90,6 +90,14 @@ data class PlaybackPositionEntity(
     val updatedAtEpochMs: Long,
 )
 
+/** Live channels that failed to play, and when: greyed out (or hidden) until they play again or a week passes. */
+@Entity(tableName = "channel_failures", primaryKeys = ["accountId", "streamId"])
+data class ChannelFailureEntity(
+    val accountId: String,
+    val streamId: Long,
+    val failedAtEpochMs: Long,
+)
+
 /** Episodes the user has watched (to the end, or ticked by hand). Survives re-syncs. */
 @Entity(tableName = "watched_episodes", primaryKeys = ["accountId", "episodeId"])
 data class WatchedEpisodeEntity(

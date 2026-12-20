@@ -43,6 +43,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -141,6 +143,10 @@ class PlayerViewModel(
     /** Set when playback stopped because the connection was down: retried when it comes back. */
     private var waitingForNetwork = false
 
+    /** Live channels that failed recently: zapping skips them, and playing one clears it. */
+    private val failedChannels: StateFlow<Set<Long>> = library.failedChannelIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     private fun showOffline() {
         JbosLog.i(TAG, "Playback stopped: no internet connection; will retry when it's back")
         reconnectJob?.cancel()
@@ -227,6 +233,11 @@ class PlayerViewModel(
                         JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
                         mediaSetAt = 0L
                     }
+                    // A channel marked as not working plays again: unmark it.
+                    _state.value.channel?.id?.takeIf { _state.value.isLive && it in failedChannels.value }?.let { id ->
+                        JbosLog.i(TAG, "Channel $id plays again")
+                        appScope.launch { library.clearChannelFailure(id) }
+                    }
                     if (_state.value.reconnecting) {
                         JbosLog.i(TAG, "Reconnected")
                         _state.update { it.copy(reconnecting = false) }
@@ -297,6 +308,11 @@ class PlayerViewModel(
             }
             _state.update { it.copy(reconnecting = false) }
             _state.update { it.copy(error = PlaybackErrors.describe(error, it.isLive), isBuffering = false) }
+            // Retries didn't help: grey the channel out in the guide until it plays again.
+            _state.value.channel?.id?.takeIf { _state.value.isLive }?.let { id ->
+                JbosLog.i(TAG, "Channel $id failed to play: marking it as not working")
+                appScope.launch { library.recordChannelFailure(id) }
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -539,7 +555,12 @@ class PlayerViewModel(
     /** +1 = channel up (next in list), -1 = channel down. Wraps around the category. */
     fun zap(delta: Int) {
         if (zapList.size < 2) return
-        zapIndex = Math.floorMod(zapIndex + delta, zapList.size)
+        // Skip channels that didn't play recently, unless every channel here failed.
+        val failed = failedChannels.value
+        val target = (1 until zapList.size)
+            .map { step -> Math.floorMod(zapIndex + delta * step, zapList.size) }
+            .firstOrNull { zapList[it].id !in failed }
+        zapIndex = target ?: Math.floorMod(zapIndex + delta, zapList.size)
         val channel = zapList[zapIndex]
         showChannel(channel)
         // Debounce: pressing Up five times quickly tunes once, to the final channel.

@@ -23,8 +23,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SeriesProgressEntity::class,
         GuideMatchEntity::class,
         WatchedEpisodeEntity::class,
+        ChannelFailureEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -39,6 +40,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun searchDao(): SearchDao
     abstract fun guideMatchDao(): GuideMatchDao
     abstract fun watchedEpisodeDao(): WatchedEpisodeDao
+    abstract fun channelFailureDao(): ChannelFailureDao
 
     companion object {
         /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */
@@ -84,7 +86,17 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        /** 4 → 5: live channels that failed to play (new table only). */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_failures` (`accountId` TEXT NOT NULL, `streamId` INTEGER NOT NULL, " +
+                        "`failedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `streamId`))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

@@ -53,6 +53,7 @@ fun SettingsScreen(
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
     val hiddenFormats by vm.hiddenFormats.collectAsStateWithLifecycle()
     val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
+    val hideDeadChannels by vm.hideDeadChannels.collectAsStateWithLifecycle()
     val guideState by vm.guideState.collectAsStateWithLifecycle()
     val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
     val refresh = remember { FocusRequester() }
@@ -139,6 +140,18 @@ fun SettingsScreen(
                 (if (hideSeparators) "✓ " else "") + "Hide heading rows",
                 onClick = { vm.setHideSeparators(!hideSeparators) },
                 selected = hideSeparators,
+            )
+        }
+        Text(
+            "Channels that didn't play are greyed out in the guide for a week, or until they play again:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            JbosButton(
+                (if (hideDeadChannels) "✓ " else "") + "Hide channels that don't work",
+                onClick = { vm.setHideDeadChannels(!hideDeadChannels) },
+                selected = hideDeadChannels,
             )
         }
         Text(

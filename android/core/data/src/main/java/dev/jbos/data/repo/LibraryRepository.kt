@@ -5,6 +5,7 @@ import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
 import dev.jbos.data.db.SeriesProgressEntity
 import dev.jbos.data.db.WatchedEpisodeEntity
+import dev.jbos.data.db.ChannelFailureEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
 import dev.jbos.domain.ContentType
@@ -135,6 +136,22 @@ class LibraryRepository(
     suspend fun markEpisodeWatched(episode: Episode, durationMs: Long) =
         saveEpisodePosition(episode, durationMs.coerceAtLeast(1), durationMs.coerceAtLeast(1))
 
+    /** Live channels that failed to play in the last week (and haven't played since). */
+    fun failedChannelIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+        db.channelFailureDao().observeIdsSince(id, System.currentTimeMillis() - DEAD_CHANNEL_MS).map { it.toSet() }
+    }
+
+    /** [streamId] failed to play, even after the player's retries. */
+    suspend fun recordChannelFailure(streamId: Long) {
+        val id = accountId()
+        val now = System.currentTimeMillis()
+        db.channelFailureDao().deleteOlderThan(id, now - DEAD_CHANNEL_MS)
+        db.channelFailureDao().upsert(ChannelFailureEntity(id, streamId, now))
+    }
+
+    /** [streamId] played: it works again. */
+    suspend fun clearChannelFailure(streamId: Long) = db.channelFailureDao().delete(accountId(), streamId)
+
     /** Ids of the episodes the user has watched, for the ✓ in episode lists. */
     fun watchedEpisodeIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
         db.watchedEpisodeDao().observeIds(id).map { it.toSet() }
@@ -162,6 +179,9 @@ class LibraryRepository(
 
         /** Past this fraction, the movie counts as watched (credits). */
         const val WATCHED_FRACTION = 0.95
+
+        /** How long a channel that failed stays greyed out, unless it plays again. */
+        const val DEAD_CHANNEL_MS = 7 * 24 * 60 * 60 * 1000L
 
         fun isResumable(positionMs: Long, durationMs: Long): Boolean =
             durationMs > 0 && positionMs >= MIN_RESUME_MS && positionMs < durationMs * WATCHED_FRACTION

@@ -127,6 +127,7 @@ class SettingsStore(context: Context) {
     private fun showSeparatorsKey(accountId: String) = booleanPreferencesKey("show_separators:$accountId")
     // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
     private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
+    private fun hideDeadChannelsKey(accountId: String) = booleanPreferencesKey("hide_dead_channels:$accountId")
     private fun versionPicksKey(accountId: String) = stringSetPreferencesKey("movie_version_picks:$accountId")
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
@@ -154,6 +155,13 @@ class SettingsStore(context: Context) {
             if (order == SortOrder.PROVIDER) prefs.remove(sortOrderKey(accountId, type))
             else prefs[sortOrderKey(accountId, type)] = order.name
         }
+    }
+
+    /** Whether the guide hides channels that failed to play recently (otherwise they are greyed out). */
+    fun hideDeadChannels(accountId: String): Flow<Boolean> = dataStore.data.map { it[hideDeadChannelsKey(accountId)] == true }.distinctUntilChanged()
+
+    suspend fun setHideDeadChannels(accountId: String, hide: Boolean) {
+        dataStore.edit { if (hide) it[hideDeadChannelsKey(accountId)] = true else it.remove(hideDeadChannelsKey(accountId)) }
     }
 
     /** Stream ids of the movie copies the user picked on a detail page: they stand for their title in the grid. */

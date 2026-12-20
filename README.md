@@ -73,6 +73,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   one guide channel fits), so more channels show programmes. It only keeps the channels in the categories you show, plus
   your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
   shows when it last updated and can update it now.
+- **Channels that don't work.** A channel that still fails after the player's retries is
+  greyed out (✕) in the guide and On now for a week, or until it plays again, and Up/Down
+  skip it while watching. **Settings → Hide channels that don't work** hides them instead.
 - **Series.** Poster grid per category, like Movies. A series opens on its seasons and
   episodes. **Continue** picks up the episode you stopped in, or the next one when you
   finished it. The player has a **Next episode** button. Episodes watched to the end get a

@@ -74,6 +74,10 @@ class HomeViewModel(
     val recentSeries: StateFlow<List<Series>> = repo.recentSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _accountWarning = MutableStateFlow<String?>(null)
+    /** Channels that failed to play recently: faded in On now. */
+    val failedChannelIds: StateFlow<Set<Long>> = library.failedChannelIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
     /** "Your subscription ends in 3 days…", or null when all is well (or unknown). */
     val accountWarning: StateFlow<String?> = _accountWarning.asStateFlow()
 

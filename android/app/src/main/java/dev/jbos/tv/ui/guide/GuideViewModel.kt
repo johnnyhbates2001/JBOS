@@ -46,7 +46,7 @@ data class GuidePage(val categoryId: String, val windowStartMs: Long, val progra
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class GuideViewModel(
-    repo: CatalogRepository,
+    private val repo: CatalogRepository,
     private val epg: EpgRepository,
     private val library: LibraryRepository,
 ) : ViewModel() {
@@ -56,6 +56,10 @@ class GuideViewModel(
 
     /** Favourite channel ids, for the stars. */
     val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(ContentType.LIVE)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Channels that failed to play recently: greyed out in the grid. */
+    val failedIds: StateFlow<Set<Long>> = library.failedChannelIds()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
@@ -82,7 +86,12 @@ class GuideViewModel(
             if (id == null) flowOf<ChannelList?>(null)
             else flow {
                 emit(null)
-                emitAll(repo.channels(id).map { ChannelList(id, it) })
+                // Channels that failed recently are hidden when the user asked for that, else greyed out.
+                emitAll(
+                    combine(repo.channels(id), library.failedChannelIds(), repo.hideDeadChannels()) { list, failed, hide ->
+                        ChannelList(id, if (hide) list.filterNot { it.id in failed } else list)
+                    },
+                )
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)

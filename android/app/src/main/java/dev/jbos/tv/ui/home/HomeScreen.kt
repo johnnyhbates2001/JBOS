@@ -110,6 +110,7 @@ fun HomeScreen(
     val vm = jbosViewModel { HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online) }
     val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
     val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
+    val failedChannelIds by vm.failedChannelIds.collectAsStateWithLifecycle()
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
     val recentSeries by vm.recentSeries.collectAsStateWithLifecycle()
@@ -265,6 +266,7 @@ fun HomeScreen(
                                 OnNowCard(
                                     channel = channel,
                                     nowNext = channel.epgChannelId?.let { nowNext[it] },
+                                    notWorking = channel.id in failedChannelIds,
                                     onClick = { onPlay(vm.favouriteRoute(channel)) },
                                     modifier = Modifier
                                         .rememberedFocus(memory, channel.id)
@@ -516,17 +518,18 @@ private fun ContinueCard(item: ContinueItem, nowNext: NowNext?, onClick: () -> U
 }
 
 @Composable
-private fun OnNowCard(channel: Channel, nowNext: NowNext?, onClick: () -> Unit, modifier: Modifier) {
+private fun OnNowCard(channel: Channel, nowNext: NowNext?, notWorking: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val programme = nowNext?.now
     WideCard(
         title = channel.name,
-        subtitle = programme?.let { "${Format.time(it.startMs)}  ${it.title}" } ?: if (channel.epgChannelId.isNullOrBlank()) "No guide information" else "Nothing listed now",
+        subtitle = if (notWorking) "✕ Didn't play last time"
+            else programme?.let { "${Format.time(it.startMs)}  ${it.title}" } ?: if (channel.epgChannelId.isNullOrBlank()) "No guide information" else "Nothing listed now",
         progress = programme?.progressAt(System.currentTimeMillis()),
         imageUrl = channel.logoUrl,
         isLogo = true,
         onClick = onClick,
         onLongClick = null,
-        modifier = modifier,
+        modifier = if (notWorking) modifier.alpha(0.5f) else modifier,
     )
 }
 

@@ -234,7 +234,9 @@ Movies section still lists every copy. Copies may sit in different categories.
 **Done when:** a category with three copies of a film shows one poster, and its detail page
 plays any of the three.
 
-## 14. Mark dead channels `[ ]`
+## 14. Mark dead channels `[x]`
+
+**Done:** 2026-12-20. New table channel_failures (Room v5, MIGRATION_4_5, checked against 5.json). PlayerViewModel records a failure when a live error is finally shown (after item 2's retries; offline errors don't count) and clears it on READY. LibraryRepository.failedChannelIds() covers the last 7 days (DEAD_CHANNEL_MS); older rows are pruned on the next failure. The guide fades the row and adds a red ✕; On now fades the card and says "Didn't play last time". Zapping skips failed channels unless every other channel in the list failed. Setting: Settings → Hide channels that don't work (SettingsStore hide_dead_channels, off by default) filters them out of the guide. Decision: one 7-day window for both greying and hiding. Tests: DeadChannelsTest and DatabaseMigrationTest.
 
 **Why:** IPTV lists contain many channels that never play.
 

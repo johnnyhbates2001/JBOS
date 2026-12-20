@@ -135,6 +135,21 @@ interface GuideMatchDao {
 }
 
 @Dao
+interface ChannelFailureDao {
+    @Query("SELECT streamId FROM channel_failures WHERE accountId = :accountId AND failedAtEpochMs >= :sinceMs")
+    fun observeIdsSince(accountId: String, sinceMs: Long): Flow<List<Long>>
+
+    @Upsert
+    suspend fun upsert(item: ChannelFailureEntity)
+
+    @Query("DELETE FROM channel_failures WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun delete(accountId: String, streamId: Long)
+
+    @Query("DELETE FROM channel_failures WHERE accountId = :accountId AND failedAtEpochMs < :beforeMs")
+    suspend fun deleteOlderThan(accountId: String, beforeMs: Long)
+}
+
+@Dao
 interface WatchedEpisodeDao {
     @Query("SELECT episodeId FROM watched_episodes WHERE accountId = :accountId")
     fun observeIds(accountId: String): Flow<List<Long>>

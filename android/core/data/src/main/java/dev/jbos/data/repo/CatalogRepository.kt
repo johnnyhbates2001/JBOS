@@ -412,6 +412,10 @@ class CatalogRepository(
 
     fun catalogRules(type: ContentType): Flow<CatalogRules> = perAccount(CatalogRules.Default) { rules(it, type) }
 
+    fun hideDeadChannels(): Flow<Boolean> = perAccount(false) { settings.hideDeadChannels(it) }
+
+    suspend fun setHideDeadChannels(hide: Boolean) = settings.setHideDeadChannels(accounts.currentCredentials().accountId, hide)
+
     /** Sorts every category of [type] (Movies or TV Shows) by [order]. */
     suspend fun setSortOrder(type: ContentType, order: SortOrder) =
         settings.setSortOrder(accounts.currentCredentials().accountId, type, order)
