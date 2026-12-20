@@ -966,7 +966,7 @@ the background without slowing browsing, with tests for the genre mapping.
 
 ## 45. Live channel logos look squished `[x]`
 
-**Owner (2026-12-20):** most logos look fine now; leave it as is and revisit only if it bothers him.
+**Owner (2026-12-20):** most logos look fine now; leave it as is and revisit only if it becomes a bother.
 
 **Partly done (commit "Logos fill their box, uncropped"):**
 - Found on the TV (December 2026): the logos are squashed **in the provider's files**. Most
