@@ -37,18 +37,3 @@ object JbosPalette {
     /** Scrim over artwork so text on it stays readable. */
     val Scrim = Color(0xCC0A0B0E)
 }
-
-/** Old palette names, mapped onto [JbosPalette]. Removed once every screen uses the tokens. */
-@Deprecated("Use JbosPalette")
-object JbosColors {
-    val Background = JbosPalette.Base
-    val Surface = JbosPalette.Panel
-    val SurfaceHigh = JbosPalette.PanelHigh
-    val Accent = JbosPalette.Text
-    val OnBackground = JbosPalette.Text
-    val Muted = JbosPalette.Secondary
-    val Error = JbosPalette.Error
-    val Success = JbosPalette.Success
-    val Focused = JbosPalette.Focus
-    val OnFocused = JbosPalette.OnFocus
-}

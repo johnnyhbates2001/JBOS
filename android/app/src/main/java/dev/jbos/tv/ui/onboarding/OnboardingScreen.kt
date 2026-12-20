@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -36,13 +35,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.settings.AccountStatusPanel
-import dev.jbos.tv.ui.theme.JbosColors
+import dev.jbos.tv.ui.components.GlassPanel
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
 
 /**
  * First-run (and "change account") screen. Initial focus: the server URL field, or the
@@ -69,31 +71,29 @@ fun OnboardingScreen(
     InitialFocus(saveFocus, key = state.validated, enabled = state.validated != null)
     InitialFocus(checkFocus, key = state.error, enabled = state.error != null)
 
-    Row(Modifier.fillMaxSize()) {
-        // Left: branding / instructions.
-        Column(
+    Row(Modifier.fillMaxSize().background(JbosPalette.Base)) {
+        // Left: branding / instructions, on a glass panel inside the safe area.
+        GlassPanel(
             Modifier
                 .fillMaxHeight()
-                .width(420.dp)
-                .background(JbosColors.Surface)
-                .padding(48.dp),
-            verticalArrangement = Arrangement.Center,
+                .width(400.dp)
+                .padding(start = JbosSpacing.SafeHorizontal, top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical),
         ) {
-            Text("JBOS", style = MaterialTheme.typography.displaySmall, color = JbosColors.OnBackground)
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.width(64.dp).height(4.dp).background(JbosColors.Accent, RoundedCornerShape(2.dp)))
-            Spacer(Modifier.height(24.dp))
-            Text(
-                if (editing) "Change your IPTV account" else "Welcome. Connect your IPTV provider to get started.",
-                style = MaterialTheme.typography.titleLarge,
-                color = JbosColors.OnBackground,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Enter the Xtream Codes details from your provider. They're stored encrypted on this device only.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = JbosColors.Muted,
-            )
+            Column(Modifier.fillMaxSize().padding(JbosSpacing.XL), verticalArrangement = Arrangement.Center) {
+                Text("JBOS", style = JbosType.Hero, color = JbosPalette.Text)
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    if (editing) "Change your IPTV account" else "Welcome. Connect your IPTV provider to get started.",
+                    style = JbosType.Headline,
+                    color = JbosPalette.Text,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Enter the Xtream Codes details from your provider. They're stored encrypted on this device only.",
+                    style = JbosType.Body,
+                    color = JbosPalette.Secondary,
+                )
+            }
         }
 
         // Right: form.
@@ -102,7 +102,7 @@ fun OnboardingScreen(
                 .weight(1f)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 64.dp, vertical = 48.dp),
+                .padding(start = JbosSpacing.XXL, end = JbosSpacing.SafeHorizontal, top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             JbosTextField(
@@ -139,6 +139,7 @@ fun OnboardingScreen(
                 if (state.validated != null) {
                     JbosButton(
                         text = if (state.saving) "Saving…" else "Save & sync",
+                        primary = true,
                         onClick = { vm.save(onSaved) },
                         enabled = !state.saving,
                         modifier = Modifier.focusRequester(saveFocus),
@@ -148,7 +149,7 @@ fun OnboardingScreen(
             }
 
             state.error?.let {
-                Text(it, color = JbosColors.Error, style = MaterialTheme.typography.bodyLarge)
+                Text(it, color = JbosPalette.Error, style = JbosType.BodyStrong)
             }
             state.status?.let { AccountStatusPanel(it) }
         }
@@ -174,7 +175,9 @@ private fun JbosTextField(
         onValueChange = onValueChange,
         // Material 3 Text here (not the TV one): the text field provides Material 3's content color.
         label = { M3Text(label) },
-        placeholder = placeholder?.let { { M3Text(it, color = JbosColors.Muted) } },
+        textStyle = JbosType.Body,
+        shape = JbosShapes.Row,
+        placeholder = placeholder?.let { { M3Text(it, color = JbosPalette.Tertiary) } },
         singleLine = true,
         visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
@@ -184,15 +187,15 @@ private fun JbosTextField(
         ),
         keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onNext() }),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = JbosColors.OnBackground,
-            unfocusedTextColor = JbosColors.OnBackground,
-            focusedBorderColor = JbosColors.Focused,
-            unfocusedBorderColor = JbosColors.SurfaceHigh,
-            focusedLabelColor = JbosColors.Focused,
-            unfocusedLabelColor = JbosColors.Muted,
-            cursorColor = JbosColors.Accent,
-            focusedContainerColor = JbosColors.Surface,
-            unfocusedContainerColor = JbosColors.Surface,
+            focusedTextColor = JbosPalette.Text,
+            unfocusedTextColor = JbosPalette.Text,
+            focusedBorderColor = JbosPalette.Focus,
+            unfocusedBorderColor = JbosPalette.GlassStroke,
+            focusedLabelColor = JbosPalette.Text,
+            unfocusedLabelColor = JbosPalette.Secondary,
+            cursorColor = JbosPalette.Text,
+            focusedContainerColor = JbosPalette.PanelHigh,
+            unfocusedContainerColor = JbosPalette.GlassFill,
         ),
         modifier = modifier.fillMaxWidth(),
     )

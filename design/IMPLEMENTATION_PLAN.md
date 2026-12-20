@@ -104,3 +104,17 @@ land.
 
 Check frame timing while scrolling rows and the guide, memory with the backdrops cached, live
 preview start time, and that every screen has an initial focus and a working Back.
+
+## Status
+
+Sections 1–6 are implemented on `claude/adoring-shannon-xzjv5w`, one commit per step, with the
+build and all unit and Robolectric UI tests green. Notes:
+
+- The film and live player bars landed in one commit, as did resume points and favourites.
+- Live previews hold a provider connection while they play. They start only after focus rests
+  for 0.8 s, stop before the full-screen player opens, and can be turned off in Settings for
+  one-connection accounts.
+- Favourites and resume points live in Room. The database still uses destructive migration, so
+  the next schema change needs a real `Migration` or they are lost.
+- Search and Series are still placeholders, as before the redesign.
+- Section 7 (a real Fire TV Stick) has not been done yet.

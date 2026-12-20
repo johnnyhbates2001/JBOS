@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +24,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jbos.data.sync.SyncState
 import dev.jbos.data.sync.SyncStep
@@ -34,7 +32,11 @@ import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
-import dev.jbos.tv.ui.theme.JbosColors
+import dev.jbos.tv.ui.components.GlassPanel
+import dev.jbos.tv.ui.components.ProgressLine
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
 
 /**
  * Shows sync progress. The sync itself runs in [dev.jbos.data.sync.SyncManager]'s app-wide
@@ -78,21 +80,17 @@ fun SyncScreen(onFinished: () -> Unit, onEditAccount: () -> Unit) {
 
 @Composable
 private fun SyncProgress(state: SyncState.Running) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(560.dp)) {
-            Text("Syncing your catalog", style = MaterialTheme.typography.headlineMedium)
+    Box(Modifier.fillMaxSize().background(JbosPalette.Base), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.width(560.dp)) {
+        Column(Modifier.padding(JbosSpacing.XL)) {
+            Text("Syncing your catalog", style = JbosType.Headline.copy(fontSize = JbosType.Headline.fontSize * 1.4f))
             Text(
                 "This can take a minute on large providers. Later syncs keep your current catalog until they finish.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = JbosColors.Muted,
-                modifier = Modifier.padding(top = 8.dp, bottom = 28.dp),
+                style = JbosType.Body,
+                color = JbosPalette.Secondary,
+                modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
             )
-            LinearProgressIndicator(
-                progress = { (state.stepIndex + 0.5f) / state.totalSteps },
-                modifier = Modifier.fillMaxWidth().height(6.dp),
-                color = JbosColors.Accent,
-                trackColor = JbosColors.SurfaceHigh,
-            )
+            ProgressLine((state.stepIndex + 0.5f) / state.totalSteps)
             Spacer(Modifier.height(24.dp))
             SyncStep.entries.forEach { step ->
                 val status = when {
@@ -102,6 +100,7 @@ private fun SyncProgress(state: SyncState.Running) {
                 }
                 StepRow(step.label, status, if (step == state.step && state.itemsInStep > 0) Format.count(state.itemsInStep) else null)
             }
+        }
         }
     }
 }
@@ -117,17 +116,17 @@ private fun StepRow(label: String, status: StepStatus, count: String?) {
     ) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
             when (status) {
-                StepStatus.Done -> Box(Modifier.size(12.dp).background(JbosColors.Success, CircleShape))
-                StepStatus.Active -> CircularProgressIndicator(Modifier.size(20.dp), color = JbosColors.Accent, strokeWidth = 2.dp)
-                StepStatus.Pending -> Box(Modifier.size(10.dp).background(JbosColors.SurfaceHigh, CircleShape))
+                StepStatus.Done -> Box(Modifier.size(12.dp).background(JbosPalette.Success, CircleShape))
+                StepStatus.Active -> CircularProgressIndicator(Modifier.size(20.dp), color = JbosPalette.Text, strokeWidth = 2.dp)
+                StepStatus.Pending -> Box(Modifier.size(10.dp).background(JbosPalette.PanelHigh, CircleShape))
             }
         }
         Text(
             label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (status == StepStatus.Pending) JbosColors.Muted else JbosColors.OnBackground,
+            style = JbosType.BodyStrong,
+            color = if (status == StepStatus.Pending) JbosPalette.Tertiary else JbosPalette.Text,
             modifier = Modifier.weight(1f),
         )
-        if (count != null) Text(count, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+        if (count != null) Text(count, style = JbosType.Body, color = JbosPalette.Secondary)
     }
 }
