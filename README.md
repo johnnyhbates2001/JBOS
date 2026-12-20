@@ -7,9 +7,11 @@ plays them.
 
 JBOS ships with **no content and no credentials**. Everything comes from the account you enter.
 
-| Live TV | Movies | Movie detail |
-|---|---|---|
-| ![Live](docs/screenshots/02_live_channel_focused.png) | ![Movies](docs/screenshots/03_movies_grid.png) | ![Detail](docs/screenshots/06_movie_detail.png) |
+| Home page | TV guide |
+|---|---|
+| ![Home page with Continue watching](docs/screenshots/home.png) | ![TV guide](docs/screenshots/guide.png) |
+| **Movies** | **Live TV: More info** |
+| ![Movies poster grid](docs/screenshots/movies.png) | ![Programme details while watching live TV](docs/screenshots/live_more_info.png) |
 
 *(The screenshots come from the automated UI tests and use fake data.)*
 

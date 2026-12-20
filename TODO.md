@@ -577,7 +577,9 @@ request.
 **Done when:** with the network off, the home page and guide work with the banner showing,
 and playback works again once the network returns (check on the TV).
 
-## 35. Refresh the README screenshots `[ ]`
+## 35. Refresh the README screenshots `[x]`
+
+**Done:** 2026-12-20. The README table is now 2×2: home page with Continue watching (21_home_continue_watching), TV guide (01_guide_opened), movies grid (03_movies_grid) and the live More info panel (25_live_more_info), copied to docs/screenshots/ under plain names (home, guide, movies, live_more_info). The old images are deleted. Movie detail was left out because, in tests, it shows the "Details unavailable" message (the server is fake). All images show only the tests' fake data.
 
 **Why:** the screenshot table at the top of `README.md` still shows the old Live TV page,
 which no longer exists.
