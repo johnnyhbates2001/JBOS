@@ -11,17 +11,30 @@ data class ShowMarkers(
     val introEndMs: Long? = null,
     /** How long the end credits are: the "Next episode" pop-up appears this long before the end. */
     val creditsMs: Long? = null,
+    /** Where the "Previously on…" recap starts (0 when only its end is known). */
+    val recapStartMs: Long? = null,
+    /** Where the recap ends: "Skip recap" jumps here. */
+    val recapEndMs: Long? = null,
 ) {
     val hasIntro: Boolean get() = introEndMs != null
+    val hasRecap: Boolean get() = recapEndMs != null
 
-    /** Stored as "introStart,introEnd,credits", blank for unknown. */
-    fun encode(): String = listOf(introStartMs, introEndMs, creditsMs).joinToString(",") { it?.toString().orEmpty() }
+    /**
+     * Stored as "introStart,introEnd,credits,recapStart,recapEnd", blank for unknown. The recap
+     * fields were added later: they are appended (and left off when unknown), so strings written
+     * by older versions still decode, and older versions read the first three fields as before.
+     */
+    fun encode(): String {
+        val fields = mutableListOf(introStartMs, introEndMs, creditsMs)
+        if (recapEndMs != null) fields += listOf(recapStartMs, recapEndMs)
+        return fields.joinToString(",") { it?.toString().orEmpty() }
+    }
 
     companion object {
         fun decode(text: String?): ShowMarkers {
             val parts = text?.split(',') ?: return ShowMarkers()
             fun at(i: Int) = parts.getOrNull(i)?.toLongOrNull()
-            return ShowMarkers(at(0), at(1), at(2))
+            return ShowMarkers(at(0), at(1), at(2), at(3), at(4))
         }
     }
 }
@@ -33,6 +46,10 @@ data class ShowMarkers(
  *    3 minutes) is taken as "skipping the intro". Later episodes offer "Skip intro" from a little
  *    before where that skip started until just before where it ended. Cold opens vary in length,
  *    hence the margin. A later manual skip near the known intro corrects it.
+ *  - Recap: a forward skip of 20 s to 2 minutes that starts in the first 2 minutes and ends before
+ *    the known intro is a "Previously on…" recap. Without a known intro, the first early skip is
+ *    taken as the intro (as before); if a later skip in the same episode also looks like an intro,
+ *    the first one becomes the recap and the later one the intro. See [learnSkip].
  *  - Credits: the pop-up appears [DEFAULT_CREDITS_MS] before the end until the show's credits are
  *    known. Starting the next episode during the last minutes records how long the credits are;
  *    dismissing the pop-up because the episode was still going moves it later.
@@ -55,17 +72,68 @@ object EpisodeMarkers {
     /** Dismissing the pop-up means the episode was still going: show it at least this much later. */
     const val DISMISS_NUDGE_MS = 20_000L
 
-    /** Whether "Skip intro" should show at [positionMs]. */
+    const val RECAP_SEARCH_MS = 2 * 60_000L
+    const val MIN_RECAP_MS = 20_000L
+    const val MAX_RECAP_MS = 2 * 60_000L
+    /** "Skip recap" shows from this long before the recap's known start (recaps start almost at once). */
+    const val RECAP_LEAD_MS = 10_000L
+
+    /** Whether "Skip intro" should show at [positionMs]. "Skip recap" wins where both would. */
     fun showSkipIntro(markers: ShowMarkers, positionMs: Long): Boolean {
+        if (showSkipRecap(markers, positionMs)) return false
         val end = markers.introEndMs ?: return false
         val start = ((markers.introStartMs ?: 0L) - INTRO_LEAD_MS).coerceAtLeast(0L)
         return positionMs in start until (end - INTRO_TAIL_MS)
     }
 
+    /** Whether "Skip recap" should show at [positionMs]. */
+    fun showSkipRecap(markers: ShowMarkers, positionMs: Long): Boolean {
+        val end = markers.recapEndMs ?: return false
+        val start = ((markers.recapStartMs ?: 0L) - RECAP_LEAD_MS).coerceAtLeast(0L)
+        return positionMs in start until (end - INTRO_TAIL_MS)
+    }
+
+    private fun looksLikeRecap(fromMs: Long, toMs: Long): Boolean =
+        fromMs <= RECAP_SEARCH_MS && (toMs - fromMs) in MIN_RECAP_MS..MAX_RECAP_MS
+
+    /**
+     * Learns from a forward skip from [fromMs] to [toMs]: the recap or the intro. Null when the
+     * skip teaches nothing.
+     *  1. With a known intro, an early short skip that ends by the intro's start is the recap
+     *     (and corrects a known one).
+     *  2. With a known intro that itself looks like a recap and no recap yet, a later skip
+     *     (starting after that intro ends) that looks like an intro means the first skip was the
+     *     recap: it moves to the recap, and the new skip becomes the intro.
+     *  3. Otherwise, as [learnIntro].
+     */
+    fun learnSkip(markers: ShowMarkers, fromMs: Long, toMs: Long): ShowMarkers? {
+        val introStart = markers.introStartMs
+        val introEnd = markers.introEndMs
+        if (introEnd != null && introStart != null && looksLikeRecap(fromMs, toMs) && toMs <= introStart) {
+            return markers.copy(recapStartMs = fromMs, recapEndMs = toMs)
+        }
+        if (introEnd != null && introStart != null && !markers.hasRecap && fromMs >= introEnd &&
+            looksLikeRecap(introStart, introEnd) && looksLikeIntro(fromMs, toMs)
+        ) {
+            return markers.copy(recapStartMs = introStart, recapEndMs = introEnd, introStartMs = fromMs, introEndMs = toMs)
+        }
+        return learnIntro(markers, fromMs, toMs)
+    }
+
+    private fun looksLikeIntro(fromMs: Long, toMs: Long): Boolean =
+        fromMs <= INTRO_SEARCH_MS && (toMs - fromMs) in MIN_INTRO_MS..MAX_INTRO_MS
+
+    /** "Recap ends here", from the menu. Keeps a known start when it lies before [positionMs]. */
+    fun markRecapEnd(markers: ShowMarkers, positionMs: Long): ShowMarkers {
+        val start = markers.recapStartMs?.takeIf { it < positionMs } ?: 0L
+        return markers.copy(recapStartMs = start, recapEndMs = positionMs)
+    }
+
+    fun forgetRecap(markers: ShowMarkers): ShowMarkers = markers.copy(recapStartMs = null, recapEndMs = null)
+
     /** Learns the intro from a forward skip from [fromMs] to [toMs]; null when it isn't one. */
     fun learnIntro(markers: ShowMarkers, fromMs: Long, toMs: Long): ShowMarkers? {
-        val length = toMs - fromMs
-        if (fromMs > INTRO_SEARCH_MS || length < MIN_INTRO_MS || length > MAX_INTRO_MS) return null
+        if (!looksLikeIntro(fromMs, toMs)) return null
         val knownStart = markers.introStartMs ?: 0L
         val knownEnd = markers.introEndMs
         // Once an intro is known, only a skip around it corrects it: a random skip later in the

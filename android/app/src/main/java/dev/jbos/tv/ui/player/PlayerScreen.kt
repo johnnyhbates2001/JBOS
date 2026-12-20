@@ -100,8 +100,9 @@ import kotlinx.coroutines.delay
  *            last press) · Rewind/Fast-forward = scan at ×10/×30/×120, OK/Play to jump there,
  *            Back to cancel · Select = controls
  *  - Both:   Play/Pause key = toggle · Menu (≡) = audio & subtitles · Back = leave
- *  - Episodes: OK on "Skip intro" skips it; on the "Next episode" pop-up OK plays it now and
- *            Back keeps watching. The ≡ menu can mark where the intro ends.
+ *  - Episodes: OK on "Skip recap" or "Skip intro" skips it; on the "Next episode" pop-up OK
+ *            plays it now and Back keeps watching. The ≡ menu can mark where the recap and the
+ *            intro end.
  * With the overlay visible, the D-pad moves between its buttons and Back hides it.
  */
 @OptIn(UnstableApi::class)
@@ -303,6 +304,7 @@ fun PlayerScreen(
                             when {
                                 infoVisible -> infoVisible = false
                                 state.nextUp != null -> vm.playNextEpisode(fromCredits = true)
+                                state.skipRecap -> vm.skipRecap()
                                 state.skipIntro -> vm.skipIntro()
                                 else -> {
                                     showControls()
@@ -408,14 +410,18 @@ fun PlayerScreen(
             shownScrub?.let { ScrubBar(it, state.title) }
         }
 
-        // Episodes: "Skip intro" and the "Next episode" pop-up, bottom right. OK acts on them.
+        // Episodes: "Skip recap", "Skip intro" and the "Next episode" pop-up, bottom right. OK acts on them.
+        var shownSkipLabel by remember { mutableStateOf("Skip intro") }
+        LaunchedEffect(state.skipRecap, state.skipIntro) {
+            if (state.skipRecap) shownSkipLabel = "Skip recap" else if (state.skipIntro) shownSkipLabel = "Skip intro"
+        }
         AnimatedVisibility(
-            visible = state.skipIntro && state.nextUp == null && !controlsVisible && shownScrub == null && state.error == null,
+            visible = (state.skipIntro || state.skipRecap) && state.nextUp == null && !controlsVisible && shownScrub == null && state.error == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(48.dp),
         ) {
-            SkipIntroPill()
+            SkipPill(shownSkipLabel)
         }
         var shownNextUp by remember { mutableStateOf<NextUpUi?>(null) }
         LaunchedEffect(state.nextUp) { state.nextUp?.let { shownNextUp = it } }
@@ -510,6 +516,16 @@ fun PlayerScreen(
             onForgetIntro = {
                 vm.forgetIntro()
                 toast.show("Intro forgotten")
+                showTracks = null
+            },
+            onMarkRecapEnd = {
+                val at = vm.markRecapEnd()
+                toast.show(at?.let { "Recap ends at ${Format.clock(it)}. Skip recap will offer this in other episodes." } ?: "Play to the end of the recap first")
+                showTracks = null
+            },
+            onForgetRecap = {
+                vm.forgetRecap()
+                toast.show("Recap forgotten")
                 showTracks = null
             },
             onDismiss = { showTracks = null },
@@ -821,6 +837,8 @@ private fun TracksDialog(
     onSize: (SubtitleSize) -> Unit,
     onMarkIntroEnd: () -> Unit,
     onForgetIntro: () -> Unit,
+    onMarkRecapEnd: () -> Unit,
+    onForgetRecap: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -834,7 +852,7 @@ private fun TracksDialog(
                 .padding(24.dp),
         ) {
         Row(
-            Modifier.heightIn(max = if (state.isEpisode) 380.dp else 460.dp),
+            Modifier.heightIn(max = if (state.isEpisode) 320.dp else 460.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(Modifier.weight(1f)) {
@@ -888,6 +906,16 @@ private fun TracksDialog(
                 JbosButton("Intro ends here", onClick = onMarkIntroEnd)
                 if (state.introEndMs != null) JbosButton("Forget intro", onClick = onForgetIntro)
             }
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Recap" + (state.recapEndMs?.let { ": ends at ${Format.clock(it)}" } ?: ": not set"),
+                    style = JbosType.BodyStrong,
+                    color = JbosPalette.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                JbosButton("Recap ends here", onClick = onMarkRecapEnd)
+                if (state.recapEndMs != null) JbosButton("Forget recap", onClick = onForgetRecap)
+            }
         }
         }
         val audioAvailable = state.audioTracks.isNotEmpty()
@@ -903,16 +931,16 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit, modi
     }
 }
 
-/** "Skip intro", bottom right. It isn't focusable: OK skips while it shows, like the pop-up. */
+/** "Skip intro" or "Skip recap", bottom right. It isn't focusable: OK skips while it shows, like the pop-up. */
 @Composable
-private fun SkipIntroPill() {
+private fun SkipPill(label: String) {
     Row(
         Modifier
             .background(JbosPalette.Focus, RoundedCornerShape(28.dp))
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Skip intro", style = JbosType.BodyStrong, color = JbosPalette.OnFocus)
+        Text(label, style = JbosType.BodyStrong, color = JbosPalette.OnFocus)
         Spacer(Modifier.width(12.dp))
         Text("OK", style = JbosType.Meta, color = JbosPalette.OnFocus.copy(alpha = 0.6f))
     }

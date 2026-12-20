@@ -554,7 +554,9 @@ title: "▶ to resume".
 **Done when:** a Robolectric test presses Play on the home page and the first item's route is
 played.
 
-## 33. Skip recap `[ ]`
+## 33. Skip recap `[x]`
+
+**Done:** 2026-12-20. Commit "Skip recap, learned like Skip intro". ShowMarkers gains recapStartMs/recapEndMs, appended to the stored string only when known, so old strings decode and old versions still read the first three fields. EpisodeMarkers.learnSkip replaces learnIntro in the player: an early skip (starts in the first 2 min, 20 s to 2 min long) ending by a known intro's start is the recap; with no recap yet, a later intro-like skip that starts after a recap-shaped known intro moves that intro to the recap. "Skip recap" wins over "Skip intro" where both windows overlap (it shows from 10 s before the recap). The ☰ menu has Recap ends here / Forget recap. Tests: EpisodeMarkersTest (encoding, the three learning cases, mark/forget) and PlayerEpisodeTest (menu). Not tried on the TV yet.
 
 **Why:** many shows open with "Previously on…". It's the same idea as Skip intro, and it's
 learned the same way.

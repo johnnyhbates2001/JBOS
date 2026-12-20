@@ -70,4 +70,53 @@ class EpisodeMarkersTest {
         assertEquals(ShowMarkers(creditsMs = 20 * s), EpisodeMarkers.creditsDismissed(ShowMarkers(), 40 * s))
         assertEquals(ShowMarkers(creditsMs = 15 * s), EpisodeMarkers.creditsDismissed(ShowMarkers(), 25 * s))
     }
+
+    @Test fun recapFieldsAreAppendedAndOldStringsStillDecode() {
+        val m = ShowMarkers(90 * s, 150 * s, 50 * s, 10 * s, 70 * s)
+        assertEquals("90000,150000,50000,10000,70000", m.encode())
+        assertEquals(m, ShowMarkers.decode(m.encode()))
+        // Without a recap, the string is the same as older versions wrote.
+        assertEquals("90000,150000,50000", ShowMarkers(90 * s, 150 * s, 50 * s).encode())
+        assertEquals(ShowMarkers(90 * s, 150 * s, 50 * s), ShowMarkers.decode("90000,150000,50000"))
+    }
+
+    @Test fun anEarlySkipBeforeAKnownIntroIsTheRecap() {
+        val known = ShowMarkers(2 * min, 3 * min)
+        assertEquals(
+            ShowMarkers(2 * min, 3 * min, recapStartMs = 5 * s, recapEndMs = 80 * s),
+            EpisodeMarkers.learnSkip(known, 5 * s, 80 * s),
+        )
+        // Too short to be a recap, and ending inside the intro: neither recap nor a new intro.
+        assertNull(EpisodeMarkers.learnSkip(known, 5 * s, 15 * s))
+        // Starting after the first 2 minutes: not a recap; near the intro, so it corrects the intro.
+        assertEquals(ShowMarkers(2 * min + 5 * s, 3 * min + 10 * s), EpisodeMarkers.learnSkip(known, 2 * min + 5 * s, 3 * min + 10 * s))
+    }
+
+    @Test fun withoutAKnownIntroTheFirstSkipIsTheIntroThenALaterOneMakesItTheRecap() {
+        val first = EpisodeMarkers.learnSkip(ShowMarkers(), 10 * s, 70 * s)
+        assertEquals(ShowMarkers(10 * s, 70 * s), first)
+        val second = EpisodeMarkers.learnSkip(first!!, 2 * min, 3 * min)
+        assertEquals(ShowMarkers(2 * min, 3 * min, recapStartMs = 10 * s, recapEndMs = 70 * s), second)
+        // The next episode offers both, each at its time.
+        assertTrue(EpisodeMarkers.showSkipRecap(second!!, 15 * s))
+        assertFalse(EpisodeMarkers.showSkipIntro(second, 15 * s))
+        assertFalse(EpisodeMarkers.showSkipRecap(second, 100 * s))
+        assertTrue(EpisodeMarkers.showSkipIntro(second, 2 * min + 10 * s))
+    }
+
+    @Test fun aLaterSkipDoesNotMakeALongIntroTheRecap() {
+        // The known intro is 2.5 minutes long: too long for a recap, so a later skip doesn't move it.
+        val known = ShowMarkers(30 * s, 3 * min)
+        assertNull(EpisodeMarkers.learnSkip(known, 8 * min, 9 * min))
+        // Once a recap is known, a later skip doesn't move anything either (it isn't near the intro).
+        val both = ShowMarkers(2 * min, 3 * min, recapStartMs = 10 * s, recapEndMs = 70 * s)
+        assertNull(EpisodeMarkers.learnSkip(both, 6 * min, 7 * min))
+    }
+
+    @Test fun markAndForgetRecap() {
+        assertEquals(ShowMarkers(recapStartMs = 0, recapEndMs = 45 * s), EpisodeMarkers.markRecapEnd(ShowMarkers(), 45 * s))
+        val both = ShowMarkers(2 * min, 3 * min, recapStartMs = 10 * s, recapEndMs = 70 * s)
+        assertEquals(both.copy(recapEndMs = 80 * s), EpisodeMarkers.markRecapEnd(both, 80 * s))
+        assertEquals(ShowMarkers(2 * min, 3 * min), EpisodeMarkers.forgetRecap(both))
+    }
 }
