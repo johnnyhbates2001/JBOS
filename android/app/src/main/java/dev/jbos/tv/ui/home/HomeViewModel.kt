@@ -152,7 +152,7 @@ class HomeViewModel(
             if (slots.isEmpty()) return@flatMapLatest flowOf(emptyMap())
             combine(
                 slots.map { slot ->
-                    combine(repo.categories(slot.type), repo.posters(slot.type, slot.categoryId)) { cats, items ->
+                    combine(repo.namedCategories(slot.type), repo.posters(slot.type, slot.categoryId)) { cats, items ->
                         cats.firstOrNull { it.id == slot.categoryId }?.let { PinnedRow(slot, it.name, items.take(PINNED_LIMIT)) }
                     }
                 },
@@ -174,6 +174,11 @@ class HomeViewModel(
 
     init {
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
+        // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.
+        viewModelScope.launch {
+            delay(GENRE_WARM_UP_DELAY_MS)
+            runCatching { repo.warmGenres() }
+        }
         viewModelScope.launch {
             featured.map { it?.movie?.id }.distinctUntilChanged().collect { id ->
                 if (id != null && featuredDetails.value?.movie?.id != id) {
@@ -272,6 +277,8 @@ class HomeViewModel(
     private fun liveRoute(channel: Channel, categoryId: String?) = PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name)
 
     companion object {
+        /** After Home's own loading, before the user is likely to open a section. */
+        const val GENRE_WARM_UP_DELAY_MS = 3_000L
         private const val TAG = "Home"
         const val CONTINUE_LIMIT = 20
         /** Past this, an episode counts as finished and the next one is offered. */

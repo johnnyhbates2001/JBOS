@@ -287,7 +287,7 @@ class EpgRepository(
     }
 
     private suspend fun visibleLiveCategoryIds(): List<String> =
-        catalog.categories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
+        catalog.providerCategories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
 
     /** Guide ids of channels in visible live categories and of favourite channels. */
     private suspend fun wantedChannelIds(accountId: String): Set<String> {

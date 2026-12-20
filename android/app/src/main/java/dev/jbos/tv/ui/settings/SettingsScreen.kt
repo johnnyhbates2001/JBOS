@@ -90,6 +90,7 @@ fun SettingsScreen(
     val hiddenFormats by vm.hiddenFormats.collectAsStateWithLifecycle()
     val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
     val hideDeadChannels by vm.hideDeadChannels.collectAsStateWithLifecycle()
+    val providerCategories by vm.providerCategories.collectAsStateWithLifecycle()
     val guideState by vm.guideState.collectAsStateWithLifecycle()
     val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
 
@@ -177,6 +178,11 @@ fun SettingsScreen(
                     onClick = { vm.setHideSeparators(!hideSeparators) },
                     selected = hideSeparators,
                 )
+            }
+            Hint("Live TV, Movies and TV Shows list genres (Sport, News, Comedy…). Or list the provider's own categories:")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Genres", onClick = { vm.setProviderCategories(false) }, selected = !providerCategories)
+                JbosButton("Provider's categories", onClick = { vm.setProviderCategories(true) }, selected = providerCategories)
             }
             Hint("Channels that didn't play are greyed out in the guide for a week, or until they play again:")
             Row {

@@ -26,6 +26,8 @@ import dev.jbos.domain.rules.NewEpisodes
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.rules.CopyPicker
+import dev.jbos.domain.rules.Genre
+import dev.jbos.domain.rules.QualityDedupe
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.SortOrder
 import dev.jbos.domain.rules.Sorting
@@ -45,6 +47,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -81,10 +85,10 @@ class CatalogRepository(
      * Live: Favourites. Movies: Continue watching (when there is something to resume), then Favourites.
      */
     fun categories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
-        val provider = db.categoryDao().observe(id, type.name)
-            .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
-                CategoryFilter.apply(cats, r)
-            }
+        // JBOS's genres (TODO 43), or the provider's own categories when the user prefers them.
+        val provider = settings.providerCategories(id).flatMapLatest { useProvider ->
+            if (useProvider) providerCategoriesOf(id, type) else genreCategories(id, type)
+        }
         val hasResumable = when (type) {
             ContentType.MOVIE -> db.playbackPositionDao().observeMovies(id, limit = 1).map { it.isNotEmpty() }
             ContentType.SERIES -> db.seriesDao().observeInProgress(id, limit = 1).map { it.isNotEmpty() }
@@ -102,6 +106,22 @@ class CatalogRepository(
         }
     }
 
+    /**
+     * The provider's categories of [type] the user shows (hide rules and renames applied), whether
+     * or not the lists show them: they decide what search, genres and Home may include.
+     */
+    fun providerCategories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { providerCategoriesOf(it, type) }
+
+    /** Lists and genres plus the provider's categories, for naming a category pinned to Home. */
+    fun namedCategories(type: ContentType): Flow<List<Category>> =
+        combine(categories(type), providerCategories(type)) { shown, provider -> shown + provider }
+
+    private fun providerCategoriesOf(id: String, type: ContentType): Flow<List<Category>> =
+        db.categoryDao().observe(id, type.name)
+            .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
+                CategoryFilter.apply(cats, r)
+            }
+
     /** Every provider category of [type] with no hide rules applied (for the category manager). */
     fun allCategories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
         db.categoryDao().observe(id, type.name).map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
@@ -110,7 +130,9 @@ class CatalogRepository(
     fun channels(categoryId: String): Flow<List<Channel>> = perAccount(emptyList()) { id ->
         val r = rules(id, ContentType.LIVE)
         val listId = Category.channelListOf(categoryId)
-        if (categoryId == Category.FAVORITES_ID) {
+        if (Genre.isGenreId(categoryId)) {
+            genreChannels(id, categoryId)
+        } else if (categoryId == Category.FAVORITES_ID) {
             db.favoriteDao().observeChannels(id).toCatalog("favourite channels", r, { it.toDomain() }) { items, rules ->
                 items.map { it.renamed(rules) }
             }
@@ -127,6 +149,7 @@ class CatalogRepository(
 
     fun movies(categoryId: String): Flow<List<Movie>> = perAccount(emptyList()) { id ->
         val r = rules(id, ContentType.MOVIE)
+        if (Genre.isGenreId(categoryId)) return@perAccount genreMovies(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 // A film favourited in two copies shows once: the first one favourited.
@@ -152,6 +175,7 @@ class CatalogRepository(
     fun series(categoryId: String): Flow<List<Series>> = perAccount(emptyList()) { id ->
         val r = rules(id, ContentType.SERIES)
         val dao = db.seriesDao()
+        if (Genre.isGenreId(categoryId)) return@perAccount genreSeries(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
@@ -368,7 +392,7 @@ class CatalogRepository(
 
     /** Newest movies in visible categories, for the home page. */
     fun recentMovies(limit: Int = RECENT_LIMIT): Flow<List<Movie>> = perAccount(emptyList()) { id ->
-        combine(db.vodStreamDao().observeRecent(id, limit * RECENT_OVERFETCH), categories(ContentType.MOVIE), rules(id, ContentType.MOVIE)) { rows, cats, r ->
+        combine(db.vodStreamDao().observeRecent(id, limit * RECENT_OVERFETCH), providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE)) { rows, cats, r ->
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
@@ -435,7 +459,7 @@ class CatalogRepository(
         if (seenCount == null || latestCount == null) null else EpisodeCount(seenCount, latestCount, checkedLastModified)
 
     fun recentSeries(limit: Int = RECENT_LIMIT): Flow<List<Series>> = perAccount(emptyList()) { id ->
-        combine(db.seriesDao().observeRecent(id, limit * RECENT_OVERFETCH), categories(ContentType.SERIES), rules(id, ContentType.SERIES)) { rows, cats, r ->
+        combine(db.seriesDao().observeRecent(id, limit * RECENT_OVERFETCH), providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { rows, cats, r ->
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
@@ -453,7 +477,7 @@ class CatalogRepository(
     suspend fun clearRecentSearches() = settings.clearRecentSearches(accounts.currentCredentials().accountId)
 
     private suspend fun visibleCategoryIds(type: ContentType): Set<String> =
-        categories(type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+        providerCategories(type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
 
     /** True once at least one live channel or movie is cached for the current account. */
     fun hasCatalog(): Flow<Boolean> = perAccount(false) { id ->
@@ -467,6 +491,7 @@ class CatalogRepository(
         val id = accounts.currentCredentials().accountId
         val r = rules(id, ContentType.LIVE).first()
         val listId = Category.channelListOf(categoryId)
+        if (Genre.isGenreId(categoryId)) return channels(categoryId).first()
         return if (categoryId == Category.FAVORITES_ID || listId != null) {
             val rows = if (listId != null) db.channelListDao().getChannels(id, listId) else db.favoriteDao().getChannels(id)
             withContext(Dispatchers.Default) { rows.map { it.toDomain().renamed(r) } }
@@ -494,7 +519,7 @@ class CatalogRepository(
         val id = accounts.currentCredentials().accountId
         val self = db.vodStreamDao().get(id, streamId) ?: return emptyList()
         val key = TitleDedupe.key(self.name)
-        val visibleCats = categories(ContentType.MOVIE).first().filterNot { it.isVirtual }
+        val visibleCats = providerCategories(ContentType.MOVIE).first().filterNot { it.isVirtual }
         val cats = visibleCats.associateBy { it.id }
         val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
         val r = rules(id, ContentType.MOVIE).first()
@@ -522,7 +547,7 @@ class CatalogRepository(
         val id = accounts.currentCredentials().accountId
         val self = db.seriesDao().get(id, seriesId) ?: return emptyList()
         val key = TitleDedupe.key(self.name)
-        val visibleCats = categories(ContentType.SERIES).first().filterNot { it.isVirtual }
+        val visibleCats = providerCategories(ContentType.SERIES).first().filterNot { it.isVirtual }
         val cats = visibleCats.associateBy { it.id }
         val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
         val r = rules(id, ContentType.SERIES).first()
@@ -591,6 +616,11 @@ class CatalogRepository(
 
     fun catalogRules(type: ContentType): Flow<CatalogRules> = perAccount(CatalogRules.Default) { rules(it, type) }
 
+    /** Whether the lists show the provider's categories rather than JBOS's genres. */
+    fun useProviderCategories(): Flow<Boolean> = perAccount(false) { settings.providerCategories(it) }
+
+    suspend fun setUseProviderCategories(on: Boolean) = settings.setProviderCategories(accounts.currentCredentials().accountId, on)
+
     fun hideDeadChannels(): Flow<Boolean> = perAccount(false) { settings.hideDeadChannels(it) }
 
     suspend fun setHideDeadChannels(hide: Boolean) = settings.setHideDeadChannels(accounts.currentCredentials().accountId, hide)
@@ -650,6 +680,143 @@ class CatalogRepository(
      * thread, and converting a large list there froze the UI: on a Fire TV Stick, loading 929
      * live categories took 177 ms right after a sync, before the code was JIT-compiled.
      */
+    // ---------- Genres (TODO 43) ----------
+
+    /** Which titles or channels are in each genre, from the categories the user shows. */
+    private class GenreIndex(
+        /** Movies: the provider categories whose names say the genre. */
+        val categoryIds: Map<Genre, List<String>> = emptyMap(),
+        /** TV Shows and Live: the items in each genre, in list order. */
+        val itemIds: Map<Genre, List<Long>> = emptyMap(),
+        /** Live channels in no genre. */
+        val other: List<Long> = emptyList(),
+    ) {
+        fun has(g: Genre) = categoryIds[g].orEmpty().isNotEmpty() || itemIds[g].orEmpty().isNotEmpty()
+    }
+
+    private val genreIndexes = HashMap<String, Pair<List<String>, GenreIndex>>()
+    private val genreIndexLock = Mutex()
+
+    private fun genreIndex(id: String, type: ContentType): Flow<GenreIndex> =
+        providerCategoriesOf(id, type).distinctUntilChanged().mapLatest { cats -> genreIndexFor(id, type, cats) }.flowOn(Dispatchers.Default)
+
+    /** Built once per account, type and set of shown categories; rebuilt when those change (a sync, a hide). */
+    private suspend fun genreIndexFor(id: String, type: ContentType, cats: List<Category>): GenreIndex = genreIndexLock.withLock {
+        val key = cats.map { it.id + "=" + it.rawName }
+        genreIndexes["$id:$type"]?.takeIf { it.first == key }?.let { return it.second }
+        val start = System.nanoTime()
+        val catGenres = cats.associate { it.id to Genre.of(type, it.rawName) }
+        val index = when (type) {
+            ContentType.MOVIE -> GenreIndex(
+                categoryIds = Genre.forType(type).associateWith { g -> cats.filter { g in catGenres.getValue(it.id) }.map { it.id } },
+            )
+            ContentType.SERIES -> {
+                val byGenreString = HashMap<String?, Set<Genre>>()
+                val members = HashMap<Genre, MutableList<Long>>()
+                // Only the categories the user shows; most recently updated first.
+                val rows = cats.map { it.id }.chunked(SQL_CHUNK).flatMap { db.seriesDao().genreRows(id, it) }
+                    .sortedByDescending { it.lastModifiedEpochSec ?: 0L }
+                rows.forEach { row ->
+                    val fromCat = catGenres[row.categoryId] ?: return@forEach // a category the user hides
+                    val fromGenre = byGenreString.getOrPut(row.genre) { Genre.named(type, row.genre).toSet() }
+                    (fromCat + fromGenre).forEach { members.getOrPut(it) { mutableListOf() }.add(row.seriesId) }
+                }
+                GenreIndex(itemIds = members)
+            }
+            ContentType.LIVE -> {
+                val members = HashMap<Genre, MutableList<Pair<Long, Int?>>>()
+                val other = mutableListOf<Pair<Long, Int?>>()
+                // Only the categories the user shows, in the order they are listed.
+                cats.map { it.id }.chunked(SQL_CHUNK).flatMap { db.liveStreamDao().nameRows(id, it) }.forEach { row ->
+                    val fromCat = catGenres[row.categoryId] ?: return@forEach
+                    // The channel's name decides when it names a genre, else its category.
+                    val genres = Genre.named(type, row.name).ifEmpty { fromCat.toList() }
+                    if (genres.isEmpty()) other += row.streamId to row.num
+                    genres.forEach { members.getOrPut(it) { mutableListOf() }.add(row.streamId to row.num) }
+                }
+                // By channel number, like a Sky guide; unnumbered channels keep the provider's order after them.
+                fun ordered(list: List<Pair<Long, Int?>>) = list.withIndex()
+                    .sortedWith(compareBy({ it.value.second ?: Int.MAX_VALUE }, { it.index })).map { it.value.first }
+                GenreIndex(itemIds = members.mapValues { ordered(it.value) }, other = ordered(other))
+            }
+        }
+        JbosLog.i(TAG, "Built ${type.name.lowercase()} genres from ${cats.size} categories in ${JbosLog.msSince(start)} ms")
+        genreIndexes["$id:$type"] = key to index
+        index
+    }
+
+    /** Builds the genre lists ahead of time (when genres are on), so the sections open quickly. */
+    suspend fun warmGenres() {
+        val id = accounts.currentCredentials().accountId
+        if (settings.providerCategories(id).first()) return
+        listOf(ContentType.LIVE, ContentType.SERIES, ContentType.MOVIE).forEach { type ->
+            withContext(Dispatchers.Default) { genreIndexFor(id, type, providerCategoriesOf(id, type).first()) }
+        }
+    }
+
+    /** The genre categories with something in them: "Recently added" first (Movies, TV Shows), "Other channels" last (Live). */
+    private fun genreCategories(id: String, type: ContentType): Flow<List<Category>> = genreIndex(id, type).map { index ->
+        buildList {
+            if (type != ContentType.LIVE) add(Category(Genre.recentId(type), type, "Recently added"))
+            Genre.forType(type).forEach { g -> if (index.has(g)) add(Category(g.categoryId(type), type, g.label)) }
+            if (type == ContentType.LIVE && index.other.isNotEmpty()) add(Category(Genre.otherId(), type, "Other channels"))
+        }
+    }
+
+    private fun genreMovies(id: String, categoryId: String): Flow<List<Movie>> =
+        combine(providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE), settings.movieVersionPicks(id)) { cats, r, picks -> Triple(cats, r, picks) }
+            .mapLatest { (cats, r, picks) ->
+                val start = System.nanoTime()
+                val visible = cats.mapTo(HashSet()) { it.id }
+                val recent = Genre.isRecent(categoryId)
+                val rows = if (recent) {
+                    db.vodStreamDao().observeRecent(id, GENRE_LIMIT * 2).first().filter { it.categoryId == null || it.categoryId in visible }
+                } else {
+                    val genre = Genre.fromCategoryId(categoryId)?.second
+                    val catIds = genre?.let { genreIndexFor(id, ContentType.MOVIE, cats).categoryIds[it] }.orEmpty()
+                    catIds.chunked(SQL_CHUNK).flatMap { db.vodStreamDao().newestIn(id, it, GENRE_LIMIT) }
+                        .sortedByDescending { it.addedEpochSec ?: 0L }.take(GENRE_LIMIT)
+                }
+                val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder)
+                CopyPicker.onePerTitle(sorted, r, picks) { it.posterUrl != null }.map { it.renamed(r) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} genre movies in ${JbosLog.msSince(start)} ms") }
+            }.flowOn(Dispatchers.Default)
+
+    private fun genreSeries(id: String, categoryId: String): Flow<List<Series>> =
+        combine(providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { cats, r -> cats to r }
+            .mapLatest { (cats, r) ->
+                val start = System.nanoTime()
+                val recent = Genre.isRecent(categoryId)
+                val rows = if (recent) {
+                    val visible = cats.mapTo(HashSet()) { it.id }
+                    db.seriesDao().observeRecent(id, GENRE_LIMIT * 2).first().filter { it.categoryId == null || it.categoryId in visible }
+                } else {
+                    val genre = Genre.fromCategoryId(categoryId)?.second
+                    val ids = genre?.let { genreIndexFor(id, ContentType.SERIES, cats).itemIds[it] }.orEmpty().take(GENRE_LIMIT)
+                    val order = ids.withIndex().associate { it.value to it.index }
+                    ids.chunked(SQL_CHUNK).flatMap { db.seriesDao().getByIds(id, it) }.sortedBy { order[it.seriesId] }
+                }
+                val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder)
+                CopyPicker.onePerTitle(sorted, r) { it.posterUrl != null }.map { it.renamed(r) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} genre series in ${JbosLog.msSince(start)} ms") }
+            }.flowOn(Dispatchers.Default)
+
+    private fun genreChannels(id: String, categoryId: String): Flow<List<Channel>> =
+        combine(providerCategoriesOf(id, ContentType.LIVE), rules(id, ContentType.LIVE)) { cats, r -> cats to r }
+            .mapLatest { (cats, r) ->
+                val start = System.nanoTime()
+                val index = genreIndexFor(id, ContentType.LIVE, cats)
+                val ids = if (categoryId == Genre.otherId()) index.other else Genre.fromCategoryId(categoryId)?.second?.let { index.itemIds[it] }.orEmpty()
+                val order = ids.withIndex().associate { it.value to it.index }
+                val channels = ids.chunked(SQL_CHUNK).flatMap { db.liveStreamDao().getByIds(id, it) }.sortedBy { order[it.streamId] }
+                    .map { it.toDomain() }
+                    .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                (if (r.dedupeQualities) QualityDedupe.dedupe(channels, r.qualityPreference) else channels).map { it.renamed(r) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} genre channels in ${JbosLog.msSince(start)} ms") }
+            }.flowOn(Dispatchers.Default)
+
     private fun <E, T> Flow<List<E>>.toCatalog(
         what: String,
         rules: Flow<CatalogRules>,
@@ -666,6 +833,10 @@ class CatalogRepository(
         const val TAG = "Catalog"
         const val CONTINUE_WATCHING_LIMIT = 30
         const val SEARCH_LIMIT = 40
+        /** Most titles one genre lists (the newest), so a big genre stays quick on a Stick. */
+        const val GENRE_LIMIT = 2000
+        /** Under SQLite's 999 bound parameters. */
+        const val SQL_CHUNK = 500
         const val VERSION_CANDIDATES = 50
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L

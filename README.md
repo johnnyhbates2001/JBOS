@@ -162,6 +162,14 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from
   start**.
+- **Genres.** Live TV, Movies and TV Shows list JBOS's own genres instead of the provider's
+  categories: Entertainment, Movies, Sport, News, Kids, Music, Documentaries, Lifestyle and
+  Religion for live channels (by the channel's name, else its category; in channel-number
+  order), and Recently added plus Action & Adventure, Comedy, Drama, Thriller & Mystery,
+  Horror, Sci-Fi & Fantasy, Romance, Crime, Documentaries, Animation & Anime, Kids & Family and
+  Reality & Talk for films and shows (by category name, and for shows by their genre). Each
+  title appears once. Hidden countries and formats still decide what's included.
+  **Settings → Provider's categories** brings the provider's own categories back.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
   `AR|` or `DE - ` category at once, and categories named by country, such as `GERMANY KINDER` or
   `TURKISH SERIES`) or single categories, separately for Live and Movies.

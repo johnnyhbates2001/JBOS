@@ -142,7 +142,8 @@ object TitleNormalizer {
 
     /** Lower-case, accent-free, punctuation-free: for grouping and (later) search. */
     fun normalize(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFD)
+        // Plain ASCII needs no accent stripping, and skipping it is much quicker on a Stick.
+        (if (text.all { it.code < 128 }) text else Normalizer.normalize(text, Normalizer.Form.NFD))
             .replace(diacritics, "")
             .lowercase()
             .replace(nonAlnum, " ")

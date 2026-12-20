@@ -868,7 +868,29 @@ them after a sync and a guide update.
 
 ---
 
-## 43. Genre categories instead of the provider's `[ ]`
+## 43. Genre categories instead of the provider's `[~]`
+
+**Partly done (commit "Genre categories"):**
+- `Genre` (core:domain) maps words in category names, series genre strings and channel names
+  (English plus common translations: Komödie, Krimi, documentaire, infantil…) onto the fixed
+  lists in the plan, by a word lookup rather than regexes, so tens of thousands of names stay
+  quick.
+- The lists show the genres that have something in them, with Favourites, Continue watching
+  and channel lists still first; Movies and TV Shows start with "Recently added" (every shown
+  title), Live ends with "Other channels". Live genres are in channel-number order and channel
+  up/down in the player follows them. Each film or show appears once (`CopyPicker`).
+- Only categories the user shows are included, so the category manager, "show only" and the
+  format settings still decide what goes in. Search and Home keep working from the shown
+  provider categories.
+- **Settings → Provider's categories** switches back to the provider's own categories (the
+  open question): handy for "24/7" or replay channels.
+- Speed on the Stick (debug build, December 2026, English only): live genres 0.8 s, film genres
+  0.05 s, series genres about 4 s on first build. Home builds them in the background 3 s after
+  it opens, and they are kept until the categories change.
+
+**Left:** film genres only come from category names, so films in "NETFLIX MOVIES"-style
+categories are only under Recently added. TMDB lookups (step 2) need the owner's key; the
+series index could be stored in Room after a sync instead of built on first use.
 
 **Why:** the provider's categories are groupings by source and country ("UK| SKY CINEMA ᴴᴰ/ᴿᴬᵂ",
 "HBO MAX (ADULT SWIM)", "ENGLISH KIDS"), which don't help when exploring. The owner wants
