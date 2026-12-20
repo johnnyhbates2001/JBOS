@@ -730,6 +730,8 @@ in rebuffering during normal viewing.
 
 ## 38. Live preview in the guide `[ ]`
 
+**Partly done (2026-12-20, redesign merge, commit 45d8154):** the guide's info panel plays a muted preview of the focused channel when Settings → Live previews is on, and stops it before the player opens. Not done: handing the preview's stream to the full-screen player without a restart.
+
 **Why:** to see what's on before committing, like a cable box guide.
 
 **Plan:**
@@ -866,6 +868,183 @@ them after a sync and a guide update.
 
 ---
 
+## 43. Genre categories instead of the provider's `[ ]`
+
+**Why:** the provider's categories are groupings by source and country ("UK| SKY CINEMA ᴴᴰ/ᴿᴬᵂ",
+"HBO MAX (ADULT SWIM)", "ENGLISH KIDS"), which don't help when exploring. The owner wants
+Netflix-style categories for Movies and Series, and Sky-box-style genres for Live TV.
+
+**Decisions (owner, 2026-12-20):**
+- The genre categories **replace** the provider's categories in Live, Movies and Series.
+  Favourites and the owner's own channel lists (item 30) stay at the top.
+- Looking titles up on an outside database is fine: only titles (and years) are sent, never
+  account details or viewing history.
+
+**What we know (from a copy of the TV's database, December 2026):**
+- 929 live, 380 series categories (and similar for movies). Category names mix country, source,
+  quality and format tags.
+- `SeriesEntity.genre` is filled for about 49,000 of 51,000 series, as a provider string like
+  "Animation / Comedy / Sci-Fi & Fantasy / Action & Adventure", sometimes translated
+  ("Animation, Komödie, …", Greek). Movies have no genre in `get_vod_streams`; it is only in
+  `get_vod_info`, one request per film, which is too slow for the whole catalogue.
+- `get_vod_info` and `get_series_info` often include `tmdb_id`.
+- The XMLTV guide has `<category>` elements per programme (not stored yet), which can say what a
+  live channel mostly shows.
+
+**Plan:**
+1. A `core:domain` rule that maps genre strings (English and the common translations) onto a
+   fixed list. Movies/Series, Netflix-like: Action, Comedy, Drama, Thriller, Horror, Sci-Fi &
+   Fantasy, Romance, Crime, Documentary, Animation, Kids & Family, Reality, plus "New" and
+   "Recently added". An item can be in several genres.
+2. Movie genres: TMDB (free, needs an API key; TVmaze covers TV only). Look up by `tmdb_id` when
+   the provider gives one, else title + year. Cache results in Room so each title is looked up
+   once; fetch in the background after a sync, in small batches. The API key is the owner's
+   and stays out of the repo (like the Trakt secret in item 26).
+3. Live genres, like a Sky guide: Entertainment, Movies, Sport, News, Kids, Music,
+   Documentaries, Lifestyle, Religion, International/Other. Classify each channel from its
+   provider category and name (keywords: SPORT, NEWS, KIDS, CINEMA/MOVIES, DOCS, MUSIC…), and
+   fall back to the XMLTV `<category>` of its programmes.
+4. Hidden countries and formats (category manager, Settings) still decide what goes in.
+   Within a genre, order: Live by channel number; Movies/Series by the Sort setting.
+5. Check the speed on the Stick: genre membership should be a stored table, not computed
+   while scrolling.
+
+**Open questions:** whether to keep a way to reach the provider's own categories (e.g. under
+Settings) for things like "24/7" or "Soccer replay" channels that no genre fits. Whether the
+category manager still makes sense once its categories aren't shown.
+
+**Done when:** Movies, Series and Live list genre categories with sensible contents, built in
+the background without slowing browsing, with tests for the genre mapping.
+
+## 44. JBOS logo missing on the Fire TV home screen `[ ]`
+
+**Why:** the JBOS tile on the Fire TV home screen is often blank.
+
+**What we know (December 2026):**
+- The icons are ordinary mipmaps (`mipmap-*/ic_launcher.png`) with an `android:banner`
+  (`drawable-xhdpi/banner.png`). Moving them to `drawable` (commit 2d5e3bd) did not help and was
+  reverted (92eae59). Installing with `-i com.android.packageinstaller` didn't help either.
+- Restarting the TV didn't bring it back.
+- What we saw: the Fire OS launcher (Fire OS 6.7, `com.amazon.tv.launcher`) blanks the tile of
+  the app installed or updated most recently, and every `deployRelease` makes JBOS that app.
+  Not proven.
+- Clearing the launcher's data (`pm clear com.amazon.tv.launcher`) would probably fix it but
+  resets the home screen's app order. **Don't do it without the owner's OK.**
+
+**Plan:**
+1. Reproduce: note which tiles are blank before and after installing another app (or
+   reinstalling JBOS Test). Check `adb logcat` for the launcher's image-loading errors
+   (read only; never clear the log).
+2. Compare with Amazon's sideloading guidance: banner size (320×180 at xhdpi, full-bleed),
+   icon on the `<application>` and the launcher `<activity>`, and the
+   `com.amazon.device.*` metadata some Fire OS versions read for tiles.
+3. Try fixes one at a time on JBOS Test first (it has its own banner and icon).
+
+**Done when:** after an update and a restart, the JBOS tile shows its picture.
+
+## 45. Live channel logos look squished `[ ]`
+
+**Why:** channel logos look squashed and out of shape across the app.
+
+**What we know:** logos are drawn by `ChannelLogo` (`ui/components/Cards.kt`) with
+`ContentScale.Fit` in small boxes (44×28 dp in the guide, 48×30 on tiles, 72×44 in the player
+banner) on a grey panel with 4 dp padding. `Fit` keeps the shape, so the cause still has to
+be found: look at real logos from the provider (many are wide, some are square with lots of
+padding, some are tiny). Coil may be decoding at the box size. Live now's last channel uses
+`LandscapeCard` with the logo as artwork and `ContentScale.Crop`, which cuts it off.
+
+**Plan:**
+1. Screenshot the guide, Live now and the player banner on the TV with real logos, and note
+   which look wrong.
+2. Larger logo boxes where there is room, no grey panel behind transparent logos, `Inside`
+   rather than `Fit` for small images, and decode at a sensible size (Coil `size`) so small
+   logos aren't blurred. Never crop a logo.
+3. A real channel's picture (logo centred on a backdrop) for Live now instead of cropping.
+
+**Done when:** logos keep their proportions everywhere, checked on the TV with the owner.
+
+## 46. Search from Movies and Series `[ ]`
+
+**Why:** to search, you have to go back to the rail and move down to Search.
+
+**Plan:** a Search button at the top of the Movies and Series screens (beside Sort) that
+opens search limited to that type (only Movies or only Series results), and the remote's
+search/microphone key if the Fire TV remote sends one to apps. Back from search returns to
+where you were. Live gets the same from the guide (channels and programmes).
+
+**Done when:** from a Movies poster, search is two presses away and shows only movies.
+
+## 47. QWERTY keyboard that opens on OK `[ ]`
+
+**Why:** moving onto a text box (Search, onboarding) opens the Fire TV keyboard straight
+away, which gets in the way when you're only passing through. The owner would also like a
+QWERTY layout; the Fire TV keyboard is alphabetical.
+
+**Decisions (owner, 2026-12-20):** the keyboard opens only when you press OK on the box.
+The layout should be QWERTY.
+
+**Plan:**
+1. Stop the keyboard opening on focus: the text box takes focus without starting input, and
+   OK opens the keyboard. Check onboarding (server, username, password) as well as Search.
+2. Apps can't change the Fire TV system keyboard's layout, so build JBOS's own on-screen
+   QWERTY keyboard in the redesign's look: letters in QWERTY rows, numbers and symbols on a
+   second page, space, delete, clear and done. Search results update beside it as you type.
+   Keep the system keyboard (and voice) for the password field, or offer both.
+3. Robolectric tests for focus: Down from the box skips the keyboard unless it's open, and
+   Back closes it before leaving the screen.
+
+**Done when:** passing over a text box doesn't open anything, OK opens a QWERTY keyboard, and
+typing a search works with the D-pad alone.
+
+## 48. One entry per show in search and Series `[ ]`
+
+**Why:** searching "Rick and Morty" shows the same show several times, even with only
+English categories shown.
+
+**What we know (from the TV's database, December 2026):** the provider lists Rick and Morty 9
+times: "MAX - Rick and Morty (2013) (US)" (HBO MAX (ADULT SWIM)), "EN - …" (ENGLISH KIDS),
+"SC - …" (NORDIC SERIES), "DE - …", "GR - …", "IR - …", "AR-SUBS - …", and "Rick and Morty: The
+Anime" twice (MAX and AR-SUBS). Prefixes like `MAX -`, `SC -` and `AR-SUBS -` are probably not
+recognised as countries by the category manager or the "only English" setting, so they get
+through. `TitleDedupe` already collapses films ("Versions" on the movie page).
+
+**Decision (owner, 2026-12-20):** show each show **once**. Opening it uses the best copy: the
+most episodes, English audio, and the owner's allowed languages. The other copies are offered
+as **Versions** on the series page, like films.
+
+**Plan:**
+1. Extend `TitleDedupe` to series: normalise the title (strip prefixes, "(US)", year,
+   translated suffixes) and group by title + year.
+2. Treat `SC`, `MAX`, `AR-SUBS` and similar prefixes correctly in the country rules, so the
+   English-only setting hides the foreign copies.
+3. Pick the best copy (episode count needs `get_series_info`: fetch lazily when the series is
+   opened, and remember it).
+4. Apply to search, the Series grid, Home's recently updated row and new-episode badges.
+
+**Done when:** searching "Rick and Morty" shows Rick and Morty and Rick and Morty: The Anime,
+once each, with the other copies under Versions. Unit tests for the grouping.
+
+## 49. Spot missing episodes `[ ]`
+
+**Why:** one Rick and Morty season showed only 5 episodes, though it has more. The app should
+say when a season looks incomplete, and ideally offer another copy that has them.
+
+**Decision (owner, 2026-12-20):** checking against an outside episode list is fine (titles
+only are sent).
+
+**Plan:**
+1. Episode lists from TVmaze (free, no key; `singlesearch/shows?q=` or the `tmdb_id`/IMDb id
+   when the provider gives one, then `/shows/{id}/episodes`). TMDB works too if item 43 adds a
+   key. Cache per show.
+2. On the series page, compare each season's episode numbers with the outside list. Show
+   "5 of 10 episodes" on an incomplete season, and list the missing ones as greyed rows.
+3. With item 48's Versions: if another copy of the show has the missing episodes, offer it
+   ("Episodes 6–10 are in the EN copy").
+4. Ignore episodes not aired yet, and specials (season 0).
+
+**Done when:** an incomplete season says so, with the missing episode numbers, and a complete
+one says nothing. Tests with a stored TVmaze response.
+
 ## Ideas (not agreed yet)
 
 From the December 2026 reviews. Agreed items were moved above, so the gaps in the numbering
@@ -887,7 +1066,7 @@ are intentional.
 
 ## Done
 
-Built on `feature/favourites-categories` (not merged yet), newest first:
+Built on `feature/favourites-categories` and merged into `main` with the redesign (December 2026), newest first:
 
 - Skip intro and a Next episode pop-up, learned per show (bfd9a0b). Not yet installed on the TV.
 - Home page recent rows show each title once (4c09321)
