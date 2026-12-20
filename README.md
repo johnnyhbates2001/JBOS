@@ -86,6 +86,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   "Reconnecting…") before showing an error. Errors become readable messages with a Retry
   button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
   Off) and a text size; the choice carries over to the next movie or episode.
+  **⛶ Picture** in the controls cycles Fit / Zoom / Stretch for letterboxed or 4:3
+  channels; it is remembered per channel, and once for all movies and episodes.
 - **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses
   (within 1.5 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts
   again at 10 s. A bar shows where you'll land; the video jumps once, 1.5 s after the last

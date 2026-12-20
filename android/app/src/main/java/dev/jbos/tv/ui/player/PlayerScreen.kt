@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +64,7 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
+import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitleSize
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
@@ -300,7 +303,14 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     player = vm.player
                 }
             },
-            update = { view -> view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size)) },
+            update = { view ->
+                view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size))
+                view.resizeMode = when (state.pictureMode) {
+                    PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    PictureMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    PictureMode.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                }
+            },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
@@ -376,6 +386,11 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 player = vm,
                 primaryFocus = primaryControlFocus,
                 onTracks = { showTracks = it },
+                onPicture = {
+                    lastInteraction = System.currentTimeMillis()
+                    val mode = vm.cyclePictureMode()
+                    toast.show("Picture: ${mode.label}" + if (state.isLive) " for this channel" else "")
+                },
                 onToggleFavorite = {
                     lastInteraction = System.currentTimeMillis()
                     vm.toggleFavorite()?.let { added ->
@@ -508,8 +523,10 @@ private fun Controls(
     player: PlayerViewModel,
     primaryFocus: FocusRequester,
     onTracks: (TrackSection) -> Unit,
+    onPicture: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val pictureLabel = "⛶  ${state.pictureMode.label}"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
     Column(
         Modifier
@@ -528,7 +545,12 @@ private fun Controls(
             Progress(player)
             Spacer(Modifier.height(16.dp))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Scrolls sideways if the buttons outgrow the screen; focus brings each one into view.
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (state.isLive) {
                 JbosButton(
                     "Audio (${state.audioTracks.size})",
@@ -536,6 +558,7 @@ private fun Controls(
                     modifier = Modifier.focusRequester(primaryFocus),
                 )
                 if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
+                JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(
                     if (state.isFavorite) "★  Favourite" else "☆  Add to Favourites",
                     onClick = onToggleFavorite,
@@ -552,6 +575,7 @@ private fun Controls(
                 JbosButton("+10s", onClick = { player.seekBy(10_000) })
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
+                JbosButton(pictureLabel, onClick = onPicture)
                 state.nextEpisodeTitle?.let { next ->
                     JbosButton("Next episode ▸", onClick = player::playNextEpisode)
                     Text(next, style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

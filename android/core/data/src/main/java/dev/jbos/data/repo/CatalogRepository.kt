@@ -3,6 +3,7 @@ package dev.jbos.data.repo
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
+import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
@@ -243,6 +244,14 @@ class CatalogRepository(
 
     suspend fun setShowMarkers(seriesId: Long, markers: ShowMarkers) =
         settings.setShowMarkers(accounts.currentCredentials().accountId, seriesId, markers)
+
+    /** Picture size for a live channel ([channelId]) or, with null, for movies and episodes. */
+    suspend fun pictureMode(channelId: Long?): PictureMode = settings.pictureMode(pictureScope(channelId))
+
+    suspend fun setPictureMode(channelId: Long?, mode: PictureMode) = settings.setPictureMode(pictureScope(channelId), mode)
+
+    private suspend fun pictureScope(channelId: Long?) =
+        if (channelId == null) "vod" else "live:${accounts.currentCredentials().accountId}:$channelId"
 
     /** The live channel watched last, if any. */
     suspend fun lastChannelId(): Long? = settings.lastChannel(accounts.currentCredentials().accountId).first()?.first

@@ -123,7 +123,9 @@ the list. Left and Right do nothing on live TV (`PlayerScreen` key handling).
 **Done when:** a Robolectric test shows Left toggling between two channels and the banner
 naming the previous one.
 
-## 4. Picture size: Fit / Fill / Zoom `[ ]`
+## 4. Picture size: Fit / Fill / Zoom `[x]`
+
+**Done:** 2026-12-20. Commit "Picture size: Fit, Zoom or Stretch". The ⛶ button sits in the player controls; the controls row now scrolls sideways if it overflows. Fit is the default and isn't stored.
 
 **Why:** many IPTV channels are letterboxed or 4:3, which leaves black bars.
 

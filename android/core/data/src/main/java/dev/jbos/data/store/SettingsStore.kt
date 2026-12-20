@@ -21,6 +21,13 @@ private val Context.settingsDataStore by preferencesDataStore(name = "settings")
 
 enum class SubtitleSize(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
 
+/** How the picture fills the screen: whole picture with bars, cropped to fill, or stretched. */
+enum class PictureMode(val label: String) {
+    FIT("Fit"), ZOOM("Zoom"), STRETCH("Stretch");
+
+    fun next(): PictureMode = entries[(ordinal + 1) % entries.size]
+}
+
 /**
  * The viewer's subtitle choice, remembered across movies and episodes.
  * [language] is the language of the track last chosen (an IETF tag such as "en"), or null when
@@ -36,6 +43,8 @@ class SettingsStore(context: Context) {
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
+    /** [scope]: "vod" for movies and episodes, or "live:<accountId>:<channelId>" per channel. */
+    private fun pictureModeKey(scope: String) = stringPreferencesKey("picture_mode:$scope")
     private fun showMarkersKey(accountId: String, seriesId: Long) = stringPreferencesKey("show_markers:$accountId:$seriesId")
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
 
@@ -76,6 +85,13 @@ class SettingsStore(context: Context) {
         dataStore.edit {
             if (channelId == null) it.remove(lastChannelKey(accountId)) else it[lastChannelKey(accountId)] = "$channelId:$atMs"
         }
+    }
+
+    suspend fun pictureMode(scope: String): PictureMode =
+        dataStore.data.first()[pictureModeKey(scope)]?.let { runCatching { PictureMode.valueOf(it) }.getOrNull() } ?: PictureMode.FIT
+
+    suspend fun setPictureMode(scope: String, mode: PictureMode) {
+        dataStore.edit { if (mode == PictureMode.FIT) it.remove(pictureModeKey(scope)) else it[pictureModeKey(scope)] = mode.name }
     }
 
     /** What has been learned about a show's intro and credits (see EpisodeMarkers). */

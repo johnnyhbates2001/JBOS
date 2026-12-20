@@ -24,6 +24,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.store.SettingsStore
+import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitlePrefs
 import dev.jbos.data.store.SubtitleSize
 import dev.jbos.domain.ContentType
@@ -110,6 +111,8 @@ data class PlayerUiState(
     val reconnecting: Boolean = false,
     /** Live: the channel Left jumps back to, if any. */
     val previousChannelName: String? = null,
+    /** Fit / Zoom / Stretch: per live channel, and one for movies and episodes. */
+    val pictureMode: PictureMode = PictureMode.FIT,
 )
 
 /** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
@@ -300,6 +303,10 @@ class PlayerViewModel(
             settings.subtitles.collect { prefs -> _state.update { it.copy(subtitlePrefs = prefs) } }
         }
         if (route.kind != PlayerKind.LIVE) {
+            viewModelScope.launch {
+                val mode = runCatching { repo.pictureMode(null) }.getOrDefault(PictureMode.FIT)
+                _state.update { it.copy(pictureMode = mode) }
+            }
             // Save the resume point regularly too, in case the app is killed mid-movie.
             viewModelScope.launch {
                 while (true) {
@@ -565,6 +572,8 @@ class PlayerViewModel(
     private suspend fun tune(streamId: Long, title: String) {
         try {
             setMedia(repo.liveStreamUrl(streamId), title, "channel $streamId")
+            val mode = runCatching { repo.pictureMode(streamId) }.getOrDefault(PictureMode.FIT)
+            _state.update { it.copy(pictureMode = mode) }
             // For Continue watching on the home page.
             appScope.launch { runCatching { repo.setLastChannel(streamId) } }
         } catch (e: Exception) {
@@ -624,6 +633,16 @@ class PlayerViewModel(
             player.prepare()
             player.play()
         }
+    }
+
+    /** Cycles Fit → Zoom → Stretch, remembered for this channel (live) or for all movies and episodes. */
+    fun cyclePictureMode(): PictureMode {
+        val mode = _state.value.pictureMode.next()
+        _state.update { it.copy(pictureMode = mode) }
+        val channelId = if (_state.value.isLive) _state.value.channel?.id ?: route.streamId else null
+        appScope.launch { runCatching { repo.setPictureMode(channelId, mode) } }
+        JbosLog.i(TAG, "Picture: ${mode.label}")
+        return mode
     }
 
     fun togglePlayPause() {
