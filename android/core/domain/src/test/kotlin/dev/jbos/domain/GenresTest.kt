@@ -33,6 +33,15 @@ class GenresTest {
         assertTrue(live("UK| 24/7", "24/7 Friends").isEmpty())
     }
 
+    @Test fun tmdbGenres() {
+        assertEquals(setOf(Genre.SCIFI, Genre.ACTION), Genre.fromTmdb(listOf(878, 12, 36)))
+        val stored = Genre.encode(setOf(Genre.COMEDY, Genre.CRIME))
+        assertEquals(setOf(Genre.COMEDY, Genre.CRIME), Genre.decode(stored))
+        assertTrue("|COMEDY|" in stored)
+        assertEquals("", Genre.encode(emptySet()))
+        assertTrue(Genre.decode("").isEmpty())
+    }
+
     @Test fun categoryIdsRoundTrip() {
         val id = Genre.COMEDY.categoryId(ContentType.SERIES)
         assertEquals(ContentType.SERIES to Genre.COMEDY, Genre.fromCategoryId(id))

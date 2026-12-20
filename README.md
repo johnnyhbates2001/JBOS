@@ -167,9 +167,14 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Religion for live channels (by the channel's name, else its category; in channel-number
   order), and Recently added plus Action & Adventure, Comedy, Drama, Thriller & Mystery,
   Horror, Sci-Fi & Fantasy, Romance, Crime, Documentaries, Animation & Anime, Kids & Family and
-  Reality & Talk for films and shows (by category name, and for shows by their genre). Each
+  Reality & Talk for films and shows (for shows by their genre). Films go by their own
+  genres from TMDB when a TMDB key is set (below), looked up in the background (title and
+  year only); until then, and for films TMDB doesn't know, by their category's name. Each
   title appears once. Hidden countries and formats still decide what's included.
   **Settings → Provider's categories** brings the provider's own categories back.
+- **TMDB key (optional).** Put your own key in `android/local.properties` (git-ignored) as
+  `tmdb.apiKey=…` (a v3 API key or a v4 read token) and rebuild. JBOS then looks films up
+  after startup and after each sync, a few thousand per run.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
   `AR|` or `DE - ` category at once, and categories named by country, such as `GERMANY KINDER` or
   `TURKISH SERIES`) or single categories, separately for Live and Movies.

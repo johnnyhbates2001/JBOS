@@ -230,3 +230,15 @@ data class GuideFeedChannelEntity(
     val guideId: String,
     val displayName: String?,
 )
+
+/**
+ * A film's genres from TMDB (TODO 43), stored as [dev.jbos.domain.rules.Genre.encode] gives them:
+ * "|ACTION|COMEDY|", or "" when TMDB has no match (so it isn't looked up again).
+ */
+@Entity(tableName = "movie_genres", primaryKeys = ["accountId", "streamId"])
+data class MovieGenreEntity(
+    val accountId: String,
+    val streamId: Long,
+    val genres: String,
+    val checkedAtEpochMs: Long,
+)

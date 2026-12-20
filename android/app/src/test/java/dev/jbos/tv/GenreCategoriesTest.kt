@@ -52,6 +52,27 @@ class GenreCategoriesTest {
         assertTrue(repo.search("action movie").movies.isNotEmpty())
     }
 
+    @Test fun aFilmsOwnGenresBeatItsCategory() = runBlocking {
+        val sent = mutableListOf<Pair<String, Int?>>()
+        val lookups = dev.jbos.data.repo.MovieGenreRepository(
+            container.database, container.accountRepository, container.catalogRepository,
+            lookup = { title, year -> sent += title to year; if (title == "Action Movie 1") listOf(35) else null },
+            pause = {},
+        )
+        lookups.fetch()
+        // One lookup per film, with its plain title and year only.
+        assertEquals(12, sent.size)
+        assertTrue("Action Movie 1" to 2011 in sent)
+        val repo = container.catalogRepository
+        assertEquals(listOf("Action Movie 1 (2011)"), repo.movies(Genre.COMEDY.categoryId(ContentType.MOVIE)).first().map { it.name })
+        val action = repo.movies(Genre.ACTION.categoryId(ContentType.MOVIE)).first().map { it.name }
+        assertEquals(11, action.size) // the comedy left; films TMDB didn't know stay by their category
+        assertTrue("Action Movie 1 (2011)" !in action)
+        // Nothing is looked up twice.
+        lookups.fetch()
+        assertEquals(12, sent.size)
+    }
+
     @Test fun settingsSwitchBringsBackTheProvidersCategories() = runBlocking {
         val repo = container.catalogRepository
         repo.setUseProviderCategories(true)

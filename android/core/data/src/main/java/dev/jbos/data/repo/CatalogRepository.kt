@@ -755,13 +755,22 @@ class CatalogRepository(
     }
 
     /** The genre categories with something in them: "Recently added" first (Movies, TV Shows), "Other channels" last (Live). */
-    private fun genreCategories(id: String, type: ContentType): Flow<List<Category>> = genreIndex(id, type).map { index ->
+    private fun genreCategories(id: String, type: ContentType): Flow<List<Category>> {
+        // Films also count the genres TMDB found (TODO 43).
+        val fromFilms = if (type == ContentType.MOVIE) {
+            db.movieGenreDao().observeGenreSets(id).map { sets -> sets.flatMapTo(HashSet<Genre>()) { Genre.decode(it) } as Set<Genre> }.distinctUntilChanged()
+        } else {
+            flowOf(emptySet<Genre>())
+        }
+        return combine(genreIndex(id, type), fromFilms) { index, filmGenres -> genreCategoryList(type, index, filmGenres) }
+    }
+
+    private fun genreCategoryList(type: ContentType, index: GenreIndex, filmGenres: Set<Genre>): List<Category> =
         buildList {
             if (type != ContentType.LIVE) add(Category(Genre.recentId(type), type, "Recently added"))
-            Genre.forType(type).forEach { g -> if (index.has(g)) add(Category(g.categoryId(type), type, g.label)) }
+            Genre.forType(type).forEach { g -> if (index.has(g) || g in filmGenres) add(Category(g.categoryId(type), type, g.label)) }
             if (type == ContentType.LIVE && index.other.isNotEmpty()) add(Category(Genre.otherId(), type, "Other channels"))
         }
-    }
 
     private fun genreMovies(id: String, categoryId: String): Flow<List<Movie>> =
         combine(providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE), settings.movieVersionPicks(id)) { cats, r, picks -> Triple(cats, r, picks) }
@@ -773,9 +782,21 @@ class CatalogRepository(
                     db.vodStreamDao().observeRecent(id, GENRE_LIMIT * 2).first().filter { it.categoryId == null || it.categoryId in visible }
                 } else {
                     val genre = Genre.fromCategoryId(categoryId)?.second
-                    val catIds = genre?.let { genreIndexFor(id, ContentType.MOVIE, cats).categoryIds[it] }.orEmpty()
-                    catIds.chunked(SQL_CHUNK).flatMap { db.vodStreamDao().newestIn(id, it, GENRE_LIMIT) }
-                        .sortedByDescending { it.addedEpochSec ?: 0L }.take(GENRE_LIMIT)
+                    val catIds = genre?.let { genreIndexFor(id, ContentType.MOVIE, cats).categoryIds[it] }.orEmpty().toSet()
+                    if (genre == null) {
+                        emptyList()
+                    } else {
+                        // A film's own genres (TMDB) decide when it has them; otherwise its category's name does.
+                        val chunks = catIds.toList().chunked(SQL_CHUNK).ifEmpty { listOf(listOf("")) }
+                        chunks.flatMap { db.movieGenreDao().inGenre(id, it, "%|${genre.name}|%", GENRE_LIMIT) }
+                            .distinctBy { it.vod.streamId }
+                            .filter { (it.vod.categoryId == null || it.vod.categoryId in visible) }
+                            .filter { row ->
+                                if (row.genres.isNullOrEmpty()) row.vod.categoryId in catIds else genre in Genre.decode(row.genres)
+                            }
+                            .map { it.vod }
+                            .sortedByDescending { it.addedEpochSec ?: 0L }.take(GENRE_LIMIT)
+                    }
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
                 val sorted = if (recent) items else Sorting.sort(items, r.sortOrder)
