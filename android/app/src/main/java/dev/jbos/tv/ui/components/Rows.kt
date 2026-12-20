@@ -1,0 +1,128 @@
+package dev.jbos.tv.ui.components
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import dev.jbos.tv.ui.theme.JbosFocus
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
+
+/**
+ * Scrolls so the focused child sits [pivotPx] from the start of the list (tvOS-style: focus
+ * stays put and the content slides under it), instead of the default minimal scroll that drags
+ * focus to the far edge.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+class PivotBringIntoViewSpec(private val pivotPx: Float, private val fraction: Float = 0f) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val target = containerSize * fraction + pivotPx
+        return offset - target
+    }
+}
+
+/** Keeps focused cards at the row's start padding while scrolling horizontally. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PivotScroll(pivot: Dp, fraction: Float = 0f, content: @Composable () -> Unit) {
+    val px = with(LocalDensity.current) { pivot.toPx() }
+    val spec = remember(px, fraction) { PivotBringIntoViewSpec(px, fraction) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/**
+ * A titled horizontal row of cards with pivot scrolling. Re-entering the row returns to the card
+ * you left ([focusRestorer]); [fallback] is where focus lands the first time.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun JbosRow(
+    title: String?,
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    startPadding: Dp = JbosSpacing.XL,
+    fallback: () -> FocusRequester = { FocusRequester.Default },
+    content: LazyListScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) {
+            Text(title, style = JbosType.RowHeader, color = JbosPalette.Text, modifier = Modifier.padding(start = startPadding))
+        }
+        PivotScroll(pivot = startPadding) {
+            LazyRow(
+                state = state,
+                modifier = Modifier.fillMaxWidth().focusRestorer { fallback() },
+                // Vertical padding leaves room for the focus lift and scale.
+                contentPadding = PaddingValues(start = startPadding, end = JbosSpacing.SafeHorizontal, top = 14.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * Full-width focusable row (categories, settings, track lists). [selected] marks the active item
+ * while focus is elsewhere.
+ */
+@Composable
+fun ListItem(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p, JbosShapes.Row),
+        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
+        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+            contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
+            focusedContainerColor = JbosPalette.Focus,
+            focusedContentColor = JbosPalette.OnFocus,
+        ),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    }
+}

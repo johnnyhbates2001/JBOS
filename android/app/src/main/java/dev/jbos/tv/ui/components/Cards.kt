@@ -1,0 +1,293 @@
+package dev.jbos.tv.ui.components
+
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import androidx.core.graphics.drawable.toBitmap
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import dev.jbos.tv.ui.theme.JbosFocus
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosType
+
+private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.97f)
+
+/**
+ * The shared card body: a clipped surface that lifts, scales, casts a shadow and shows a sheen
+ * when focused. A thin white ring marks focus even on dark artwork.
+ */
+@Composable
+private fun ArtCard(
+    onClick: () -> Unit,
+    interaction: MutableInteractionSource,
+    progress: Float,
+    modifier: Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.Card),
+        shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
+        scale = noScale,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = JbosPalette.PanelHigh,
+            contentColor = JbosPalette.Secondary,
+            focusedContainerColor = JbosPalette.PanelHigh,
+            focusedContentColor = JbosPalette.Text,
+        ),
+        border = ClickableSurfaceDefaults.border(
+            focusedBorder = androidx.tv.material3.Border(
+                androidx.compose.foundation.BorderStroke(2.dp, JbosPalette.Focus),
+                shape = JbosShapes.Card,
+            ),
+        ),
+    ) {
+        Box(Modifier.fillMaxSize().sheen(progress)) { content() }
+    }
+}
+
+/** Title drawn in the card until (or if never) the artwork loads. Also the card's text for tests and TalkBack. */
+@Composable
+private fun PlaceholderTitle(title: String, modifier: Modifier = Modifier) {
+    Text(
+        title,
+        style = JbosType.Meta,
+        color = JbosPalette.Secondary,
+        textAlign = TextAlign.Center,
+        maxLines = 4,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier.padding(8.dp),
+    )
+}
+
+/** 2:3 poster. The title shows under the poster and brightens when focused. */
+@Composable
+fun PosterCard(
+    title: String,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp? = null,
+    progress: Float? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    Column(modifier.zIndex(if (focused) 1f else 0f).then(if (width != null) Modifier.width(width) else Modifier)) {
+        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            PlaceholderTitle(title, Modifier.align(Alignment.Center))
+            if (imageUrl != null) {
+                AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
+        }
+        Text(
+            title,
+            style = JbosType.Meta,
+            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+        )
+    }
+}
+
+/** 16:9 card for Continue watching: artwork, progress line, title and a meta line. */
+@Composable
+fun LandscapeCard(
+    title: String,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = 208.dp,
+    subtitle: String? = null,
+    progress: Float? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
+        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            PlaceholderTitle(title, Modifier.align(Alignment.Center))
+            if (imageUrl != null) {
+                AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
+            if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
+        }
+        Text(
+            title,
+            style = JbosType.BodyStrong,
+            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+        )
+        if (subtitle != null) {
+            Text(subtitle, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Initials for channels without a logo, e.g. "BBC One" -> "BO". */
+fun monogram(name: String): String =
+    name.split(' ', '|', '-', ':').filter { it.isNotBlank() && it[0].isLetterOrDigit() }
+        .take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "TV" }
+
+/** Channel logo on a panel, or a monogram when there is no logo. */
+@Composable
+fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier) {
+    Box(modifier.clip(JbosShapes.Small).background(JbosPalette.PanelHigh), contentAlignment = Alignment.Center) {
+        Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+        if (logoUrl != null) {
+            AsyncImage(
+                model = logoUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().background(JbosPalette.PanelHigh).padding(4.dp),
+            )
+        }
+    }
+}
+
+/** A favourite / recent channel on Home: logo, name and what's on now. */
+@Composable
+fun ChannelTile(
+    name: String,
+    logoUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    number: Int? = null,
+    nowTitle: String? = null,
+    nowProgress: Float? = null,
+    width: Dp = 168.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
+        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            Column(Modifier.fillMaxSize().padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChannelLogo(name, logoUrl, Modifier.size(width = 48.dp, height = 30.dp))
+                    if (number != null) Text(number.toString(), style = JbosType.Meta, color = JbosPalette.Tertiary)
+                }
+                Box(Modifier.weight(1f))
+                Text(name, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (nowProgress != null) ProgressLine(nowProgress, Modifier.padding(top = 4.dp), color = JbosPalette.Live)
+            }
+        }
+        Text(
+            nowTitle ?: " ",
+            style = JbosType.Meta,
+            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+        )
+    }
+}
+
+/**
+ * The small live preview on Home: [preview] is the video (or a still) for the last channel,
+ * with the channel and programme over it.
+ */
+@Composable
+fun LivePreviewTile(
+    channelName: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    nowTitle: String? = null,
+    nowProgress: Float? = null,
+    width: Dp = 300.dp,
+    onFocusChanged: (Boolean) -> Unit = {},
+    preview: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    androidx.compose.runtime.LaunchedEffect(focused) { onFocusChanged(focused) }
+    val p = focusProgress(focused)
+    Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
+        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            preview()
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
+            LiveBadge(Modifier.align(Alignment.TopStart).padding(10.dp))
+            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                Text(channelName, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (nowTitle != null) Text(nowTitle, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (nowProgress != null) ProgressLine(nowProgress, Modifier.padding(top = 6.dp), color = JbosPalette.Live)
+            }
+        }
+    }
+}
+
+/** Another installed app (apps row): its TV banner, or icon + name. */
+@Composable
+fun AppTile(
+    label: String,
+    banner: Drawable?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    width: Dp = 144.dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    val bitmap = remember(banner) { banner?.let { runCatching { it.toBitmap(320, 180).asImageBitmap() }.getOrNull() } }
+    Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
+        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            if (bitmap != null) {
+                Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Text(label, style = JbosType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(
+            label,
+            style = JbosType.Meta,
+            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp + 6.dp * p).height(18.dp),
+        )
+    }
+}
