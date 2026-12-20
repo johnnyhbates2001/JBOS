@@ -3,11 +3,13 @@ package dev.jbos.data.repo
 import android.util.Xml
 import androidx.room.withTransaction
 import dev.jbos.data.db.EpgProgrammeEntity
+import dev.jbos.data.db.GuideMatchEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.GuideMatcher
 import dev.jbos.domain.EpgProgramme
 import dev.jbos.domain.NowNext
 import dev.jbos.xtream.XmltvParser
@@ -96,12 +98,30 @@ class EpgRepository(
         }
     }
 
-    private suspend fun import(): GuideState.Ready = withContext(Dispatchers.IO) {
+    private suspend fun import(): GuideState.Ready {
         val client = accounts.client()
-        val accountId = client.credentials.accountId
-        val wanted = wantedChannelIds(accountId)
+        return importFeed(client.credentials.accountId) { block -> client.xmltv(block) }
+    }
+
+    /** Imports a guide feed given as a stream, as [import] does with the provider's. For tests. */
+    suspend fun importFeedForTest(accountId: String, xml: java.io.InputStream): GuideState.Ready =
+        importFeed(accountId) { block -> block(xml) }
+
+    private suspend fun importFeed(
+        accountId: String,
+        openFeed: suspend (suspend (java.io.InputStream) -> Unit) -> Unit,
+    ): GuideState.Ready = withContext(Dispatchers.IO) {
+        val matchDao = db.guideMatchDao()
+        val linkDao = db.epgDao() // guide links live in the guide DAO
+        // A sync rewrites the channels without their matched guide ids: put them back first.
+        val stored = matchDao.getAll(accountId)
+        stored.forEach { linkDao.setMatchedGuideId(accountId, it.streamId, it.guideId, previous = it.guideId) }
+        val wanted = wantedChannelIds(accountId).toHashSet()
+        // Visible channels the provider didn't link to the guide: matched by name below.
+        val unlinked = visibleLiveCategoryIds().chunked(SQL_CHUNK).flatMap { linkDao.withoutGuideId(accountId, it) }
+            .map { GuideMatcher.Channel(it.streamId, it.name) }
         val now = System.currentTimeMillis()
-        if (wanted.isEmpty()) {
+        if (wanted.isEmpty() && unlinked.isEmpty()) {
             JbosLog.i(TAG, "No visible channels have guide ids; nothing to download")
             settings.setEpgImportedAt(accountId, now)
             return@withContext GuideState.Ready(0, now)
@@ -110,8 +130,20 @@ class EpgRepository(
         val to = now + WINDOW_AHEAD_MS
         val kept = ArrayList<EpgProgrammeEntity>()
         var seen = 0
-        client.xmltv { input ->
-            XmltvParser { Xml.newPullParser() }.parse(input, channelFilter = { it in wanted }) { p ->
+        val feedChannels = ArrayList<GuideMatcher.FeedChannel>()
+        var matches: Map<Long, String>? = null
+        fun matchOnce(): Map<Long, String> = matches ?: GuideMatcher.match(unlinked, feedChannels).also {
+            matches = it
+            wanted += it.values
+        }
+        openFeed { input ->
+            XmltvParser { Xml.newPullParser() }.parse(
+                input,
+                // Feeds list their channels before the programmes: match when the first programme
+                // arrives, so the matched channels' programmes are kept too.
+                channelFilter = { id -> matchOnce(); id in wanted },
+                onChannel = { feedChannels += GuideMatcher.FeedChannel(it.id, it.displayName) },
+            ) { p ->
                 seen++
                 if (p.stopEpochMs > from && p.startEpochMs < to) {
                     kept += EpgProgrammeEntity(
@@ -125,19 +157,30 @@ class EpgRepository(
                 }
             }
         }
+        val newMatches = matchOnce().filterKeys { id -> stored.none { it.manual && it.streamId == id } }
+        JbosLog.i(TAG, "Guide: matched ${newMatches.size} of ${unlinked.size} channels without guide ids, by name (${feedChannels.size} channels in the feed)")
         JbosLog.i(TAG, "Guide feed: ${wanted.size} wanted channels, $seen programmes for them, ${kept.size} in the time window")
         val dao = db.epgDao()
         db.withTransaction {
             dao.clear(accountId)
             kept.chunked(BATCH).forEach { dao.insertAll(it) }
+            // Replace the automatic matches; manual ones stay.
+            val oldAuto = stored.filterNot { it.manual }.associate { it.streamId to it.guideId }
+            oldAuto.forEach { (streamId, guideId) -> if (newMatches[streamId] != guideId) linkDao.clearMatchedGuideId(accountId, streamId, guideId) }
+            matchDao.deleteAutomatic(accountId)
+            matchDao.upsertAll(newMatches.map { (streamId, guideId) -> GuideMatchEntity(accountId, streamId, guideId, manual = false) })
+            newMatches.forEach { (streamId, guideId) -> linkDao.setMatchedGuideId(accountId, streamId, guideId, previous = oldAuto[streamId].orEmpty()) }
         }
         settings.setEpgImportedAt(accountId, now)
         GuideState.Ready(kept.size, now)
     }
 
+    private suspend fun visibleLiveCategoryIds(): List<String> =
+        catalog.categories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
+
     /** Guide ids of channels in visible live categories and of favourite channels. */
     private suspend fun wantedChannelIds(accountId: String): Set<String> {
-        val categoryIds = catalog.categories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
+        val categoryIds = visibleLiveCategoryIds()
         val ids = HashSet<String>()
         categoryIds.chunked(SQL_CHUNK).forEach { ids += db.epgDao().epgIdsInCategories(accountId, it) }
         db.favoriteDao().getChannels(accountId).mapNotNullTo(ids) { it.epgChannelId?.takeIf { id -> id.isNotBlank() } }

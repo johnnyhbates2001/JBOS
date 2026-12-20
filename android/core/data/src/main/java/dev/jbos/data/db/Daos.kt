@@ -5,6 +5,7 @@ import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /*
@@ -93,6 +94,40 @@ interface EpgDao {
 
     @Query("SELECT DISTINCT epgChannelId FROM live_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) AND epgChannelId IS NOT NULL AND epgChannelId != ''")
     suspend fun epgIdsInCategories(accountId: String, categoryIds: List<String>): List<String>
+
+    /**
+     * Channels in these categories that the provider didn't link to the guide, including those
+     * whose guide id came from an automatic match (so matching can renew or drop it).
+     */
+    @Query(
+        "SELECT l.streamId AS streamId, l.name AS name FROM live_streams l " +
+            "LEFT JOIN guide_matches g ON g.accountId = l.accountId AND g.streamId = l.streamId " +
+            "WHERE l.accountId = :accountId AND l.categoryId IN (:categoryIds) " +
+            "AND (l.epgChannelId IS NULL OR l.epgChannelId = '' OR (g.manual = 0 AND l.epgChannelId = g.guideId))",
+    )
+    suspend fun withoutGuideId(accountId: String, categoryIds: List<String>): List<StreamName>
+
+    /** Gives a channel a guide id (from a match) while the provider's own is empty. */
+    @Query("UPDATE live_streams SET epgChannelId = :guideId WHERE accountId = :accountId AND streamId = :streamId AND (epgChannelId IS NULL OR epgChannelId = '' OR epgChannelId = :previous)")
+    suspend fun setMatchedGuideId(accountId: String, streamId: Long, guideId: String, previous: String)
+
+    /** Removes a guide id that came from a match that no longer holds. */
+    @Query("UPDATE live_streams SET epgChannelId = NULL WHERE accountId = :accountId AND streamId = :streamId AND epgChannelId = :previous")
+    suspend fun clearMatchedGuideId(accountId: String, streamId: Long, previous: String)
+}
+
+data class StreamName(val streamId: Long, val name: String)
+
+@Dao
+interface GuideMatchDao {
+    @Query("SELECT * FROM guide_matches WHERE accountId = :accountId")
+    suspend fun getAll(accountId: String): List<GuideMatchEntity>
+
+    @Upsert
+    suspend fun upsertAll(items: List<GuideMatchEntity>)
+
+    @Query("DELETE FROM guide_matches WHERE accountId = :accountId AND manual = 0")
+    suspend fun deleteAutomatic(accountId: String)
 }
 
 /** Favourites, joined to the catalog so a favourite that left the provider's catalog just disappears. */

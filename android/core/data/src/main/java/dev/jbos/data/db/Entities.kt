@@ -144,3 +144,15 @@ data class SeriesProgressEntity(
     val durationMs: Long,
     val updatedAtEpochMs: Long,
 )
+
+/**
+ * A live channel linked to a TV guide channel by JBOS rather than by the provider (see
+ * GuideMatcher). [manual]: chosen by the user, which automatic matching never overrides.
+ */
+@Entity(tableName = "guide_matches", primaryKeys = ["accountId", "streamId"])
+data class GuideMatchEntity(
+    val accountId: String,
+    val streamId: Long,
+    val guideId: String,
+    val manual: Boolean,
+)

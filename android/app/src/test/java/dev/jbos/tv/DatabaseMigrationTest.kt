@@ -23,13 +23,10 @@ import java.io.File
 @Config(sdk = [34])
 class DatabaseMigrationTest {
 
-    @Test
-    fun v1ToV2_keepsUserData() {
-        val context = RuntimeEnvironment.getApplication()
-        val file = context.getDatabasePath("migration-test.db").apply { parentFile?.mkdirs(); delete() }
-        val schema = JSONObject(File(System.getProperty("user.dir"), "../core/data/schemas/dev.jbos.data.db.JbosDatabase/1.json").readText())
+    /** Creates [file] as the app's database at [version], from the exported schema, with two favourites. */
+    private fun buildOldDatabase(file: File, version: Int) {
+        val schema = JSONObject(File(System.getProperty("user.dir"), "../core/data/schemas/dev.jbos.data.db.JbosDatabase/$version.json").readText())
             .getJSONObject("database")
-
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             val entities = schema.getJSONArray("entities")
             for (i in 0 until entities.length()) {
@@ -45,22 +42,41 @@ class DatabaseMigrationTest {
             for (i in 0 until setup.length()) db.execSQL(setup.getString(i))
             db.execSQL("INSERT INTO favorites (accountId, contentType, contentId, addedAtEpochMs) VALUES ('acc', 'LIVE', 1001, 1)")
             db.execSQL("INSERT INTO favorites (accountId, contentType, contentId, addedAtEpochMs) VALUES ('acc', 'MOVIE', 5001, 2)")
-            db.version = 1
+            db.version = version
         }
+    }
 
-        val db = Room.databaseBuilder(context, JbosDatabase::class.java, file.absolutePath)
+    private fun openCurrent(file: File): JbosDatabase =
+        Room.databaseBuilder(RuntimeEnvironment.getApplication(), JbosDatabase::class.java, file.absolutePath)
             .addMigrations(*JbosDatabase.MIGRATIONS)
             .allowMainThreadQueries()
             .build()
-        try {
-            runBlocking {
-                assertEquals(listOf(1001L), db.favoriteDao().observeIds("acc", ContentType.LIVE.name).first())
-                assertEquals(listOf(5001L), db.favoriteDao().observeIds("acc", ContentType.MOVIE.name).first())
-                // The new tables exist and work.
-                assertEquals(0, db.seriesDao().observeCount("acc").first())
+
+    private fun freshFile(name: String) =
+        RuntimeEnvironment.getApplication().getDatabasePath(name).apply { parentFile?.mkdirs(); delete() }
+
+    @Test
+    fun fromEveryOldVersion_keepsUserData() {
+        for (version in 1 until CURRENT_VERSION) {
+            val file = freshFile("migration-test-$version.db")
+            buildOldDatabase(file, version)
+            val db = openCurrent(file)
+            try {
+                runBlocking {
+                    assertEquals(listOf(1001L), db.favoriteDao().observeIds("acc", ContentType.LIVE.name).first())
+                    assertEquals(listOf(5001L), db.favoriteDao().observeIds("acc", ContentType.MOVIE.name).first())
+                    // Tables added since then exist and work.
+                    assertEquals(0, db.seriesDao().observeCount("acc").first())
+                    assertEquals(0, db.guideMatchDao().getAll("acc").size)
+                }
+            } finally {
+                db.close()
             }
-        } finally {
-            db.close()
         }
+    }
+
+    private companion object {
+        /** Keep in step with JbosDatabase's version. */
+        const val CURRENT_VERSION = 3
     }
 }
