@@ -170,7 +170,7 @@ ticks it, and the tick survives a restart.
 
 **Why:** several people use the TV, and their favourites and Continue watching get mixed up.
 
-**Proposed design (agreed in principle, details below still open):**
+**Design:**
 - **Profiles:** each person gets their own favourites, Continue watching, resume points,
   series progress and watched ticks (item 8).
 - **Household profile:** a built-in profile for shared viewing (family movie night, guests).
@@ -188,11 +188,10 @@ ticks it, and the tick survives a restart.
   combined key such as `"$accountId#$profileId"`, which avoids touching the catalog tables.
   Decide when starting. Existing data moves into the household profile.
 
-**Open questions for the owner:**
-- Should personal profiles also see the household profile's favourites (e.g. the shared
-  sports channels), or only their own?
-- Should the household profile's Continue watching appear in personal profiles?
-- PIN-protected profiles (e.g. for a kids' profile)? This links to the PIN-lock idea below.
+**Decisions (owner, December 2026):**
+- Profiles are **completely separate**: a personal profile never shows the household
+  profile's favourites or Continue watching, and vice versa.
+- **No PINs** on profiles (and no PIN lock anywhere; see Ideas).
 
 **Done when:** two profiles keep separate favourites and Continue watching, switching takes
 two presses from the home page, and an upgrade keeps all existing favourites (in the
@@ -200,20 +199,121 @@ household profile).
 
 ---
 
+## 13. One poster per movie, versions on the detail page `[ ]`
+
+**Why:** providers list a film once per language, country or quality ("IN - Udta Teer",
+"AR-IN-S - Udta Teer", "IN-CAM - Udta Teer", "... 4K"), so the Movies grid repeats posters.
+
+**What we know:** `TitleDedupe.key(name)` (core:domain) already groups copies. It drops
+provider tags and quality tags and keeps the year. The home page's recent rows use it. The
+Movies section still lists every copy. Copies may sit in different categories.
+
+**Plan:**
+- The Movies grid shows one poster per title within a category. Pick a representative copy
+  (e.g. one with a poster, newest otherwise).
+- The detail page lists the versions, labelled by their tag ("IN", "IN-CAM", "4K"…) and
+  category, with Play/Resume per version. Remember the last version picked for a title.
+- Resume points and favourites stay per stream id. Continue watching shows the copy that was
+  actually watched.
+- Do the same for series if their copies turn out to be a problem.
+
+**Open questions:** whether to group across categories too (e.g. in Search).
+
+**Done when:** a category with three copies of a film shows one poster, and its detail page
+plays any of the three.
+
+## 14. Mark dead channels `[ ]`
+
+**Why:** IPTV lists contain many channels that never play.
+
+**Plan:**
+- When a live channel fails to play (after the retries in item 2), record the failure time
+  per account and channel. When it plays, clear the record.
+- The guide and On now grey out channels that failed in the last few days, with a "Hide
+  channels that don't work" option in Settings. Hidden ones come back after a week, or when
+  the user shows them again.
+- Zapping skips greyed-out channels by default.
+
+**Done when:** a channel that fails is shown greyed out the next time, and one that works
+again goes back to normal.
+
+## 15. Reorder favourites `[ ]`
+
+**Why:** favourites are ordered by when they were added (newest first), which decides the
+order in On now, the guide's Favourites and zapping.
+
+**Plan:** in the guide's Favourites (and Movies' Favourites), hold OK or ☰ opens a small menu:
+**Move**, which enters a mode where Up/Down moves the item and OK places it, or **Remove**.
+Store an explicit position, which needs a `sortIndex` on `favorites` and a Room migration.
+New favourites go to the end.
+
+**Done when:** a moved favourite keeps its place in the guide, On now and the player's zap
+order, also after a restart.
+
+## 16. Nightly background sync `[ ]`
+
+**Why:** new movies and an up-to-date guide should be there without opening Settings.
+
+**Plan:** schedule a nightly WorkManager job (e.g. around 4 am, only when the device is
+idle) that runs the catalog sync and the guide refresh, using the same code as "Sync now".
+If the sync fails, keep the old catalog, as today. Settings shows the last background sync,
+with an on/off switch. Check that Fire OS lets the job run while the TV is in standby.
+
+**Done when:** the log shows a nightly sync, and new content appears without user action.
+
+## 17. Stream info overlay `[ ]`
+
+**Why:** to tell which copy of a channel (HD, FHD, 4K, HEVC) actually looks best, and to help
+diagnose stuttering.
+
+**Plan:** an "Info" button in the player controls toggles a small corner panel: resolution,
+frame rate, video codec, audio codec and channels, bitrate if known, and dropped frames.
+The source is ExoPlayer's `videoFormat`/`audioFormat` and `DecoderCounters`.
+`logVideoFormat` already reads some of this. Update it every second while shown.
+
+**Done when:** the panel shows correct values for a live channel and a movie on the TV.
+
+## 18. Recently watched channels `[ ]`
+
+**Why:** the home page and the previous-channel jump (item 3) remember only one channel.
+
+**Plan:** keep the last 5 live channels per account, and per profile once item 10 exists.
+Today it's the `last_channel` key in `SettingsStore`. On the home page, Continue watching
+keeps the latest channel, and a "Recent channels" row shows the others. Hold OK removes one.
+Item 3 can use the same history.
+
+**Done when:** watching three channels shows them, newest first, on the home page.
+
+## 19. Faster startup (refresh baseline profiles) `[ ]`
+
+**Why:** the home page is new, so the baseline profile (precompiled code for the screens
+used at launch) doesn't cover it. First launch and the first scroll on the Stick are slower
+than they need to be.
+
+**Plan:** update the baseline profile generator to open the home page, scroll its rows, open
+the guide and a movie, then regenerate and commit the profile. See `docs/architecture.md`
+for how profiles were generated before. Compare cold start times on the TV before and after
+(`ActivityManager: Displayed` in logcat).
+
+**Done when:** the new profile is committed and cold start on the TV is measured as no
+slower, ideally faster.
+
+---
+
 ## Ideas (not agreed yet)
 
-From the December 2026 review. The owner chose 1–5, 8 and 10 above. The numbers were in
-that list, so the gaps are intentional.
+From the December 2026 reviews. Agreed items were moved above, so the gaps in the numbering
+are intentional.
 
 - **6. Sleep timer:** stop playback after 30/60/90 minutes or at the end of the episode.
 - **7. Programme reminders:** hold OK on a future programme in the guide to get a reminder
   when it starts, with an option to switch to it.
-- **9. PIN lock:** a PIN on chosen categories and on Settings, so children can't unhide
-  categories.
+- ~~**9. PIN lock**~~ `[-]`: dropped. The owner doesn't want PINs.
 - **11. Self-update for the release app:** check a download location the owner controls and
   offer "Update available" using Android's install prompt, so updates don't need adb.
 - **12. Backup and restore:** export and import favourites, hidden categories and learned
   markers, for a reinstall or a new device.
+- **Larger text setting:** a text size option for reading from across the room.
 
 ## Done
 
