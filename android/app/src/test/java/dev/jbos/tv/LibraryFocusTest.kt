@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
@@ -64,8 +65,11 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("2  News 2")
 
-        // Menu again removes it; focus must stay on something in the list area.
+        // In Favourites, Menu offers Move or Remove (a dialog: click it, as keys go to the activity).
+        // Removing must leave focus on something in the list area.
         compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Remove from Favourites")
+        compose.onNode(hasText("Remove from Favourites")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitText("Removed News 2 from Favourites")
         check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.favoriteIds(ContentType.LIVE).first() }.isEmpty() })
         compose.awaitFocusOn("★ Favourites")

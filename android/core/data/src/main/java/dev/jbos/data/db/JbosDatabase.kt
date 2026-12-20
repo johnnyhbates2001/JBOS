@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedEpisodeEntity::class,
         ChannelFailureEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -96,7 +96,19 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        /** 5 → 6: favourites get an order the user can change; existing ones keep newest first. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `sortIndex` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE favorites SET sortIndex = (SELECT COUNT(*) FROM favorites f2 WHERE f2.accountId = favorites.accountId " +
+                        "AND f2.contentType = favorites.contentType AND (f2.addedAtEpochMs > favorites.addedAtEpochMs " +
+                        "OR (f2.addedAtEpochMs = favorites.addedAtEpochMs AND f2.contentId < favorites.contentId)))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

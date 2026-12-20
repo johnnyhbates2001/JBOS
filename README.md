@@ -122,6 +122,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Favourites appear as the first category in the guide and Movies, and favourite channels
   in the home page's On now row. If you start a channel from Favourites, Up/Down in the player zaps
   through your favourites.
+  Favourites stay in the order you add them. Inside Favourites, hold OK (or press ☰) for
+  **Move**, then use the arrows and press OK to place it, or **Remove**. The order applies to
+  the guide, On now and zapping.
 - **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from

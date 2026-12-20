@@ -3,6 +3,7 @@ package dev.jbos.data.repo
 import dev.jbos.data.db.FavoriteEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
+import androidx.room.withTransaction
 import dev.jbos.data.db.SeriesProgressEntity
 import dev.jbos.data.db.WatchedEpisodeEntity
 import dev.jbos.data.db.ChannelFailureEntity
@@ -44,11 +45,30 @@ class LibraryRepository(
     suspend fun setFavorite(type: ContentType, contentId: Long, favorite: Boolean) {
         val id = accountId()
         if (favorite) {
-            db.favoriteDao().insert(FavoriteEntity(id, type.name, contentId, System.currentTimeMillis()))
+            val dao = db.favoriteDao()
+            if (dao.exists(id, type.name, contentId)) return
+            dao.insert(FavoriteEntity(id, type.name, contentId, System.currentTimeMillis(), dao.nextSortIndex(id, type.name)))
         } else {
             db.favoriteDao().delete(id, type.name, contentId)
         }
         JbosLog.i(TAG, "${if (favorite) "Added" else "Removed"} favourite ${type.name.lowercase()} $contentId")
+    }
+
+    /**
+     * Moves [contentId] by [delta] places (−1 = up / earlier) within [order], the favourites as
+     * shown, and saves that order. Returns false when it is already at that end.
+     */
+    suspend fun moveFavorite(type: ContentType, order: List<Long>, contentId: Long, delta: Int): Boolean {
+        val from = order.indexOf(contentId)
+        if (from < 0) return false
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (to == from) return false
+        val updated = order.toMutableList().apply { add(to, removeAt(from)) }
+        val id = accountId()
+        db.withTransaction {
+            updated.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
+        }
+        return true
     }
 
     // ---- Resume points (movies) ----

@@ -28,9 +28,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import dev.jbos.tv.ui.common.FavouriteMenu
+import dev.jbos.tv.ui.common.MOVE_HINT
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -98,6 +103,10 @@ fun GuideScreen(
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val failedIds by vm.failedIds.collectAsStateWithLifecycle()
     val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+    /** Hold OK in Favourites: the menu (with how to remove the row), and the favourite being moved. */
+    var favouriteMenu by remember { mutableStateOf<Pair<Channel, () -> Unit>?>(null) }
+    var movingId by remember { mutableStateOf<Long?>(null) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
@@ -185,6 +194,15 @@ fun GuideScreen(
                 list == null || list.categoryId != selectedId -> LoadingState()
                 list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
                 else -> {
+                    // Keep a favourite that is being moved on screen.
+                    LaunchedEffect(list, movingId) {
+                        val index = list.channels.indexOfFirst { it.id == movingId }
+                        if (index < 0) return@LaunchedEffect
+                        val visible = rowListState.layoutInfo.visibleItemsInfo
+                        if (visible.none { it.index == index } || index == visible.first().index || index == visible.last().index) {
+                            rowListState.animateScrollToItem((index - 2).coerceAtLeast(0))
+                        }
+                    }
                     LaunchedEffect(restoreFocus, restoreKey, list) {
                         if (!restoreFocus) return@LaunchedEffect
                         var restored = false
@@ -208,7 +226,7 @@ fun GuideScreen(
                         itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
                             val programmes = channel.epgChannelId?.let { currentPage?.programmes?.get(it) }
                             var focused by remember { mutableStateOf(false) }
-                            val toggleFavorite = {
+                            val removeFavorite = {
                                 if (list.categoryId == Category.FAVORITES_ID) {
                                     // The row is about to disappear: move focus off it first, or
                                     // nothing would be focused and the remote would stop working.
@@ -221,10 +239,16 @@ fun GuideScreen(
                                 val added = vm.toggleFavorite(channel)
                                 toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
                             }
+                            // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
+                            val toggleFavorite: () -> Unit = {
+                                if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = channel to removeFavorite else removeFavorite()
+                            }
+                            val moving = movingId == channel.id
                             GuideRow(
                                 channel = channel,
                                 isFavorite = channel.id in favoriteIds,
                                 notWorking = channel.id in failedIds,
+                                moving = moving,
                                 onLongClick = toggleFavorite,
                                 programmes = programmes,
                                 loading = currentPage == null,
@@ -241,6 +265,19 @@ fun GuideScreen(
                                         }
                                     }
                                     .onPreviewKeyEvent { event ->
+                                        if (moving) {
+                                            // Moving a favourite: Up/Down move it, OK or Back places it.
+                                            val down = event.type == KeyEventType.KeyDown
+                                            return@onPreviewKeyEvent when (event.key) {
+                                                Key.DirectionUp -> { if (down) vm.moveFavorite(channel, -1, list.channels); true }
+                                                Key.DirectionDown -> { if (down) vm.moveFavorite(channel, +1, list.channels); true }
+                                                Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back -> {
+                                                    if (!down) { movingId = null; toast.show("Placed ${channel.name}") }
+                                                    true
+                                                }
+                                                else -> true
+                                            }
+                                        }
                                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (event.key) {
                                             Key.DirectionRight -> { vm.moveRight(programmes); true }
@@ -266,6 +303,22 @@ fun GuideScreen(
         }
     }
     ToastHost(toast)
+    }
+    favouriteMenu?.let { (channel, remove) ->
+        FavouriteMenu(
+            name = channel.name,
+            onMove = {
+                favouriteMenu = null
+                movingId = channel.id
+                toast.show(MOVE_HINT)
+            },
+            onRemove = {
+                favouriteMenu = null
+                // After the dialog has gone, so focus moves within the guide.
+                scope.launch { delay(150); remove() }
+            },
+            onDismiss = { favouriteMenu = null },
+        )
     }
 }
 
@@ -333,6 +386,8 @@ private fun GuideRow(
     isFavorite: Boolean,
     /** Failed to play recently: drawn faded, with a note. */
     notWorking: Boolean = false,
+    /** Being moved within Favourites. */
+    moving: Boolean = false,
     onLongClick: () -> Unit,
     programmes: List<EpgProgramme>?,
     loading: Boolean,
@@ -373,6 +428,7 @@ private fun GuideRow(
                     modifier = Modifier.weight(1f),
                 )
                 if (notWorking) Text("✕ ", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
+                if (moving) Text("↕ ", style = MaterialTheme.typography.titleSmall, color = JbosColors.Accent)
                 if (isFavorite) Text("★", style = MaterialTheme.typography.labelMedium, color = JbosColors.Accent)
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp)) {

@@ -31,6 +31,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import dev.jbos.tv.ui.common.FavouriteMenu
+import dev.jbos.tv.ui.common.MOVE_HINT
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -89,6 +99,10 @@ fun PosterBrowserScreen(
     val progress by vm.progress.collectAsStateWithLifecycle()
     val noun = if (type == ContentType.SERIES) "series" else "movies"
     val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+    /** Hold OK in Favourites: the menu (with how to remove the poster), and the favourite being moved. */
+    var favouriteMenu by remember { mutableStateOf<Pair<PosterItem, () -> Unit>?>(null) }
+    var movingId by remember { mutableStateOf<Long?>(null) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val movieList by vm.items.collectAsStateWithLifecycle()
@@ -144,7 +158,15 @@ fun PosterBrowserScreen(
                                     vm.focusInGrid = false
                                 }
                             }
-                            .focusProperties { right = if (canEnterGrid) FocusRequester.Default else FocusRequester.Cancel }
+                            // Right goes into the posters (the one focused last, else the first), never to
+                            // the Sort button above them, which sits level with the top categories.
+                            .focusProperties {
+                                right = when {
+                                    !canEnterGrid -> FocusRequester.Cancel
+                                    posterMemory.entry.attached -> posterMemory.entry.requester
+                                    else -> firstPosterEntry.orDefault()
+                                }
+                            }
                             .rememberedFocus(categoryMemory, category.id)
                             .entryFocus(categoryEntry, active = isSelected)
                             .entryFocus(entry, active = isSelected && !vm.focusInGrid),
@@ -199,7 +221,7 @@ fun PosterBrowserScreen(
                         }
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(5),
+                            columns = GridCells.Fixed(COLUMNS),
                             modifier = Modifier.weight(1f).fillMaxWidth().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
                             // Extra padding so the focus scale-up isn't clipped at the edges.
                             contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
@@ -207,7 +229,7 @@ fun PosterBrowserScreen(
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
                             itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
-                                val toggleFavorite = {
+                                val removeFavorite = {
                                     if (list.categoryId == Category.FAVORITES_ID) {
                                         // The poster is about to disappear: move focus off it first.
                                         when {
@@ -219,13 +241,37 @@ fun PosterBrowserScreen(
                                     val added = vm.toggleFavorite(movie)
                                     toast.show(if (added) "★ Added ${movie.name} to Favourites" else "Removed ${movie.name} from Favourites")
                                 }
+                                // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
+                                val toggleFavorite: () -> Unit = {
+                                    if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = movie to removeFavorite else removeFavorite()
+                                }
+                                val moving = movingId == movie.id
                                 PosterCard(
                                     movie = movie,
                                     isFavorite = movie.id in favoriteIds,
+                                    moving = moving,
                                     progress = progress[movie.id],
                                     onClick = { onOpen(movie) },
                                     onLongClick = toggleFavorite,
                                     modifier = Modifier
+                                        .onPreviewKeyEvent { event ->
+                                            if (!moving) return@onPreviewKeyEvent false
+                                            // Moving a favourite: arrows move it (Up/Down by a row), OK or Back places it.
+                                            val down = event.type == KeyEventType.KeyDown
+                                            val delta = when (event.key) {
+                                                Key.DirectionLeft -> -1
+                                                Key.DirectionRight -> 1
+                                                Key.DirectionUp -> -COLUMNS
+                                                Key.DirectionDown -> COLUMNS
+                                                else -> 0
+                                            }
+                                            if (delta != 0) { if (down) vm.moveFavorite(movie, delta, list.items); return@onPreviewKeyEvent true }
+                                            if (event.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back) && !down) {
+                                                movingId = null
+                                                toast.show("Placed ${movie.name}")
+                                            }
+                                            true
+                                        }
                                         .onFocusChanged {
                                             if (it.hasFocus) {
                                                 vm.lastFocusedId = movie.id
@@ -246,7 +292,25 @@ fun PosterBrowserScreen(
         }
         ToastHost(toast)
     }
+    favouriteMenu?.let { (item, remove) ->
+        FavouriteMenu(
+            name = item.name,
+            onMove = {
+                favouriteMenu = null
+                movingId = item.id
+                toast.show(MOVE_HINT)
+            },
+            onRemove = {
+                favouriteMenu = null
+                // After the dialog has gone, so focus moves within the grid.
+                scope.launch { delay(150); remove() }
+            },
+            onDismiss = { favouriteMenu = null },
+        )
+    }
 }
+
+private const val COLUMNS = 5
 
 /** The words shown on the Sort button and in its toast. */
 internal val SortOrder.label: String
@@ -262,6 +326,8 @@ internal val SortOrder.label: String
 internal fun PosterCard(
     movie: PosterItem,
     isFavorite: Boolean,
+    /** Being moved within Favourites. */
+    moving: Boolean = false,
     /** How far through the movie the resume point is, or null if there is none. */
     progress: Float?,
     onClick: () -> Unit,
@@ -298,6 +364,18 @@ internal fun PosterCard(
                         contentDescription = movie.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (moving) {
+                    Text(
+                        "↕",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = JbosColors.Accent,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .background(JbosColors.Background.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
                 if (isFavorite) {

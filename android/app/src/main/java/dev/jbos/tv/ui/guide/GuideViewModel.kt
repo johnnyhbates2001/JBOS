@@ -62,6 +62,11 @@ class GuideViewModel(
     val failedIds: StateFlow<Set<Long>> = library.failedChannelIds()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** Moves [channel] one place up (−1) or down (+1) in Favourites, as shown in [shown]. */
+    fun moveFavorite(channel: Channel, delta: Int, shown: List<Channel>) {
+        viewModelScope.launch { library.moveFavorite(ContentType.LIVE, shown.map { it.id }, channel.id, delta) }
+    }
+
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
     fun toggleFavorite(channel: Channel): Boolean {
         val add = channel.id !in favoriteIds.value

@@ -251,7 +251,9 @@ plays any of the three.
 **Done when:** a channel that fails is shown greyed out the next time, and one that works
 again goes back to normal.
 
-## 15. Reorder favourites `[ ]`
+## 15. Reorder favourites `[x]`
+
+**Done:** 2026-12-20. favorites.sortIndex (Room v6; MIGRATION_5_6 adds the column and numbers existing favourites newest first, so the order doesn't change on upgrade). All favourite queries order by sortIndex; new favourites go to the end. LibraryRepository.moveFavorite(type, shownOrder, id, delta) rewrites the order in a transaction. In the guide's and in Movies/TV Shows' Favourites, hold OK or ☰ opens FavouriteMenu (Move / Remove / Cancel). Move shows ↕ and the hint; Up/Down (guide) or the arrows with Up/Down a row (posters) move it, and OK or Back places it. Focus follows the moved item and the guide scrolls to keep it visible. Also fixed an item 27 regression: Right from the top category went to the Sort button; it now always enters the posters. Tests: FavouriteOrderTest (repository, guide, movies), plus updated LibraryFocusTest and FocusRestoreCrashTest.
 
 **Why:** favourites are ordered by when they were added (newest first), which decides the
 order in On now, the guide's Favourites and zapping.

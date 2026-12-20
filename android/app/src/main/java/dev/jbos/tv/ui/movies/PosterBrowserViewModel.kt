@@ -107,6 +107,11 @@ class PosterBrowserViewModel(
         requestedCategory.value = id
     }
 
+    /** Moves [item] by [delta] places in Favourites, as shown in [shown]. */
+    fun moveFavorite(item: PosterItem, delta: Int, shown: List<PosterItem>) {
+        viewModelScope.launch { library.moveFavorite(type, shown.map { it.id }, item.id, delta) }
+    }
+
     /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
     fun toggleFavorite(item: PosterItem): Boolean {
         val nowFavorite = item.id !in favoriteIds.value

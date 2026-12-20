@@ -1,5 +1,6 @@
 package dev.jbos.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -77,6 +78,8 @@ data class FavoriteEntity(
     val contentType: String,
     val contentId: Long,
     val addedAtEpochMs: Long,
+    /** The user's order (lowest first). New favourites go to the end. */
+    @ColumnInfo(defaultValue = "0") val sortIndex: Int = 0,
 )
 
 /** Resume points for "continue watching". */

@@ -36,10 +36,9 @@ class FocusRestoreCrashTest {
     @Test
     fun itemRemovedWhileFocusIsElsewhere_reenteringListDoesNotCrash() {
         runBlocking {
-            // Favourites list newest first: News 2, then News 1.
-            container.libraryRepository.setFavorite(ContentType.LIVE, 1001, true)
-            Thread.sleep(5)
+            // Favourites keep the order they were added in: News 2, then News 1.
             container.libraryRepository.setFavorite(ContentType.LIVE, 1002, true)
+            container.libraryRepository.setFavorite(ContentType.LIVE, 1001, true)
         }
         compose.showBrowse(container, BrowseTab.GUIDE)
         compose.awaitFocusOn("UK | News", 5_000)

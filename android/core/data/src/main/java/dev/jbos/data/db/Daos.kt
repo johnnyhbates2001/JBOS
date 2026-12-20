@@ -167,21 +167,21 @@ interface FavoriteDao {
     @Query(
         "SELECT l.* FROM live_streams l JOIN favorites f " +
             "ON f.accountId = l.accountId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
-            "WHERE l.accountId = :accountId ORDER BY f.addedAtEpochMs DESC",
+            "WHERE l.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
     fun observeChannels(accountId: String): Flow<List<LiveStreamEntity>>
 
     @Query(
         "SELECT v.* FROM vod_streams v JOIN favorites f " +
             "ON f.accountId = v.accountId AND f.contentId = v.streamId AND f.contentType = 'MOVIE' " +
-            "WHERE v.accountId = :accountId ORDER BY f.addedAtEpochMs DESC",
+            "WHERE v.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
     fun observeMovies(accountId: String): Flow<List<VodStreamEntity>>
 
     @Query(
         "SELECT l.* FROM live_streams l JOIN favorites f " +
             "ON f.accountId = l.accountId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
-            "WHERE l.accountId = :accountId ORDER BY f.addedAtEpochMs DESC",
+            "WHERE l.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
     suspend fun getChannels(accountId: String): List<LiveStreamEntity>
 
@@ -191,6 +191,16 @@ interface FavoriteDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: FavoriteEntity)
+
+    /** The next free place at the end of one type's favourites. */
+    @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType")
+    suspend fun nextSortIndex(accountId: String, contentType: String): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId)")
+    suspend fun exists(accountId: String, contentType: String, contentId: Long): Boolean
+
+    @Query("UPDATE favorites SET sortIndex = :sortIndex WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
+    suspend fun setSortIndex(accountId: String, contentType: String, contentId: Long, sortIndex: Int)
 
     @Query("DELETE FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
     suspend fun delete(accountId: String, contentType: String, contentId: Long): Int
@@ -243,7 +253,7 @@ interface SeriesDao {
     @Query(
         "SELECT s.* FROM series s JOIN favorites f " +
             "ON f.accountId = s.accountId AND f.contentId = s.seriesId AND f.contentType = 'SERIES' " +
-            "WHERE s.accountId = :accountId ORDER BY f.addedAtEpochMs DESC",
+            "WHERE s.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
     fun observeFavorites(accountId: String): Flow<List<SeriesEntity>>
 
