@@ -39,7 +39,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Channel
 import dev.jbos.tv.ui.common.EntryFocus
-import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.entryFocus
@@ -106,7 +106,7 @@ fun LiveScreen(
         ) {
             itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
                 val isSelected = category.id == selectedId
-                JbosListRow(
+                ListItem(
                     selected = isSelected,
                     onClick = { focusManager.moveFocus(FocusDirection.Right) },
                     modifier = Modifier
@@ -183,7 +183,7 @@ fun LiveScreen(
 
 @Composable
 private fun ChannelRow(channel: Channel, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    JbosListRow(onClick = onClick, modifier = modifier) {
+    ListItem(onClick = onClick, modifier = modifier) {
         Text(
             channel.number?.toString() ?: "",
             style = MaterialTheme.typography.labelMedium,

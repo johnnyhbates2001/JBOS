@@ -31,7 +31,7 @@ import dev.jbos.data.sync.SyncState
 import dev.jbos.data.sync.SyncStep
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
-import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.theme.JbosColors

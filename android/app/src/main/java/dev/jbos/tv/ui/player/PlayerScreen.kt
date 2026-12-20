@@ -62,8 +62,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.tv.ui.common.InitialFocus
-import dev.jbos.tv.ui.common.JbosButton
-import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.components.JbosButton
+import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.nav.PlayerRoute
@@ -444,7 +444,7 @@ private fun AudioTrackDialog(
                 val selectedIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     itemsIndexed(options) { index, option ->
-                        JbosListRow(
+                        ListItem(
                             onClick = { onSelect(option) },
                             selected = option.selected,
                             modifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier,

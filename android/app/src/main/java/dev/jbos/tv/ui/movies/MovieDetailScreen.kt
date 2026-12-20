@@ -34,7 +34,7 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Movie
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
-import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.jbosViewModel

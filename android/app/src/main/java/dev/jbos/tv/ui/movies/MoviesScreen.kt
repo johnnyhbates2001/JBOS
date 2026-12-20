@@ -50,7 +50,7 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Movie
 import dev.jbos.tv.ui.common.EntryFocus
-import dev.jbos.tv.ui.common.JbosListRow
+import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.entryFocus
@@ -108,7 +108,7 @@ fun MoviesScreen(
         ) {
             itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
                 val isSelected = category.id == selectedId
-                JbosListRow(
+                ListItem(
                     selected = isSelected,
                     onClick = { focusManager.moveFocus(FocusDirection.Right) },
                     modifier = Modifier

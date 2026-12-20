@@ -39,7 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.common.InitialFocus
-import dev.jbos.tv.ui.common.JbosButton
+import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.settings.AccountStatusPanel
 import dev.jbos.tv.ui.theme.JbosColors
