@@ -189,8 +189,8 @@ ticks it, and the tick survives a restart.
 - **Shared by everyone:** the catalog, hidden categories, the account, the TV guide, picture
   and subtitle defaults, and learned intros and credits (`ShowMarkers`), because a show's
   intro is the same for everyone.
-- **Switching:** the app opens on the last-used profile (no picker on every launch). A
-  profile chip next to the ⚙ on the home page opens a picker, and Settings has profile
+- **Switching:** the app opens on the last-used profile (no picker on every launch). A profile chip at the top of the
+  side rail (where the J is) opens a picker, and Settings has profile
   management (add, rename, pick a colour or emoji, delete). A setting could ask "Who's
   watching?" on launch, for households that want it.
 - **Storage:** library tables (`favorites`, `playback_positions`, `series_progress`) are

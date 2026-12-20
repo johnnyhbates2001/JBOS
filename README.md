@@ -42,33 +42,33 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Sync.** Live, movie and series categories and streams are downloaded into a local
   database, with progress. If a sync fails, the previous catalog is kept. (If only the
   series step fails, Live TV and Movies still update.)
-- **Home page.** The app opens on a home page with the time and date, a ⚙ for Settings
-  (top right), and four tiles: **TV Guide**, **Movies**, **TV Shows** and **Search**.
-  Below them are rows, each shown only when it has something in it:
-  - **Continue watching**: the last live channel, unfinished movies (with "47 min left")
-    and series in progress. OK starts playing straight away; for a finished episode it
-    starts the next one. Hold OK (or press ☰) to remove an item. **▶** anywhere on the
-    home page resumes the first item.
-  - **Recent channels**: the other channels you watched lately (up to five in all, with the
-    one on Continue watching), newest first. Hold OK (or press ☰) to remove one.
-  - **On now**: your favourite channels with what's on and a progress bar. OK tunes in,
-    and Up/Down in the player zaps through your favourites.
-  - **Recently added movies** and **Recently updated TV shows**.
+- **Navigation.** A side rail on the left: **Home**, **Live**, **Movies**, **Series**,
+  **Search** and **Settings**, with the clock. Moving along the rail switches section
+  straight away; Right goes into it. Back inside a section returns to the rail, and Back on
+  the rail leaves the app. Dark "glass" look: the focused item turns white or gains a white
+  outline, and the focused artwork fades in, blurred, behind the page.
+- **Home page.** The app opens on Home. At the top is the newest film with **Play** and
+  **Details**. Below are rows, each shown only when it has something in it:
+  - **Continue watching**: unfinished movies (with "47 min left") and series in progress.
+    OK starts playing straight away; for a finished episode it starts the next one. Hold
+    OK (or press ☰) to remove an item. **▶** anywhere on the home page resumes the first item.
+  - **Live now**: the last channel you watched, with a muted live preview when it is
+    focused (if **Settings → Live previews** is on), then your favourite channels with
+    what's on and a progress bar. OK tunes in; from a favourite, Up/Down in the player zaps
+    through your favourites.
+  - **Recent channels**: the other channels you watched lately, newest first. Hold OK (or
+    press ☰) to remove one.
+  - **Recently added movies**, **Recently updated TV shows** and **Apps** (the TV's other apps).
 
-  Focusing a card fades its artwork in behind the page. A banner warns when the
-  subscription ends within 7 days, has expired or isn't active. Back does nothing on the
-  home page (it's the bottom of the app; the remote's Home button leaves).
-- **Sections.** A tile opens its section with focus already in the content. The sections
-  are also tabs along the top, so you can switch between them without going home. Back
-  inside a section goes to the tab bar, and Back again returns home. Dark theme, and the
-  focused item scales up.
-- **TV guide.** Channels against a 2-hour timeline, by category, with logos. This is the
-  channel list: there is no separate Live TV page. Up/Down changes channel, Left/Right
+  A banner warns when the subscription ends within 7 days, has expired or isn't active.
+- **Live (TV guide).** Categories on the left; channels against a 2-hour timeline on the
+  right, with logos. Above the grid, the focused channel shows a muted live preview (when
+  Live previews are on) and the programme under the cursor. Up/Down changes channel, Left/Right
   steps through programmes (the timeline slides along), **Fast-forward**/**Rewind** jump
   2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
   **Play/Pause** comes back to now, and OK plays the channel full screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
   **Left** jumps back to the previous channel (press again to return, even across
-  categories), and the channel banner shows what's on now and next. OK then **ⓘ More info**
+  categories), and the channel banner shows what's on now and next. OK then **More info**
   shows the full description, times and progress of the programme on now, and the next one. The guide
   downloads after each sync and when it is more than 12 hours old. Channels the provider
   didn't link to the guide are matched to it by name during each update (only when exactly
@@ -76,7 +76,7 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
   shows when it last updated and can update it now.
 - **Channels that don't work.** A channel that still fails after the player's retries is
-  greyed out (✕) in the guide and On now for a week, or until it plays again, and Up/Down
+  greyed out (✕) in the guide and Live now for a week, or until it plays again, and Up/Down
   skip it while watching. **Settings → Hide channels that don't work** hides them instead.
 - **Series.** Poster grid per category, like Movies. A series opens on its seasons and
   episodes. **Continue** picks up the episode you stopped in, or the next one when you
@@ -127,11 +127,11 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Favourites.** Hold OK, or press **Menu** (☰), on a channel in the guide or a movie to
   add or remove it; favourite channels show a ★. In the player, live TV has a ★ button.
   Favourites appear as the first category in the guide and Movies, and favourite channels
-  in the home page's On now row. If you start a channel from Favourites, Up/Down in the player zaps
+  in the home page's Live now row. If you start a channel from Favourites, Up/Down in the player zaps
   through your favourites.
   Favourites stay in the order you add them. Inside Favourites, hold OK (or press ☰) for
   **Move**, then use the arrows and press OK to place it, or **Remove**. The order applies to
-  the guide, On now and zapping.
+  the guide, Live now and zapping.
 - **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from
