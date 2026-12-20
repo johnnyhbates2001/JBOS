@@ -1,5 +1,6 @@
 package dev.jbos.tv
 
+import dev.jbos.data.repo.GuideLink
 import dev.jbos.tv.di.AppContainer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -68,5 +69,43 @@ class GuideMatchImportTest {
         import()
         assertEquals("newsthree.uk", epgIdOf(1003))
         assertEquals(1, db.guideMatchDao().getAll(TEST_CREDS.accountId).size)
+    }
+
+    @Test
+    fun guideDataByHand_winsOverTheProviderAndMatching_andCanBeUndone() = runBlocking {
+        import()
+        val epg = container.epgRepository
+        // The feed's channel list is kept for the picker.
+        assertEquals(4, epg.feedChannelCount())
+        assertEquals(listOf("sportA.uk", "sportB.uk"), epg.searchFeedChannels("sport").map { it.id })
+        assertEquals(listOf("newsthree.uk"), epg.searchFeedChannels("NEWS 3").map { it.id })
+
+        // News 1 is linked by the provider; pick the feed's "Sport 1" (sportA) by hand instead.
+        assertEquals(GuideLink(GuideLink.Source.PROVIDER, "news1.uk", "News 1"), epg.guideLink(1001))
+        epg.setGuideByHand(1001, "sportA.uk")
+        assertEquals("sportA.uk", epgIdOf(1001))
+        assertEquals(GuideLink(GuideLink.Source.MANUAL, "sportA.uk", "Sport 1"), epg.guideLink(1001))
+
+        // A sync puts the provider's id back; the next import applies the choice again.
+        val db = container.database
+        db.liveStreamDao().upsertAll(listOf(db.liveStreamDao().get(TEST_CREDS.accountId, 1001)!!.copy(epgChannelId = "news1.uk")))
+        import()
+        assertEquals("sportA.uk", epgIdOf(1001))
+        assertEquals("Football", epg.nowNext(listOf("sportA.uk")).first()["sportA.uk"]?.now?.title)
+
+        // "No guide data" on a matched channel: no link, and matching doesn't bring it back.
+        assertEquals(GuideLink.Source.AUTOMATIC, epg.guideLink(1003).source)
+        epg.setGuideByHand(1003, null)
+        assertNull(epgIdOf(1003))
+        import()
+        assertNull(epgIdOf(1003))
+        assertEquals(GuideLink(GuideLink.Source.MANUAL, null, null), epg.guideLink(1003))
+
+        // Undoing: News 1 goes back to the provider's id; News 3 is matched by name again.
+        epg.clearGuideByHand(1001)
+        assertEquals("news1.uk", epgIdOf(1001))
+        epg.clearGuideByHand(1003)
+        import()
+        assertEquals("newsthree.uk", epgIdOf(1003))
     }
 }

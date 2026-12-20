@@ -771,7 +771,9 @@ for live streams (measure on real channels). How long the TV takes to switch.
 **Done when:** a 50 fps channel plays with the TV at 50 Hz and no judder, leaving the player
 returns to the previous mode, and zapping between 50 fps channels doesn't re-switch.
 
-## 42. Pick a channel's guide data by hand `[ ]`
+## 42. Pick a channel's guide data by hand `[x]`
+
+**Done:** 2026-12-20. Commit "Pick a channel's guide data by hand". Room v7 (MIGRATION_6_7): new table guide_feed_channels (the feed's channel ids and names, replaced on each guide import) and guide_matches.providerGuideId (the provider's id a manual link replaces). In the guide, hold OK or ☰ on any channel now opens a channel menu (ChannelMenu: ★ Add to / Remove from Favourites, ↕ Move inside Favourites, Guide data…, Cancel) instead of toggling the favourite at once; item 30's "Add to list…" belongs here too. Guide data… (GuideDataDialog) says where the data comes from (provider, matched by name, chosen by hand, none), searches the feed's channels (starting from the channel's cleaned name), and offers No guide data and, for a manual link, Back to automatic. The dialog closes at once with a toast; EpgRepository.setGuideByHand / clearGuideByHand (run in the app scope) write the manual row, set the channel's guide id at once, and start a guide update so the programmes appear. Each import re-applies manual links after a sync (noting a changed provider id). Tests: GuideMatchImportTest (by hand, after a sync, No guide data, undo), GuideDataDialogTest, DatabaseMigrationTest (v1–6 to 7), LibraryFocusTest updated for the menu. **Still to do:** try on the TV with the real feed (how many feed channels, how fast the search is).
 
 **Why:** automatic matching (item 36) only links unambiguous names. Some channels need a
 person to choose ("BBC One" when the feed has both "BBC One" and "BBC One HD"), and a wrong

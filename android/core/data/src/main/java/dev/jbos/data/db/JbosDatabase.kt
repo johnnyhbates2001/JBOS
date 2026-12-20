@@ -24,8 +24,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GuideMatchEntity::class,
         WatchedEpisodeEntity::class,
         ChannelFailureEntity::class,
+        GuideFeedChannelEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -108,7 +109,18 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        /** 6 → 7: the guide feed's channel list, and the provider's id behind a guide link chosen by hand. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `guide_matches` ADD COLUMN `providerGuideId` TEXT")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `guide_feed_channels` (`accountId` TEXT NOT NULL, `guideId` TEXT NOT NULL, " +
+                        "`displayName` TEXT, PRIMARY KEY(`accountId`, `guideId`))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

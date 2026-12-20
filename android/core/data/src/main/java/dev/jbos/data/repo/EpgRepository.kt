@@ -3,6 +3,7 @@ package dev.jbos.data.repo
 import android.util.Xml
 import androidx.room.withTransaction
 import dev.jbos.data.db.EpgProgrammeEntity
+import dev.jbos.data.db.GuideFeedChannelEntity
 import dev.jbos.data.db.GuideMatchEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.toDomain
@@ -33,6 +34,26 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Where a channel's guide data comes from, for "Guide data…". */
+data class GuideLink(
+    val source: Source,
+    /** The guide id in use; null for none. */
+    val guideId: String?,
+    /** The feed's name for [guideId], when the feed lists it. */
+    val displayName: String?,
+) {
+    enum class Source {
+        /** The provider's own link. */
+        PROVIDER,
+        /** Matched by name (item 36). */
+        AUTOMATIC,
+        /** Chosen by hand; [guideId] null means "No guide data". */
+        MANUAL,
+        /** No guide data. */
+        NONE,
+    }
+}
 
 sealed interface GuideState {
     data object Idle : GuideState
@@ -120,8 +141,18 @@ class EpgRepository(
         val matchDao = db.guideMatchDao()
         val linkDao = db.epgDao() // guide links live in the guide DAO
         // A sync rewrites the channels without their matched guide ids: put them back first.
-        val stored = matchDao.getAll(accountId)
-        stored.forEach { linkDao.setMatchedGuideId(accountId, it.streamId, it.guideId, previous = it.guideId) }
+        // Links chosen by hand replace whatever the provider sent (remembered, for undoing them).
+        val stored = matchDao.getAll(accountId).map { row ->
+            if (!row.manual) {
+                linkDao.setMatchedGuideId(accountId, row.streamId, row.guideId, previous = row.guideId)
+                return@map row
+            }
+            val current = matchDao.currentGuideId(accountId, row.streamId).orEmpty()
+            val updated = if (current != row.guideId) row.copy(providerGuideId = current.ifBlank { null }) else row
+            if (updated != row) matchDao.upsertAll(listOf(updated))
+            matchDao.forceGuideId(accountId, row.streamId, row.guideId.ifBlank { null })
+            updated
+        }
         val wanted = wantedChannelIds(accountId).toHashSet()
         // Visible channels the provider didn't link to the guide: matched by name below.
         val unlinked = visibleLiveCategoryIds().chunked(SQL_CHUNK).flatMap { linkDao.withoutGuideId(accountId, it) }
@@ -170,6 +201,11 @@ class EpgRepository(
         db.withTransaction {
             dao.clear(accountId)
             kept.chunked(BATCH).forEach { dao.insertAll(it) }
+            // The feed's channel list, for picking a channel's guide data by hand.
+            matchDao.clearFeedChannels(accountId)
+            feedChannels.distinctBy { it.id }.chunked(BATCH).forEach { batch ->
+                matchDao.insertFeedChannels(batch.map { GuideFeedChannelEntity(accountId, it.id, it.displayName) })
+            }
             // Replace the automatic matches; manual ones stay.
             val oldAuto = stored.filterNot { it.manual }.associate { it.streamId to it.guideId }
             oldAuto.forEach { (streamId, guideId) -> if (newMatches[streamId] != guideId) linkDao.clearMatchedGuideId(accountId, streamId, guideId) }
@@ -179,6 +215,75 @@ class EpgRepository(
         }
         settings.setEpgImportedAt(accountId, now)
         GuideState.Ready(kept.size, now)
+    }
+
+    // ---------- Guide data chosen by hand (item 42) ----------
+
+    /** Where [streamId]'s guide data comes from now. */
+    suspend fun guideLink(streamId: Long): GuideLink = withContext(Dispatchers.IO) {
+        val accountId = accounts.currentCredentials().accountId
+        val dao = db.guideMatchDao()
+        val row = dao.get(accountId, streamId)
+        val current = dao.currentGuideId(accountId, streamId)?.takeIf { it.isNotBlank() }
+        val (source, id) = when {
+            row?.manual == true -> GuideLink.Source.MANUAL to row.guideId.ifBlank { null }
+            row != null && current == row.guideId -> GuideLink.Source.AUTOMATIC to current
+            current != null -> GuideLink.Source.PROVIDER to current
+            else -> GuideLink.Source.NONE to null
+        }
+        GuideLink(source, id, id?.let { dao.feedChannel(accountId, it)?.displayName })
+    }
+
+    /** How many channels the stored feed list has (0 before the first guide download). */
+    suspend fun feedChannelCount(): Int = withContext(Dispatchers.IO) {
+        db.guideMatchDao().feedChannelCount(accounts.currentCredentials().accountId)
+    }
+
+    /** Feed channels whose name or id contains [query] (ignoring ASCII case), by name. */
+    suspend fun searchFeedChannels(query: String, limit: Int = 50): List<GuideMatcher.FeedChannel> = withContext(Dispatchers.IO) {
+        val words = query.trim()
+        db.guideMatchDao().searchFeedChannels(accounts.currentCredentials().accountId, "%$words%", limit)
+            .map { GuideMatcher.FeedChannel(it.guideId, it.displayName) }
+    }
+
+    /**
+     * Links [streamId] to the feed's [guideId] by hand, or to nothing when null ("No guide data").
+     * It wins over the provider's link and automatic matching, survives syncs, and shows after the
+     * guide update this starts.
+     */
+    suspend fun setGuideByHand(streamId: Long, guideId: String?) {
+        withContext(Dispatchers.IO) {
+            val accountId = accounts.currentCredentials().accountId
+            val dao = db.guideMatchDao()
+            val row = dao.get(accountId, streamId)
+            // The provider's own id, to restore later. Automatic matches only fill empty ids.
+            val providerId = when {
+                row?.manual == true -> row.providerGuideId
+                row != null -> null
+                else -> dao.currentGuideId(accountId, streamId)?.takeIf { it.isNotBlank() }
+            }
+            db.withTransaction {
+                dao.upsertAll(listOf(GuideMatchEntity(accountId, streamId, guideId.orEmpty(), manual = true, providerGuideId = providerId)))
+                dao.forceGuideId(accountId, streamId, guideId)
+            }
+            JbosLog.i(TAG, "Channel $streamId: guide data chosen by hand (${if (guideId == null) "none" else "a feed channel"})")
+        }
+        refresh()
+    }
+
+    /** Undoes a choice made by hand: back to the provider's link, and automatic matching. */
+    suspend fun clearGuideByHand(streamId: Long) {
+        withContext(Dispatchers.IO) {
+            val accountId = accounts.currentCredentials().accountId
+            val dao = db.guideMatchDao()
+            val row = dao.get(accountId, streamId)?.takeIf { it.manual } ?: return@withContext
+            db.withTransaction {
+                dao.delete(accountId, streamId)
+                dao.forceGuideId(accountId, streamId, row.providerGuideId)
+            }
+            JbosLog.i(TAG, "Channel $streamId: guide data back to automatic")
+        }
+        refresh()
     }
 
     private suspend fun visibleLiveCategoryIds(): List<String> =

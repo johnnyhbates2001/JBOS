@@ -31,7 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import dev.jbos.tv.ui.common.FavouriteMenu
+import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MOVE_HINT
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -116,8 +116,11 @@ fun GuideScreen(
     val failedIds by vm.failedIds.collectAsStateWithLifecycle()
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
-    /** Hold OK in Favourites: the menu (with how to remove the row), and the favourite being moved. */
-    var favouriteMenu by remember { mutableStateOf<Pair<Channel, () -> Unit>?>(null) }
+    /** Hold OK on a channel: the menu, with how to add or remove it (the row may disappear), and the favourite being moved. */
+    data class MenuFor(val channel: Channel, val inFavourites: Boolean, val toggleFavorite: () -> Unit)
+    var channelMenu by remember { mutableStateOf<MenuFor?>(null) }
+    var guideDataFor by remember { mutableStateOf<Channel?>(null) }
+    val container = LocalAppContainer.current
     var movingId by remember { mutableStateOf<Long?>(null) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
@@ -269,9 +272,9 @@ fun GuideScreen(
                                 val added = vm.toggleFavorite(channel)
                                 toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
                             }
-                            // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
+                            // Holding OK (or ☰) opens the channel menu: Favourites, Move (in Favourites), Guide data….
                             val toggleFavorite: () -> Unit = {
-                                if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = channel to removeFavorite else removeFavorite()
+                                channelMenu = MenuFor(channel, list.categoryId == Category.FAVORITES_ID, removeFavorite)
                             }
                             val moving = movingId == channel.id
                             GuideRow(
@@ -334,20 +337,40 @@ fun GuideScreen(
     }
     ToastHost(toast)
     }
-    favouriteMenu?.let { (channel, remove) ->
-        FavouriteMenu(
+    channelMenu?.let { menu ->
+        val channel = menu.channel
+        val isFavourite = channel.id in favoriteIds
+        ChannelMenu(
             name = channel.name,
-            onMove = {
-                favouriteMenu = null
-                movingId = channel.id
-                toast.show(MOVE_HINT)
+            actions = listOfNotNull(
+                ChannelMenuAction(if (isFavourite) "Remove from Favourites" else "★ Add to Favourites") {
+                    channelMenu = null
+                    // After the dialog has gone, so focus moves within the guide.
+                    scope.launch { delay(150); menu.toggleFavorite() }
+                },
+                ChannelMenuAction("↕  Move") {
+                    channelMenu = null
+                    movingId = channel.id
+                    toast.show(MOVE_HINT)
+                }.takeIf { menu.inFavourites },
+                ChannelMenuAction("Guide data…") {
+                    channelMenu = null
+                    guideDataFor = channel
+                },
+            ),
+            onDismiss = { channelMenu = null },
+        )
+    }
+    guideDataFor?.let { channel ->
+        GuideDataDialog(
+            channel = channel,
+            epg = container.epgRepository,
+            scope = container.appScope,
+            onDone = { message ->
+                guideDataFor = null
+                toast.show(message)
             },
-            onRemove = {
-                favouriteMenu = null
-                // After the dialog has gone, so focus moves within the guide.
-                scope.launch { delay(150); remove() }
-            },
-            onDismiss = { favouriteMenu = null },
+            onDismiss = { guideDataFor = null },
         )
     }
 }

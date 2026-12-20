@@ -173,6 +173,17 @@ data class SeriesProgressEntity(
 data class GuideMatchEntity(
     val accountId: String,
     val streamId: Long,
+    /** Empty for a manual "No guide data". */
     val guideId: String,
     val manual: Boolean,
+    /** Manual rows: the provider's own guide id they replace, restored when the choice is undone. */
+    val providerGuideId: String? = null,
+)
+
+/** One channel of the guide feed (id and name), kept from the last import for picking by hand. */
+@Entity(tableName = "guide_feed_channels", primaryKeys = ["accountId", "guideId"])
+data class GuideFeedChannelEntity(
+    val accountId: String,
+    val guideId: String,
+    val displayName: String?,
 )

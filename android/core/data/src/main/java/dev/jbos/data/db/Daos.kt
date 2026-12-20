@@ -143,6 +143,39 @@ interface GuideMatchDao {
 
     @Query("DELETE FROM guide_matches WHERE accountId = :accountId AND manual = 0")
     suspend fun deleteAutomatic(accountId: String)
+
+    @Query("SELECT * FROM guide_matches WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun get(accountId: String, streamId: Long): GuideMatchEntity?
+
+    @Query("DELETE FROM guide_matches WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun delete(accountId: String, streamId: Long)
+
+    /** Sets a channel's guide id whatever it was: for links chosen by hand. */
+    @Query("UPDATE live_streams SET epgChannelId = :guideId WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun forceGuideId(accountId: String, streamId: Long, guideId: String?)
+
+    @Query("SELECT epgChannelId FROM live_streams WHERE accountId = :accountId AND streamId = :streamId")
+    suspend fun currentGuideId(accountId: String, streamId: Long): String?
+
+    // ---- The feed's channel list ----
+
+    @Query("DELETE FROM guide_feed_channels WHERE accountId = :accountId")
+    suspend fun clearFeedChannels(accountId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFeedChannels(items: List<GuideFeedChannelEntity>)
+
+    @Query(
+        "SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND (displayName LIKE :pattern OR guideId LIKE :pattern) " +
+            "ORDER BY displayName COLLATE NOCASE LIMIT :limit",
+    )
+    suspend fun searchFeedChannels(accountId: String, pattern: String, limit: Int): List<GuideFeedChannelEntity>
+
+    @Query("SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND guideId = :guideId")
+    suspend fun feedChannel(accountId: String, guideId: String): GuideFeedChannelEntity?
+
+    @Query("SELECT COUNT(*) FROM guide_feed_channels WHERE accountId = :accountId")
+    suspend fun feedChannelCount(accountId: String): Int
 }
 
 @Dao

@@ -49,7 +49,11 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("2  News 2")
 
+        // Menu opens the channel menu (a dialog: click it, as keys go to the activity).
         compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("★ Add to Favourites")
+        compose.awaitText("Guide data…")
+        compose.onNode(hasText("★ Add to Favourites")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitText("★ Added News 2 to Favourites")
         check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.favoriteIds(ContentType.LIVE).first() } == setOf(1002L) })
         check(compose.waitFor(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Favourite")).fetchSemanticsNodes().isNotEmpty() }) // the row's star
@@ -65,7 +69,7 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("2  News 2")
 
-        // In Favourites, Menu offers Move or Remove (a dialog: click it, as keys go to the activity).
+        // In Favourites, the menu also offers Move (a dialog: click it, as keys go to the activity).
         // Removing must leave focus on something in the list area.
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Remove from Favourites")
