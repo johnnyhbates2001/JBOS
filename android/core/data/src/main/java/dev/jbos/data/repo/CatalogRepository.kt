@@ -1,6 +1,7 @@
 package dev.jbos.data.repo
 
 import dev.jbos.data.db.JbosDatabase
+import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.store.PictureMode
@@ -117,10 +118,14 @@ class CatalogRepository(
             Category.CONTINUE_WATCHING_ID ->
                 db.playbackPositionDao().observeMovies(id, CONTINUE_WATCHING_LIMIT)
                     .toCatalog("movies to continue", r, { it.vod.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
-            else ->
-                db.vodStreamDao().observeByCategory(id, categoryId).toCatalog("movies", r, { it.toDomain() }) { items, rules ->
-                    applyItemRules(items, rules).map { it.renamed(rules) }
-                }
+            // One poster per title: the copy picked on its detail page, else one with a poster.
+            else -> combine(db.vodStreamDao().observeByCategory(id, categoryId), r, settings.movieVersionPicks(id)) { rows, rules, picks ->
+                val start = System.nanoTime()
+                val items = applyItemRules(rows.map { it.toDomain() }, rules).map { it.renamed(rules) }
+                TitleDedupe.group(items) { copies ->
+                    copies.firstOrNull { it.id in picks } ?: copies.firstOrNull { it.posterUrl != null } ?: copies.first()
+                }.also { JbosLog.i(TAG, "Loaded ${it.size} movies (${items.size} with copies) in ${JbosLog.msSince(start)} ms") }
+            }.flowOn(Dispatchers.Default)
         }
     }
 
@@ -330,6 +335,36 @@ class CatalogRepository(
         return db.vodStreamDao().get(id, streamId)?.toDomain()?.renamed(rules(id, ContentType.MOVIE).first())
     }
 
+    /**
+     * Every copy of [streamId]'s title (per language, country or quality) in the categories the
+     * user shows, itself included. A movie with no other copies gives a list of one.
+     */
+    suspend fun movieVersions(streamId: Long): List<MovieVersion> {
+        val id = accounts.currentCredentials().accountId
+        val self = db.vodStreamDao().get(id, streamId) ?: return emptyList()
+        val key = TitleDedupe.key(self.name)
+        val visibleCats = categories(ContentType.MOVIE).first().filterNot { it.isVirtual }
+        val cats = visibleCats.associateBy { it.id }
+        val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
+        val r = rules(id, ContentType.MOVIE).first()
+        val copies = db.vodStreamDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+            .filter { it.streamId == streamId || (TitleDedupe.key(it.name) == key && (it.categoryId == null || it.categoryId in cats)) }
+            .let { if (it.none { c -> c.streamId == streamId }) listOf(self) + it else it }
+            // In the order the user sees the categories, then the provider's order within each.
+            .sortedWith(compareBy<VodStreamEntity>({ catOrder[it.categoryId] ?: Int.MAX_VALUE }, { it.sortIndex }))
+        return copies.map { row ->
+            MovieVersion(
+                movie = row.toDomain().renamed(r),
+                label = TitleDedupe.versionLabel(row.name) ?: "Standard",
+                categoryName = row.categoryId?.let { cats[it]?.name },
+            )
+        }
+    }
+
+    /** The user picked [picked] among [versions]: the Movies grid shows that copy for the title from now on. */
+    suspend fun pickMovieVersion(picked: Long, versions: List<MovieVersion>) =
+        settings.pickMovieVersion(accounts.currentCredentials().accountId, picked, versions.map { it.movie.id }.filter { it != picked })
+
     /** Fetches get_vod_info on demand and merges it with what the catalog already knows. */
     suspend fun movieDetails(streamId: Long): MovieDetails {
         val cached = movie(streamId)
@@ -448,11 +483,15 @@ class CatalogRepository(
         const val TAG = "Catalog"
         const val CONTINUE_WATCHING_LIMIT = 30
         const val SEARCH_LIMIT = 40
+        const val VERSION_CANDIDATES = 50
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
     }
 }
+
+/** One copy of a movie title: "IN-CAM" in "Bollywood", say. */
+data class MovieVersion(val movie: Movie, val label: String, val categoryName: String?)
 
 /** Search hits per type, already filtered to what the user can browse. */
 data class SearchResults(

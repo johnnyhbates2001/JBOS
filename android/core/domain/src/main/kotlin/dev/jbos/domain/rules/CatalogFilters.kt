@@ -176,6 +176,35 @@ object TitleDedupe {
         return QualityDedupe.baseKey(s).ifBlank { TitleNormalizer.normalize(name) }
     }
 
+    /**
+     * What tells this copy apart from the others: its provider tags and quality, e.g. "IN-CAM",
+     * "AR-IN-S" or "UK · UHD". Null for an untagged copy.
+     */
+    fun versionLabel(name: String): String? {
+        val tags = mutableListOf<String>()
+        var s = name
+        repeat(2) {
+            leadingTags.forEach { tag ->
+                tag.find(s)?.let { m ->
+                    tags += m.value.trim().trimEnd('|', '-', '–', ':').trim()
+                    s = s.substring(m.range.last + 1)
+                }
+            }
+        }
+        QualityDedupe.detectQuality(s)?.let { tags += it.name }
+        return tags.filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { null }
+    }
+
+    /**
+     * One item per title, at the position of the title's first copy; [pick] chooses which copy
+     * stands for the group.
+     */
+    fun <T : CatalogItem> group(items: List<T>, pick: (List<T>) -> T): List<T> {
+        val groups = LinkedHashMap<String, MutableList<T>>()
+        items.forEach { groups.getOrPut(key(it.name)) { mutableListOf() }.add(it) }
+        return groups.values.map { if (it.size == 1) it[0] else pick(it) }
+    }
+
     /** Keeps the first item of each title (so the newest, when [items] are newest first). */
     fun <T : CatalogItem> distinct(items: Sequence<T>): Sequence<T> = items.distinctBy { key(it.name) }
 }

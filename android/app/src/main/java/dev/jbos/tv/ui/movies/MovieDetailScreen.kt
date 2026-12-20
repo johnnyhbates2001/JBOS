@@ -1,5 +1,7 @@
 package dev.jbos.tv.ui.movies
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,8 @@ fun MovieDetailScreen(
     /** The movie and where to start (0 = beginning). */
     onPlay: (Movie, Long) -> Unit,
     onBack: () -> Unit,
+    /** Another copy of the same title was picked: show its page instead. */
+    onOpenVersion: (Long) -> Unit = {},
 ) {
     val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -182,6 +186,31 @@ fun MovieDetailScreen(
                         selected = isFavorite,
                     )
                     if (state.error != null) JbosButton("Retry details", onClick = vm::load)
+                }
+
+                // Other copies of this title: language, country or quality.
+                if (state.versions.size > 1) {
+                    Text(
+                        "Versions",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = JbosColors.Muted,
+                        modifier = Modifier.padding(top = 20.dp, bottom = 6.dp),
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        state.versions.forEach { version ->
+                            val current = version.movie.id == movie.id
+                            JbosButton(
+                                listOfNotNull(version.label, version.categoryName).joinToString("  ·  "),
+                                onClick = {
+                                    if (!current) {
+                                        vm.pickVersion(version)
+                                        onOpenVersion(version.movie.id)
+                                    }
+                                },
+                                selected = current,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.MovieVersion
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
@@ -25,6 +26,8 @@ data class MovieDetailState(
     val details: MovieDetails? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    /** Every copy of this title (language, country, quality), this one included. */
+    val versions: List<MovieVersion> = emptyList(),
 )
 
 class MovieDetailViewModel(
@@ -50,7 +53,8 @@ class MovieDetailViewModel(
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             val cached = runCatching { repo.movie(streamId) }.getOrNull()
-            _state.update { it.copy(movie = cached) }
+            val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())
+            _state.update { it.copy(movie = cached, versions = versions) }
             try {
                 val details = repo.movieDetails(streamId)
                 _state.update { it.copy(details = details, movie = details.movie, loading = false) }
@@ -58,6 +62,12 @@ class MovieDetailViewModel(
                 _state.update { it.copy(loading = false, error = Format.error(e)) }
             }
         }
+    }
+
+    /** The user chose another copy: the Movies grid shows it for this title from now on. */
+    fun pickVersion(version: MovieVersion) {
+        val versions = _state.value.versions
+        viewModelScope.launch { repo.pickMovieVersion(version.movie.id, versions) }
     }
 
     /** Returns whether the movie is now a favourite. */

@@ -127,6 +127,7 @@ class SettingsStore(context: Context) {
     private fun showSeparatorsKey(accountId: String) = booleanPreferencesKey("show_separators:$accountId")
     // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
     private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
+    private fun versionPicksKey(accountId: String) = stringSetPreferencesKey("movie_version_picks:$accountId")
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
     private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
@@ -152,6 +153,19 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             if (order == SortOrder.PROVIDER) prefs.remove(sortOrderKey(accountId, type))
             else prefs[sortOrderKey(accountId, type)] = order.name
+        }
+    }
+
+    /** Stream ids of the movie copies the user picked on a detail page: they stand for their title in the grid. */
+    fun movieVersionPicks(accountId: String): Flow<Set<Long>> = dataStore.data
+        .map { prefs -> prefs[versionPicksKey(accountId)].orEmpty().mapNotNull { it.toLongOrNull() }.toSet() }
+        .distinctUntilChanged()
+
+    /** Remembers [picked] as the copy to show for its title, forgetting [others] (the same title's other copies). */
+    suspend fun pickMovieVersion(accountId: String, picked: Long, others: Collection<Long>) {
+        dataStore.edit { prefs ->
+            val drop = others.mapTo(HashSet()) { it.toString() }
+            prefs[versionPicksKey(accountId)] = prefs[versionPicksKey(accountId)].orEmpty() - drop + picked.toString()
         }
     }
 

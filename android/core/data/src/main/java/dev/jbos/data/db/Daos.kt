@@ -54,6 +54,10 @@ interface VodStreamDao {
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND streamId = :streamId")
     suspend fun get(accountId: String, streamId: Long): VodStreamEntity?
 
+    /** Candidates for the other copies of a title; the caller checks each one's title key. */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
+    suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<VodStreamEntity>
+
     @Query("SELECT COUNT(*) FROM vod_streams WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 

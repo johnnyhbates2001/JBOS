@@ -143,6 +143,7 @@ private fun JbosNavGraph(container: AppContainer) {
                     )
                 },
                 onBack = { nav.popBackStack() },
+                onOpenVersion = { id -> nav.navigate(MovieDetailRoute(id)) { popUpTo<MovieDetailRoute> { inclusive = true } } },
             )
         }
         composable<SeriesDetailRoute> { entry ->

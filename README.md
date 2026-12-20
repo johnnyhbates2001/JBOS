@@ -89,8 +89,11 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
 - **Search.** Type in Search: matching channels, movies and series appear as you
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
-- **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
-  opened. If details fail to load, you can still press Play.
+- **Movies.** Poster grid per category, with one poster per film even when the provider lists
+  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). The detail
+  screen loads plot, cast and so on when opened (if that fails, you can still press Play)
+  and lists the film's **Versions**. Picking one opens it, and the grid shows that copy from
+  then on. Favourites and resume points stay with the copy you used.
 - **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
   A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
   to Favourites too (Continue watching keeps most recent first).

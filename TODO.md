@@ -209,7 +209,9 @@ household profile).
 
 ---
 
-## 13. One poster per movie, versions on the detail page `[ ]`
+## 13. One poster per movie, versions on the detail page `[x]`
+
+**Done:** 2026-12-20. Movies categories group copies by TitleDedupe.key (TitleDedupe.group). The copy shown is the one picked on a detail page (SettingsStore movie_version_picks), else one with a poster, else the first. Favourites and Continue watching are not grouped (they are per stream). The detail page has a Versions row (CatalogRepository.movieVersions: LIKE on normalizedName, then an exact key check, in visible categories only, ordered by category order). Labels come from TitleDedupe.versionLabel ("IN-CAM", "IN · FHD", "UHD", or "Standard") plus the category name. Picking a version replaces the detail page with that copy's. Decisions: group within a category only, as the open question allowed; series are not grouped. Tests: TitleDedupeTest (labels, group) and MovieVersionsTest.
 
 **Why:** providers list a film once per language, country or quality ("IN - Udta Teer",
 "AR-IN-S - Udta Teer", "IN-CAM - Udta Teer", "... 4K"), so the Movies grid repeats posters.
