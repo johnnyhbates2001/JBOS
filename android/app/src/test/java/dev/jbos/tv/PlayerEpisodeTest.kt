@@ -39,7 +39,7 @@ class PlayerEpisodeTest {
                 JbosTheme { PlayerScreen(route = route, onExit = {}) }
             }
         }
-        compose.awaitFocusOn("Retry", timeoutMs = 15_000) // the fake host can't play
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the fake host can't play; allow for the quiet reconnect attempts
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Intro: not set", 5_000)
         compose.awaitText("Intro ends here")

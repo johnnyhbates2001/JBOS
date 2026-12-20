@@ -81,8 +81,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
   opened. If details fail to load, you can still press Play.
-- **Player.** Errors become readable messages with a Retry button, so a bad stream never
-  crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
+- **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
+  "Reconnecting…") before showing an error. Errors become readable messages with a Retry
+  button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
   Off) and a text size; the choice carries over to the next movie or episode.
 - **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses
   (within 1.5 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts

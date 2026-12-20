@@ -146,14 +146,14 @@ class HomeFocusTest {
 
         // Play: the stream host doesn't exist, so the player must show a readable error, not crash.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.awaitFocusOn("Retry", timeoutMs = 15_000)
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // after the quiet reconnect attempts
         compose.screenshot("05_player_error")
 
         // Up on the error screen zaps to the next channel. Its error panel must come back with
         // Retry focused again: the remote must never end up with nothing focused.
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
-        compose.awaitText("News 6", 20_000) // error panel shows the channel name once tuning fails
-        compose.awaitFocusOn("Retry", timeoutMs = 5_000)
+        compose.awaitText("News 6", 60_000) // error panel shows the channel name once tuning fails
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000)
 
         // Back to the guide: focus returns to the channel we left from.
         back()

@@ -83,7 +83,9 @@ be skipped through. Channels without catch-up behave as today.
 **Open questions:** how far back the guide should show (archive duration vs. guide storage
 on a 1.5 GB device).
 
-## 2. Auto-reconnect when a stream drops `[ ]`
+## 2. Auto-reconnect when a stream drops `[x]`
+
+**Done:** 2026-12-20. Commit "Reconnect quietly when a stream drops". `ReconnectPolicy` (in `PlaybackErrors.kt`) decides; network/IO errors, 5xx/429 and (live only) malformed TS are retried after 1, 2 and 4 s with a "Reconnecting…" label. Not yet tried on the TV with a real dropout.
 
 **Why:** IPTV streams often stall briefly. At the moment that shows an error panel with Retry
 (`PlayerViewModel.onPlayerError` → `PlaybackErrors`).

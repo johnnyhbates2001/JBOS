@@ -301,7 +301,17 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         )
 
         if (state.isBuffering && state.error == null) {
-            CircularProgressIndicator(color = JbosColors.Focused, modifier = Modifier.align(Alignment.Center).size(56.dp))
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = JbosColors.Focused, modifier = Modifier.size(56.dp))
+                if (state.reconnecting) {
+                    Text(
+                        "Reconnecting…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = JbosColors.OnBackground,
+                        modifier = Modifier.padding(top = 16.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
 
         // Live channel banner (bottom).

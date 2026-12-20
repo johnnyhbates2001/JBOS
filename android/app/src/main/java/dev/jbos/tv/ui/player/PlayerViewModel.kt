@@ -15,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -105,6 +106,8 @@ data class PlayerUiState(
     val introEndMs: Long? = null,
     /** Episodes: the "Next episode" pop-up near the end, or null. */
     val nextUp: NextUpUi? = null,
+    /** Reconnecting quietly after the stream dropped (see [ReconnectPolicy]). */
+    val reconnecting: Boolean = false,
 )
 
 /** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
@@ -183,13 +186,31 @@ class PlayerViewModel(
     private var scanJob: Job? = null
     private var playAfterScanCancel = false
 
+    // Quiet reconnects after a dropped stream.
+    private var reconnectAttempts = 0
+    private var reconnectJob: Job? = null
+    private var stableJob: Job? = null
+
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
             when (playbackState) {
-                Player.STATE_READY -> if (mediaSetAt != 0L) {
-                    JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
-                    mediaSetAt = 0L
+                Player.STATE_READY -> {
+                    if (mediaSetAt != 0L) {
+                        JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
+                        mediaSetAt = 0L
+                    }
+                    if (_state.value.reconnecting) {
+                        JbosLog.i(TAG, "Reconnected")
+                        _state.update { it.copy(reconnecting = false) }
+                    }
+                    // Playing smoothly for a while earns the stream its reconnect attempts back.
+                    if (reconnectAttempts > 0 && stableJob?.isActive != true) {
+                        stableJob = viewModelScope.launch {
+                            delay(ReconnectPolicy.STABLE_MS)
+                            reconnectAttempts = 0
+                        }
+                    }
                 }
                 Player.STATE_BUFFERING -> if (mediaSetAt == 0L) JbosLog.i(TAG, "Rebuffering")
                 Player.STATE_ENDED -> {
@@ -224,6 +245,28 @@ class PlayerViewModel(
                 player.prepare()
                 return
             }
+            val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val pause = if (ReconnectPolicy.isRecoverable(error.errorCode, httpCode, _state.value.isLive)) {
+                ReconnectPolicy.delayBefore(reconnectAttempts)
+            } else {
+                null
+            }
+            if (pause != null) {
+                reconnectAttempts++
+                stableJob?.cancel()
+                JbosLog.i(TAG, "Reconnecting (attempt $reconnectAttempts of ${ReconnectPolicy.DELAYS_MS.size}) in $pause ms")
+                _state.update { it.copy(reconnecting = true, isBuffering = true) }
+                reconnectJob?.cancel()
+                reconnectJob = viewModelScope.launch {
+                    delay(pause)
+                    // Live picks up at the live edge; movies and episodes where they stopped.
+                    if (_state.value.isLive) player.seekToDefaultPosition()
+                    player.prepare()
+                    player.play()
+                }
+                return
+            }
+            _state.update { it.copy(reconnecting = false) }
             _state.update { it.copy(error = PlaybackErrors.describe(error, it.isLive), isBuffering = false) }
         }
 
@@ -494,6 +537,10 @@ class PlayerViewModel(
         loggedVideoFormat = null
         resetScrub()
         nextUpDismissed = false
+        reconnectJob?.cancel()
+        stableJob?.cancel()
+        reconnectAttempts = 0
+        _state.update { it.copy(reconnecting = false) }
         _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList(), skipIntro = false, nextUp = null) }
         // Clear any manual audio or subtitle pick from the previous item, then apply the remembered
         // subtitle choice: off, or the same language as last time.
@@ -520,6 +567,8 @@ class PlayerViewModel(
 
     fun retry() {
         JbosLog.i(TAG, "Retry")
+        reconnectJob?.cancel()
+        reconnectAttempts = 0
         mediaSetAt = System.nanoTime()
         _state.update { it.copy(error = null, isBuffering = true) }
         if (player.currentMediaItem == null) {
