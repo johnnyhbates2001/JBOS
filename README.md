@@ -85,6 +85,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
   opened. If details fail to load, you can still press Play.
+- **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
+  A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
+  to Favourites too (Continue watching keeps most recent first).
 - **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
   "Reconnecting…") before showing an error. Errors become readable messages with a Retry
   button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or

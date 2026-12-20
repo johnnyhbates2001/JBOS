@@ -19,6 +19,8 @@ import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.rules.SeparatorRows
+import dev.jbos.domain.rules.SortOrder
+import dev.jbos.domain.rules.Sorting
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.ShowMarkers
 import dev.jbos.domain.rules.TitleDedupe
@@ -59,6 +61,10 @@ class CatalogRepository(
         accountId.flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
 
     private fun rules(accountId: String, type: ContentType): Flow<CatalogRules> = settings.catalogRules(accountId, type)
+
+    /** Favourites keep the order they were added in, unless the user picked a sort. */
+    private fun <T : dev.jbos.domain.CatalogItem> List<T>.sortedForFavourites(rules: CatalogRules): List<T> =
+        if (rules.sortOrder == SortOrder.PROVIDER) this else Sorting.sort(this, rules.sortOrder)
 
     /**
      * Visible categories, after the user's hide rules and renames, with the virtual ones first.
@@ -106,7 +112,7 @@ class CatalogRepository(
         when (categoryId) {
             Category.FAVORITES_ID ->
                 db.favoriteDao().observeMovies(id).toCatalog("favourite movies", r, { it.toDomain() }) { items, rules ->
-                    items.map { it.renamed(rules) }
+                    items.sortedForFavourites(rules).map { it.renamed(rules) }
                 }
             Category.CONTINUE_WATCHING_ID ->
                 db.playbackPositionDao().observeMovies(id, CONTINUE_WATCHING_LIMIT)
@@ -123,7 +129,9 @@ class CatalogRepository(
         val dao = db.seriesDao()
         when (categoryId) {
             Category.FAVORITES_ID ->
-                dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
+                dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
+                    items.sortedForFavourites(rules).map { it.renamed(rules) }
+                }
             Category.CONTINUE_WATCHING_ID ->
                 dao.observeInProgress(id, CONTINUE_WATCHING_LIMIT)
                     .toCatalog("series to continue", r, { it.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
@@ -368,6 +376,10 @@ class CatalogRepository(
     fun stripPrefixes(): Flow<Boolean> = perAccount(false) { settings.stripPrefixes(it) }
 
     fun catalogRules(type: ContentType): Flow<CatalogRules> = perAccount(CatalogRules.Default) { rules(it, type) }
+
+    /** Sorts every category of [type] (Movies or TV Shows) by [order]. */
+    suspend fun setSortOrder(type: ContentType, order: SortOrder) =
+        settings.setSortOrder(accounts.currentCredentials().accountId, type, order)
 
     suspend fun setStripPrefixes(enabled: Boolean) =
         settings.setStripPrefixes(accounts.currentCredentials().accountId, enabled)

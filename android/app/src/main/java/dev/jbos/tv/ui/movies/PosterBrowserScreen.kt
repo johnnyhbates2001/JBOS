@@ -56,6 +56,7 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
+import dev.jbos.domain.rules.SortOrder
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
@@ -91,6 +92,7 @@ fun PosterBrowserScreen(
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val movieList by vm.items.collectAsStateWithLifecycle()
+    val sortOrder by vm.sortOrder.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
 
     val categoryEntry = rememberEntryFocus()
@@ -111,7 +113,7 @@ fun PosterBrowserScreen(
     // through to Android's own focus search, which jumps to the tab bar.
     val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.items.isNotEmpty() }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
-    val posterMemory = rememberFocusMemory(selectedId)
+    val posterMemory = rememberFocusMemory(selectedId, sortOrder)
 
     Box(Modifier.fillMaxSize()) {
         Row(
@@ -164,6 +166,12 @@ fun PosterBrowserScreen(
                     )
                     list.items.isEmpty() -> MessageState(title = "No $noun in this category", message = null)
                     else -> {
+                        LaunchedEffect(list) {
+                            if (vm.scrollToTop) {
+                                gridState.scrollToItem(0)
+                                vm.scrollToTop = false
+                            }
+                        }
                         LaunchedEffect(restoreFocus, restoreKey, list) {
                             if (!restoreFocus) return@LaunchedEffect
                             var restored = false
@@ -178,10 +186,21 @@ fun PosterBrowserScreen(
                             // If neither worked, leave the flag set: HomeScreen then falls back to the tab bar.
                             if (restored) onFocusRestored()
                         }
+                        Column(Modifier.fillMaxSize()) {
+                        // Sort button: Up from the top row of posters. Cycles the order for every category here.
+                        JbosListRow(
+                            onClick = {
+                                val next = vm.cycleSort()
+                                toast.show("Sorted by ${next.label}")
+                            },
+                            modifier = Modifier.padding(top = 12.dp, start = 8.dp).width(300.dp),
+                        ) {
+                            Text("⇅  Sort: ${sortOrder.label}", style = MaterialTheme.typography.titleSmall, color = JbosColors.Muted, maxLines = 1)
+                        }
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(5),
-                            modifier = Modifier.fillMaxSize().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
+                            modifier = Modifier.weight(1f).fillMaxWidth().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
                             // Extra padding so the focus scale-up isn't clipped at the edges.
                             contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
@@ -220,6 +239,7 @@ fun PosterBrowserScreen(
                                 )
                             }
                         }
+                        }
                     }
                 }
             }
@@ -227,6 +247,16 @@ fun PosterBrowserScreen(
         ToastHost(toast)
     }
 }
+
+/** The words shown on the Sort button and in its toast. */
+internal val SortOrder.label: String
+    get() = when (this) {
+        SortOrder.PROVIDER -> "Provider order"
+        SortOrder.NAME -> "A–Z"
+        SortOrder.ADDED_NEWEST -> "Recently added"
+        SortOrder.RATING -> "Rating"
+        SortOrder.YEAR_NEWEST -> "Year"
+    }
 
 @Composable
 internal fun PosterCard(

@@ -438,7 +438,9 @@ Continue watching (it only helps if the provider has the same title).
 **Done when:** watching a movie to the end marks it watched on Trakt, and an episode watched
 elsewhere shows as watched in JBOS.
 
-## 27. Sort and filter in Movies and TV Shows `[ ]`
+## 27. Sort and filter in Movies and TV Shows `[x]`
+
+**Done:** 2026-12-20. ⇅ Sort button above the poster grid (Up from the top row) cycles Provider order · A–Z · Recently added · Rating · Year; stored per section in SettingsStore (sort_order:<type>:<account>) through CatalogRules.sortOrder, so the existing applyItemRules sorting does the work. Favourites follow the chosen sort; Continue watching does not. Focus stays on the button and the grid scrolls back to the top. Decision: the button sits above the grid, not in the category list, because moving up through categories selects them. Still to do: Hide watched, after item 8. Tests: PosterSortTest.
 
 **Why:** categories show in the provider's order only.
 

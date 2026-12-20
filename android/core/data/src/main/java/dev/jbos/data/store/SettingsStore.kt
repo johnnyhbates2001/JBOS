@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.SortOrder
 import dev.jbos.xtream.LiveFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -126,6 +127,7 @@ class SettingsStore(context: Context) {
     private fun showSeparatorsKey(accountId: String) = booleanPreferencesKey("show_separators:$accountId")
     // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
     private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
+    private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
     private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
 
@@ -140,8 +142,18 @@ class SettingsStore(context: Context) {
                 .mapNotNull { runCatching { CategoryFormat.valueOf(it) }.getOrNull() }.toSet(),
             pinnedCategoryIds = prefs[pinnedKey(accountId, type)].toIdList(),
             hideSeparators = prefs[showSeparatorsKey(accountId)] != true,
+            sortOrder = prefs[sortOrderKey(accountId, type)]
+                ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.PROVIDER,
         )
     }.distinctUntilChanged()
+
+    /** How a section's categories are sorted (Movies or TV Shows); provider order is the default and is not stored. */
+    suspend fun setSortOrder(accountId: String, type: ContentType, order: SortOrder) {
+        dataStore.edit { prefs ->
+            if (order == SortOrder.PROVIDER) prefs.remove(sortOrderKey(accountId, type))
+            else prefs[sortOrderKey(accountId, type)] = order.name
+        }
+    }
 
     fun stripPrefixes(accountId: String): Flow<Boolean> = dataStore.data.map { it[stripPrefixesKey(accountId)] == true }
 

@@ -10,6 +10,7 @@ import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
+import dev.jbos.domain.rules.SortOrder
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -35,7 +36,7 @@ data class PosterList(val categoryId: String, val items: List<PosterItem>)
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class PosterBrowserViewModel(
     val type: ContentType,
-    repo: CatalogRepository,
+    private val repo: CatalogRepository,
     private val library: LibraryRepository,
 ) : ViewModel() {
 
@@ -55,6 +56,22 @@ class PosterBrowserViewModel(
             all.mapValues { (_, p) -> p.resumePoint.fraction }.filterValues { it < 0.95f }
         }
         else -> library.resumePoints().map { all -> all.mapValues { (_, p) -> p.fraction } }
+    }
+
+    /** How every category in this section is sorted; remembered per section. */
+    val sortOrder: StateFlow<SortOrder> = repo.catalogRules(type).map { it.sortOrder }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.PROVIDER)
+
+    /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
+    var scrollToTop by mutableStateOf(false)
+
+    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year. */
+    fun cycleSort(): SortOrder {
+        val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
+        lastFocusedId = null
+        scrollToTop = true
+        viewModelScope.launch { repo.setSortOrder(type, next) }
+        return next
     }
 
     private val requestedCategory = MutableStateFlow<String?>(null)
