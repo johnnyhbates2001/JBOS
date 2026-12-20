@@ -14,6 +14,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.platform.LocalView
+import dev.jbos.tv.ui.common.navigationSounds
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LoadingState
@@ -83,7 +92,21 @@ private fun JbosNavGraph(container: AppContainer) {
     val startDestination = start ?: return LoadingState()
 
     val nav = rememberNavController()
-    NavHost(navController = nav, startDestination = startDestination) {
+    val entry by nav.currentBackStackEntryAsState()
+    val inPlayer = entry?.destination?.hasRoute<PlayerRoute>() == true
+    val soundsOn by container.settingsStore.navigationSounds.collectAsState(initial = false)
+    val view = LocalView.current
+    NavHost(
+        navController = nav,
+        startDestination = startDestination,
+        // Menus click softly; the player stays silent (its keys seek and zap).
+        modifier = Modifier.navigationSounds(soundsOn && !inPlayer) { view.playSoundEffect(it) },
+        // A short fade between screens (the default is 700 ms); the player cuts straight in and out.
+        enterTransition = { if (targetState.destination.hasRoute<PlayerRoute>()) EnterTransition.None else fadeIn(tween(SCREEN_FADE_MS)) },
+        exitTransition = { if (targetState.destination.hasRoute<PlayerRoute>()) ExitTransition.None else fadeOut(tween(SCREEN_FADE_MS)) },
+        popEnterTransition = { if (initialState.destination.hasRoute<PlayerRoute>()) EnterTransition.None else fadeIn(tween(SCREEN_FADE_MS)) },
+        popExitTransition = { if (initialState.destination.hasRoute<PlayerRoute>()) ExitTransition.None else fadeOut(tween(SCREEN_FADE_MS)) },
+    ) {
         composable<OnboardingRoute> { entry ->
             val route = entry.toRoute<OnboardingRoute>()
             OnboardingScreen(
@@ -154,6 +177,9 @@ private fun JbosNavGraph(container: AppContainer) {
         }
     }
 }
+
+/** Screen-to-screen fade: quick enough to stay smooth on a Fire TV Stick. */
+private const val SCREEN_FADE_MS = 180
 
 /** Navigate and clear the whole back stack (e.g. after onboarding, Back should exit, not return). */
 private fun NavHostController.resetTo(route: Any) {

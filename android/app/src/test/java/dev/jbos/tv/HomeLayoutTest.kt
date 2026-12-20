@@ -69,7 +69,7 @@ class HomeLayoutTest {
 
         compose.showSection(container, Section.HOME)
         compose.awaitFocusOn("Play", 10_000)
-        compose.awaitText("Drama", 20_000) // slow under the full suite: three flows to load
+        compose.awaitText("Drama", 10_000)
         compose.awaitText("Drama Series 3")
         compose.screenshot("31_home_pinned_category")
         assertTrue(compose.onAllNodes(hasText("Recently added movies")).fetchSemanticsNodes().isEmpty())

@@ -47,6 +47,7 @@ class SettingsStore(context: Context) {
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")
     private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
+    private val navigationSoundsKey = booleanPreferencesKey("navigation_sounds")
     private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
@@ -72,6 +73,13 @@ class SettingsStore(context: Context) {
 
     suspend fun setLivePreviews(enabled: Boolean) {
         dataStore.edit { it[livePreviewsKey] = enabled }
+    }
+
+    /** Soft clicks when moving around the menus (they also follow the TV's own sound setting). On by default. */
+    val navigationSounds: Flow<Boolean> = dataStore.data.map { it[navigationSoundsKey] ?: true }.distinctUntilChanged()
+
+    suspend fun setNavigationSounds(enabled: Boolean) {
+        dataStore.edit { it[navigationSoundsKey] = enabled }
     }
 
     /** The nightly background sync of the catalog and guide. On unless turned off. */

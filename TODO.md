@@ -759,7 +759,7 @@ the app shows a generic error.
 **Done when:** a refused stream with a full connection count shows the clear message.
 Reproduce it on the TV by playing on a second device, with the owner's OK.
 
-## 40. Navigation sounds and polish `[ ]`
+## 40. Navigation sounds and polish `[x]`
 
 **Why:** small touches make the app feel finished, like the Fire TV's own menus.
 
@@ -773,6 +773,19 @@ Reproduce it on the TV by playing on a second device, with the owner's OK.
 
 **Done when:** moving around makes subtle sounds (switchable off), and screen changes animate
 smoothly on the TV.
+
+**Done:** 2026-12-20, "Navigation sounds and quicker screen fades". `ui/common/NavigationSounds.kt`
+has `Modifier.navigationSounds`, which sits on the NavHost. It plays the system effects
+(`View.playSoundEffect`: NAVIGATION_UP/DOWN/LEFT/RIGHT, CLICK for OK) on the first press of
+a key only, so held keys scroll silently. It never plays in the player, and the effects follow
+the TV's own sound setting. Settings → **Navigation sounds** turns it on or off (on by
+default, `SettingsStore.navigationSounds`). The NavHost's default 700 ms crossfade is now
+180 ms, with no animation into or out of the player. Tests: `NavigationSoundsTest`.
+Still to do, on the TV: whether the Fire TV plays the system effects (its sound setting may
+mute them, in which case short bundled sounds would be the fallback), whether any screen
+already clicks on its own (double sounds), and the frame rate of the fades. Sliding between
+rail sections was left out: during a crossfade both sections are on screen and focusable,
+which the focus code doesn't expect.
 
 ## 41. Match the TV's refresh rate to the content `[ ]`
 

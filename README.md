@@ -46,7 +46,10 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   **Search** and **Settings**, with the clock. Moving along the rail switches section
   straight away; Right goes into it. Back inside a section returns to the rail, and Back on
   the rail leaves the app. Dark "glass" look: the focused item turns white or gains a white
-  outline, and the focused artwork fades in, blurred, behind the page.
+  outline, and the focused artwork fades in, blurred, behind the page. Moving and pressing
+  OK make soft clicks, like the Fire TV's own menus (never in the player, and silent while a
+  button is held). Turn them off in **Settings → Navigation sounds**, or with the TV's own
+  sound setting. Screens fade quickly into each other; the player cuts straight in.
 - **Home page.** The app opens on Home. At the top is the newest film with **Play** and
   **Details**. Below are rows, each shown only when it has something in it:
   - **Continue watching**: unfinished movies (with "47 min left") and series in progress.

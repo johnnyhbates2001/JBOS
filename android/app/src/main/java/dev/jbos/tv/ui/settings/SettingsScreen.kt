@@ -75,6 +75,7 @@ fun SettingsScreen(
     var renaming by remember { mutableStateOf<ChannelList?>(null) }
     val follows by vm.follows.collectAsStateWithLifecycle()
     val homeRows by vm.homeRows.collectAsStateWithLifecycle()
+    val navigationSounds by vm.navigationSounds.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
@@ -259,6 +260,14 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
                 JbosButton("Off", onClick = { vm.setLivePreviews(false) }, selected = !livePreviews)
+            }
+        }
+
+        SettingsPanel("Navigation sounds") {
+            Hint("Soft clicks when moving around the menus, never in the player. They also follow the TV's own sound setting.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("On", onClick = { vm.setNavigationSounds(true) }, selected = navigationSounds)
+                JbosButton("Off", onClick = { vm.setNavigationSounds(false) }, selected = !navigationSounds)
             }
         }
 

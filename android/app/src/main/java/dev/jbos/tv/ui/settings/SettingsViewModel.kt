@@ -98,6 +98,12 @@ class SettingsViewModel(
         viewModelScope.launch { catalog.setFollowing(keyword, follow) }
     }
 
+    val navigationSounds: StateFlow<Boolean> = settings.navigationSounds.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setNavigationSounds(enabled: Boolean) {
+        viewModelScope.launch { settings.setNavigationSounds(enabled) }
+    }
+
     val nightlySync: StateFlow<Boolean> = settings.nightlySync.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val lastBackgroundSync: StateFlow<BackgroundSyncRun?> = settings.lastBackgroundSync.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
