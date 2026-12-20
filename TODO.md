@@ -277,7 +277,9 @@ with an on/off switch. Check that Fire OS lets the job run while the TV is in st
 
 **Done when:** the log shows a nightly sync, and new content appears without user action.
 
-## 17. Stream info overlay `[ ]`
+## 17. Stream info overlay `[x]`
+
+**Done:** 2026-12-20. Commit "Stream info panel in the player". A "Stream info" button in the player controls (live and on demand; it reads "Hide stream info" while shown) toggles a panel on the right, between the top and bottom bars: resolution with SD/HD/Full HD/4K, frame rate, video codec, audio codec and channels, the stream's declared bitrate, the player's download speed estimate (AnalyticsListener.onBandwidthEstimate) and dropped of total frames (videoDecoderCounters). PlayerViewModel.toggleStreamInfo refreshes it every second while shown. Formatting is the pure StreamInfo.rows(). Tests: StreamInfoTest and PlayerLiveTest.streamInfo_togglesTheCornerPanel. **Still to do:** check the values on the TV for a live channel and a movie (in tests nothing plays, so every value reads Unknown).
 
 **Why:** to tell which copy of a channel (HD, FHD, 4K, HEVC) actually looks best, and to help
 diagnose stuttering.

@@ -18,6 +18,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
@@ -122,6 +123,8 @@ data class PlayerUiState(
     val previousChannelName: String? = null,
     /** Fit / Zoom / Stretch: per live channel, and one for movies and episodes. */
     val pictureMode: PictureMode = PictureMode.FIT,
+    /** The Info panel (resolution, codecs, dropped frames), while it's shown; null when hidden. */
+    val streamInfo: StreamInfo? = null,
 )
 
 /** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
@@ -338,7 +341,52 @@ class PlayerViewModel(
         }
     }
 
+    /** The latest download speed estimate, for the Info panel. */
+    private var bandwidthBps: Long? = null
+    private val analytics = object : AnalyticsListener {
+        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+            bandwidthBps = bitrateEstimate
+        }
+    }
+    private var streamInfoJob: Job? = null
+
+    /** Shows or hides the Info panel; while shown it is refreshed every second. */
+    fun toggleStreamInfo(): Boolean {
+        if (streamInfoJob?.isActive == true) {
+            streamInfoJob?.cancel()
+            _state.update { it.copy(streamInfo = null) }
+            return false
+        }
+        streamInfoJob = viewModelScope.launch {
+            while (true) {
+                _state.update { it.copy(streamInfo = readStreamInfo()) }
+                delay(1_000)
+            }
+        }
+        return true
+    }
+
+    private fun readStreamInfo(): StreamInfo {
+        val video = player.videoFormat
+        val audio = player.audioFormat
+        val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }
+        fun Int.known() = takeIf { it != MediaFormat.NO_VALUE }
+        return StreamInfo(
+            width = video?.width?.known(),
+            height = video?.height?.known(),
+            frameRate = video?.frameRate?.takeIf { it != MediaFormat.NO_VALUE.toFloat() },
+            videoMime = video?.sampleMimeType,
+            audioMime = audio?.sampleMimeType,
+            audioChannels = audio?.channelCount?.known(),
+            bitrateBps = (video?.bitrate?.known() ?: video?.averageBitrate?.known())?.plus(audio?.bitrate?.known() ?: 0),
+            bandwidthBps = bandwidthBps,
+            droppedFrames = counters?.droppedBufferCount,
+            renderedFrames = counters?.renderedOutputBufferCount,
+        )
+    }
+
     init {
+        player.addAnalyticsListener(analytics)
         viewModelScope.launch {
             online.collect { isOnline ->
                 if (isOnline && waitingForNetwork) {
@@ -941,14 +989,7 @@ class PlayerViewModel(
         val channels = when (f.channelCount) {
             1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; MediaFormat.NO_VALUE -> null; else -> "${f.channelCount} ch"
         }
-        val codec = when (f.sampleMimeType) {
-            "audio/ac3" -> "Dolby Digital"
-            "audio/eac3", "audio/eac3-joc" -> "Dolby Digital+"
-            "audio/mp4a-latm" -> "AAC"
-            "audio/mpeg", "audio/mpeg-L2" -> "MPEG"
-            "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS"
-            else -> null
-        }
+        val codec = StreamInfo.audioCodecName(f.sampleMimeType)?.takeIf { f.sampleMimeType in NAMED_AUDIO }
         return listOfNotNull(name, codec, channels).joinToString(" · ")
     }
 
@@ -972,6 +1013,7 @@ class PlayerViewModel(
         // viewModelScope is already cancelled here, so the last save runs in the app scope.
         saveResumePoint(appScope)
         player.removeListener(listener)
+        player.removeAnalyticsListener(analytics)
         player.release()
     }
 
@@ -981,5 +1023,7 @@ class PlayerViewModel(
         /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
         const val MARKER_TICK_MS = 250L
         const val MIN_INTRO_MARK_MS = 5_000L
+        /** Audio codecs named on the track buttons (others stay unnamed, as before). */
+        val NAMED_AUDIO = setOf("audio/ac3", "audio/eac3", "audio/eac3-joc", "audio/mp4a-latm", "audio/mpeg", "audio/mpeg-L2", "audio/vnd.dts", "audio/vnd.dts.hd")
     }
 }

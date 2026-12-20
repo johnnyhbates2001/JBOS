@@ -86,4 +86,21 @@ class PlayerLiveTest {
         compose.press(KeyEvent.KEYCODE_BACK)
         check(compose.waitFor(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("The headlines.")).fetchSemanticsNodes().isEmpty() })
     }
+
+    @Test
+    fun streamInfo_togglesTheCornerPanel() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("More info")
+        // More info · Audio · Picture · Stream info (no subtitle tracks here).
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 3)
+        compose.awaitFocusOn("Stream info")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("Dropped frames")
+        compose.awaitText("Hide stream info")
+        compose.screenshot("17_stream_info")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Dropped frames")).fetchSemanticsNodes().isEmpty() })
+    }
 }

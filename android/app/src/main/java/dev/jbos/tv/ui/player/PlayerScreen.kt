@@ -453,6 +453,10 @@ fun PlayerScreen(
                     controlsVisible = false
                     infoVisible = true
                 },
+                onStreamInfo = {
+                    lastInteraction = System.currentTimeMillis()
+                    vm.toggleStreamInfo()
+                },
                 onPicture = {
                     lastInteraction = System.currentTimeMillis()
                     val mode = vm.cyclePictureMode()
@@ -490,6 +494,10 @@ fun PlayerScreen(
                 }
                 }
             }
+        }
+        // Stream info, on the right between the top and bottom bars, until turned off again.
+        state.streamInfo?.takeIf { state.error == null }?.let { info ->
+            StreamInfoPanel(info, Modifier.align(Alignment.CenterEnd).padding(end = JbosSpacing.SafeHorizontal))
         }
         PauseScreen(
             visible = pauseScreen && state.error == null,
@@ -580,6 +588,23 @@ private fun ProgrammeInfoPanel(state: PlayerUiState) {
         }
         Spacer(Modifier.height(12.dp))
         Text("Back to close", style = JbosType.Meta, color = JbosPalette.Secondary)
+    }
+}
+
+/** The stream's technical details, in a small corner panel. */
+@Composable
+private fun StreamInfoPanel(info: StreamInfo, modifier: Modifier = Modifier) {
+    GlassPanel(modifier.width(360.dp), strong = true) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Stream info", style = JbosType.BodyStrong)
+            Spacer(Modifier.height(4.dp))
+            for ((label, value) in info.rows()) {
+                Row {
+                    Text(label, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.width(130.dp))
+                    Text(value, style = JbosType.Meta, color = JbosPalette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
@@ -695,10 +720,12 @@ private fun Controls(
     primaryFocus: FocusRequester,
     onTracks: (TrackSection) -> Unit,
     onInfo: () -> Unit,
+    onStreamInfo: () -> Unit,
     onPicture: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
     val pictureLabel = "⛶  ${state.pictureMode.label}"
+    val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
     Bar {
         if (!state.isLive) {
@@ -718,6 +745,7 @@ private fun Controls(
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
+                JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
                 JbosButton(
                     if (state.isFavorite) "Favourite" else "Add to Favourites",
                     onClick = onToggleFavorite,
@@ -738,6 +766,7 @@ private fun Controls(
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
+                JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
                 state.nextEpisodeTitle?.let { next ->
                     JbosButton("Next episode ▸", onClick = player::playNextEpisode)
                     Text(next, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
