@@ -52,7 +52,7 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("★ Added News 2 to Favourites")
         check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.favoriteIds(ContentType.LIVE).first() } == setOf(1002L) })
-        compose.awaitText("★") // the row's star
+        check(compose.waitFor(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Favourite")).fetchSemanticsNodes().isNotEmpty() }) // the row's star
         compose.screenshot("07_favourite_added")
 
         // The Favourites category now lists it.

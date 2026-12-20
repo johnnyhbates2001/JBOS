@@ -10,6 +10,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideState
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Channel
 import dev.jbos.data.repo.epgIds
 import dev.jbos.domain.Category
@@ -49,7 +50,14 @@ class GuideViewModel(
     private val repo: CatalogRepository,
     private val epg: EpgRepository,
     private val library: LibraryRepository,
+    settings: SettingsStore? = null,
 ) : ViewModel() {
+
+    /** Muted preview of the focused channel (off for providers that allow one connection). */
+    val livePreviews: StateFlow<Boolean> = (settings?.livePreviews ?: flowOf(false))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    suspend fun streamUrl(channel: Channel): String = repo.liveStreamUrl(channel.id)
 
     val categories: StateFlow<List<Category>?> = repo.categories(ContentType.LIVE)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)

@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,8 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
@@ -69,8 +66,6 @@ import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.domain.Category
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.layout.ContentScale
-import coil3.compose.AsyncImage
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
@@ -79,8 +74,25 @@ import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
+import dev.jbos.tv.ui.theme.JbosFocus
+import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.JbosIcons
+import dev.jbos.tv.ui.components.LiveBadge
+import dev.jbos.tv.ui.components.ProgressLine
+import dev.jbos.tv.ui.components.focusProgress
+import dev.jbos.tv.ui.components.jbosFocus
+import dev.jbos.tv.ui.player.LivePreviewVideo
+import dev.jbos.tv.ui.player.PreviewWhenSettled
+import dev.jbos.tv.ui.player.rememberLivePreview
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.zIndex
+import androidx.tv.material3.Icon
 
-private val NameWidth = 236.dp
+private val NameWidth = 200.dp
 private val RowHeight = 56.dp
 
 /**
@@ -99,7 +111,7 @@ fun GuideScreen(
     onFocusRestored: () -> Unit,
     onPlay: (Channel, String) -> Unit,
 ) {
-    val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository) }
+    val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository, settingsStore) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val failedIds by vm.failedIds.collectAsStateWithLifecycle()
     val toast = rememberToastState()
@@ -124,6 +136,21 @@ fun GuideScreen(
     // would pick the tab bar. Point it at the row to enter instead.
     val gridEntry = rememberEntryFocus()
     var focusedChannel by remember { mutableStateOf<Channel?>(null) }
+    val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
+
+    // A muted preview of the focused channel, once focus rests on it.
+    val preview = rememberLivePreview()
+    var previewUrl by remember { mutableStateOf<String?>(null) }
+    val previewChannel = focusedChannel?.takeIf { vm.focusInGrid }
+    LaunchedEffect(previewChannel?.id, previewsOn) {
+        previewUrl = if (previewChannel != null && previewsOn) runCatching { vm.streamUrl(previewChannel) }.getOrNull() else null
+    }
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+    val play: (Channel, String) -> Unit = { channel, categoryId ->
+        preview.stop() // free the provider connection before the full-screen player opens
+        previewUrl = null
+        onPlay(channel, categoryId)
+    }
 
     val cats = categories
     when {
@@ -140,10 +167,10 @@ fun GuideScreen(
     val rowMemory = rememberFocusMemory(selectedId)
 
     Box(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp)) {
+    Row(Modifier.fillMaxSize().padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal)) {
         LazyColumn(
             state = categoryListState,
-            modifier = Modifier.width(240.dp).fillMaxHeight().restoreFocus(categoryMemory) { categoryEntry.orDefault() },
+            modifier = Modifier.width(200.dp).fillMaxHeight().restoreFocus(categoryMemory) { categoryEntry.orDefault() },
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -164,12 +191,12 @@ fun GuideScreen(
                         .entryFocus(categoryEntry, active = isSelected)
                         .entryFocus(entry, active = isSelected && !vm.focusInGrid),
                 ) {
-                    Text(category.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(category.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(16.dp))
 
         Column(Modifier.weight(1f).fillMaxHeight().padding(top = 16.dp)) {
             val list = channelList
@@ -178,7 +205,10 @@ fun GuideScreen(
             // Details of the highlighted programme.
             run {
                 InfoPanel(
-                    channel = focusedChannel?.takeIf { vm.focusInGrid },
+                    channel = previewChannel,
+                    failed = previewChannel?.id?.let { it in failedIds } == true,
+                    previewsOn = previewsOn,
+                    video = { LivePreviewVideo(preview) },
                     programme = focusedChannel?.epgChannelId?.let { id -> vm.programmeAtCursor(currentPage?.programmes?.get(id)) },
                     status = when {
                         guideState is GuideState.Updating -> if (noGuide) "Downloading the TV guide…" else "Updating the guide…"
@@ -254,7 +284,7 @@ fun GuideScreen(
                                 loading = currentPage == null,
                                 windowStartMs = windowStart,
                                 highlighted = if (focused) vm.programmeAtCursor(programmes) else null,
-                                onClick = { onPlay(channel, list.categoryId) },
+                                onClick = { play(channel, list.categoryId) },
                                 modifier = Modifier
                                     .onFocusChanged {
                                         focused = it.isFocused
@@ -322,37 +352,76 @@ fun GuideScreen(
     }
 }
 
+/** The focused channel: a muted preview, and the programme under the cursor. */
 @Composable
-private fun InfoPanel(channel: Channel?, programme: EpgProgramme?, status: String?) {
-    val dim = LocalContentColor.current.copy(alpha = 0.7f)
-    Column(Modifier.fillMaxWidth().height(96.dp).padding(bottom = 8.dp)) {
+private fun InfoPanel(
+    channel: Channel?,
+    failed: Boolean,
+    previewsOn: Boolean,
+    video: @Composable () -> Unit,
+    programme: EpgProgramme?,
+    status: String?,
+) {
+    Row(Modifier.fillMaxWidth().height(112.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (channel == null) {
-            Text("TV guide", style = MaterialTheme.typography.titleLarge)
-            Text(status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) to add it to Favourites.", style = MaterialTheme.typography.bodySmall, color = dim)
-            return@Column
+            Column(Modifier.weight(1f)) {
+                Text("Live TV", style = JbosType.Headline)
+                Text(
+                    status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) to add it to Favourites.",
+                    style = JbosType.Body,
+                    color = JbosPalette.Secondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            return@Row
         }
-        Text(
-            programme?.title ?: channel.name,
-            style = MaterialTheme.typography.titleLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            listOfNotNull(channel.name, programme?.let { Format.timeRange(it.startMs, it.stopMs) }, status).joinToString("  ·  "),
-            style = MaterialTheme.typography.labelMedium,
-            color = dim,
-            maxLines = 1,
-        )
-        programme?.description?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier.size(width = PreviewWidth, height = 102.dp).clip(JbosShapes.Panel).background(JbosPalette.PanelHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 84.dp, height = 52.dp))
+            if (previewsOn && !failed) video()
+            LiveBadge(Modifier.align(Alignment.TopStart).padding(6.dp))
+        }
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                programme?.title ?: channel.name,
+                style = JbosType.Headline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(channel.name.takeIf { programme != null }, programme?.let { Format.timeRange(it.startMs, it.stopMs) }, status ?: "No programme information".takeIf { programme == null }).joinToString("  ·  "),
+                style = JbosType.Meta,
+                color = JbosPalette.Secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            val now = System.currentTimeMillis()
+            if (programme != null && now in programme.startMs until programme.stopMs) {
+                ProgressLine(
+                    (now - programme.startMs).toFloat() / (programme.stopMs - programme.startMs),
+                    Modifier.padding(top = 6.dp).width(220.dp),
+                    color = JbosPalette.Live,
+                )
+            }
+            programme?.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
 }
 
+/** 16:9 beside the panel's height. */
+private val PreviewWidth = 182.dp
+
 @Composable
 private fun TimeRuler(windowStartMs: Long) {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Spacer(Modifier.width(NameWidth))
+        Spacer(Modifier.width(NameWidth + 8.dp))
         BoxWithConstraints(Modifier.weight(1f)) {
             val slots = (GuideViewModel.WINDOW_MS / GuideViewModel.SLOT_MS).toInt()
             for (i in 0 until slots) {
@@ -361,7 +430,7 @@ private fun TimeRuler(windowStartMs: Long) {
                 val day = if (i == 0 || Format.time(at) == "00:00") Format.relativeDay(at) else null
                 Text(
                     if (day != null) "$day ${Format.time(at)}" else Format.time(at),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = JbosType.Meta,
                     color = JbosPalette.Secondary,
                     modifier = Modifier.offset(x = maxWidth * i / slots).padding(start = 6.dp),
                 )
@@ -371,15 +440,19 @@ private fun TimeRuler(windowStartMs: Long) {
     }
 }
 
-/** A thin line at the current time, when it is inside the window. */
+/** A thin red line at the current time, when it is inside the window. */
 @Composable
 private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.NowMarker(windowStartMs: Long, modifier: Modifier) {
     val fraction = (System.currentTimeMillis() - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS
     if (fraction in 0f..1f) {
-        Box(modifier.offset(x = maxWidth * fraction).width(2.dp).background(JbosPalette.Text))
+        Box(modifier.offset(x = maxWidth * fraction).width(2.dp).background(JbosPalette.Live))
     }
 }
 
+/**
+ * One channel: a channel cell that turns white when focused, then its programmes on the time
+ * axis. The programme under the time cursor is highlighted in the focused row.
+ */
 @Composable
 private fun GuideRow(
     channel: Channel,
@@ -396,42 +469,58 @@ private fun GuideRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.fillMaxWidth().height(RowHeight),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        interactionSource = interaction,
+        modifier = modifier.fillMaxWidth().height(RowHeight).zIndex(if (focused) 1f else 0f),
+        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
+        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.Transparent,
-            contentColor = JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.PanelHigh,
+            contentColor = JbosPalette.Text,
+            focusedContainerColor = Color.Transparent,
             focusedContentColor = JbosPalette.Text,
         ),
     ) {
-        Row(Modifier.fillMaxSize().alpha(if (notWorking) 0.45f else 1f), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.width(NameWidth).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(4.dp)).background(JbosPalette.PanelHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    channel.logoUrl?.let {
-                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
-                    }
-                }
+        Row(
+            Modifier.fillMaxSize().alpha(if (notWorking) 0.45f else 1f),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val onCell = if (focused) JbosPalette.OnFocus else JbosPalette.Text
+            Row(
+                Modifier
+                    .width(NameWidth)
+                    .fillMaxHeight()
+                    .jbosFocus(JbosFocus.Row, p, JbosShapes.Row)
+                    .clip(JbosShapes.Row)
+                    .background(if (focused || moving) JbosPalette.Focus else JbosPalette.GlassFill)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 44.dp, height = 28.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = JbosType.BodyStrong,
+                    color = if (focused || moving) JbosPalette.OnFocus else onCell,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (notWorking) Text("✕ ", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Error)
-                if (moving) Text("↕ ", style = MaterialTheme.typography.titleSmall, color = JbosPalette.Text)
-                if (isFavorite) Text("★", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Text)
+                if (notWorking) Text("✕ ", style = JbosType.Meta, color = JbosPalette.Error)
+                if (moving) Text("↕ ", style = JbosType.BodyStrong, color = JbosPalette.OnFocus)
+                if (isFavorite) Icon(
+                    JbosIcons.Star,
+                    contentDescription = "Favourite",
+                    tint = if (focused || moving) JbosPalette.OnFocus else JbosPalette.Secondary,
+                    modifier = Modifier.size(14.dp),
+                )
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp)) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 val windowEnd = windowStartMs + GuideViewModel.WINDOW_MS
                 val visible = programmes.orEmpty().filter { it.stopMs > windowStartMs && it.startMs < windowEnd }
                 if (visible.isEmpty()) {
@@ -441,34 +530,42 @@ private fun GuideRow(
                             loading -> ""
                             else -> "No listings for this time"
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalContentColor.current.copy(alpha = 0.5f),
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp),
+                        style = JbosType.Meta,
+                        color = JbosPalette.Tertiary,
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
                     )
                 }
-                for (p in visible) {
-                    val start = maxOf(p.startMs, windowStartMs)
-                    val end = minOf(p.stopMs, windowEnd)
+                val now = System.currentTimeMillis()
+                for (prog in visible) {
+                    val start = maxOf(prog.startMs, windowStartMs)
+                    val end = minOf(prog.stopMs, windowEnd)
                     val x = maxWidth * ((start - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS)
                     val w = maxWidth * ((end - start).toFloat() / GuideViewModel.WINDOW_MS)
-                    val isHighlighted = highlighted != null && p.startMs == highlighted.startMs
+                    val isHighlighted = highlighted != null && prog.startMs == highlighted.startMs
+                    val isNow = now in prog.startMs until prog.stopMs
                     Box(
                         Modifier
                             .offset(x = x)
                             .width(w)
                             .fillMaxHeight()
-                            .padding(end = 2.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isHighlighted) JbosPalette.Focus else JbosPalette.Panel),
+                            .padding(end = 3.dp)
+                            .clip(JbosShapes.Row)
+                            .background(
+                                when {
+                                    isHighlighted -> Color.White.copy(alpha = 0.28f)
+                                    isNow -> Color.White.copy(alpha = 0.12f)
+                                    else -> JbosPalette.GlassFill.copy(alpha = 0.06f)
+                                },
+                            )
+                            .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
-                            p.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isHighlighted) JbosPalette.OnFocus else LocalContentColor.current,
+                            prog.title,
+                            style = if (isNow || isHighlighted) JbosType.BodyStrong else JbosType.Body,
+                            color = if (isNow || isHighlighted) JbosPalette.Text else JbosPalette.Secondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp),
                         )
                     }
                 }
