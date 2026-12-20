@@ -942,7 +942,23 @@ the background without slowing browsing, with tests for the genre mapping.
 
 **Done when:** after an update and a restart, the JBOS tile shows its picture.
 
-## 45. Live channel logos look squished `[ ]`
+## 45. Live channel logos look squished `[~]`
+
+**Partly done (commit "Logos fill their box, uncropped"):**
+- Found on the TV (December 2026): the logos are squashed **in the provider's files**. Most
+  come from its image host as square images with wide logos squeezed into them ("V sport
+  ULTRAHD", Eleven Sports). JBOS draws them at their own shape, so it can't undo that.
+- `ChannelLogo` now fills its box (no 4 dp padding), and the grey panel with initials only
+  shows while loading or when there is no logo. Live now on Home shows the last channel's
+  logo whole in the middle of the card instead of cropping it.
+
+**Left:** a better logo source. Options: the guide feed's `<icon>` (the XMLTV parser already
+reads it, but it isn't stored), or a public logo set matched by channel name. Check with the
+owner which channels look worst before choosing.
+
+**Also seen:** in the guide, one channel (Eleven Sports, Favourites) drew two overlapping
+programmes at once, so the titles printed over each other. Overlapping guide entries should
+be trimmed so each slot shows one programme.
 
 **Why:** channel logos look squashed and out of shape across the app.
 

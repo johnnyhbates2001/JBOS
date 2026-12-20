@@ -569,6 +569,7 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: (
             title = item.channel.name,
             imageUrl = item.channel.logoUrl,
             subtitle = "Live",
+            isLogo = true,
             onClick = onClick,
             onLongClick = onLongClick,
             modifier = modifier,
