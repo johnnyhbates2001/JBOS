@@ -6,7 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.epgIds
+import dev.jbos.domain.NowNext
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
@@ -28,7 +31,7 @@ import kotlinx.coroutines.launch
 data class ChannelList(val categoryId: String, val channels: List<Channel>)
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class LiveViewModel(repo: CatalogRepository, private val library: LibraryRepository) : ViewModel() {
+class LiveViewModel(repo: CatalogRepository, private val library: LibraryRepository, epg: EpgRepository) : ViewModel() {
 
     /** null while loading. Eagerly shared so returning from the player shows data instantly. */
     val categories: StateFlow<List<Category>?> = repo.categories(ContentType.LIVE)
@@ -64,6 +67,13 @@ class LiveViewModel(repo: CatalogRepository, private val library: LibraryReposit
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** What's on now and next, by guide id, for the channels on screen. Empty without a guide. */
+    val nowNext: StateFlow<Map<String, NowNext>> = channels
+        .map { it?.channels?.epgIds().orEmpty() }
+        .distinctUntilChanged()
+        .flatMapLatest { ids -> epg.nowNext(ids) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** Last item that had focus: restored after returning from the player/details, and the tab's
      * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */

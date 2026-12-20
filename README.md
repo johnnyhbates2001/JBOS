@@ -37,12 +37,27 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 
 - **Onboarding.** Enter server URL, username and password. JBOS checks them with the
   provider (`player_api.php`) and shows account status, expiry date and max connections.
-- **Sync.** Live and movie categories and streams are downloaded into a local database,
-  with progress. If a sync fails, the previous catalog is kept.
-- **Home** with a top tab bar: Live · Movies · Series (coming later) · Settings. Dark theme,
-  and the focused item scales up.
+- **Sync.** Live, movie and series categories and streams are downloaded into a local
+  database, with progress. If a sync fails, the previous catalog is kept. (If only the
+  series step fails, Live TV and Movies still update.)
+- **Home** with a top tab bar: Live · Guide · Movies · Series · Search · Settings. Dark
+  theme, and the focused item scales up.
 - **Live TV.** Categories on the left, channels on the right. OK plays full screen.
-  While watching, **Up/Down** (or CH+/CH−) changes channel within the category.
+  While watching, **Up/Down** (or CH+/CH−) changes channel within the category. When the
+  provider has a TV guide, each channel shows what's on now (with a progress bar) and
+  next, and so does the player's channel banner.
+- **TV guide.** The **Guide** tab shows channels against a 2-hour timeline, by category.
+  Up/Down changes channel, Left/Right steps through programmes (the timeline slides
+  along), and OK plays the channel. The guide downloads after each sync and when it is
+  more than 12 hours old. It only keeps the channels in the categories you show, plus
+  your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
+  shows when it last updated and can update it now.
+- **Series.** Poster grid per category, like Movies. A series opens on its seasons and
+  episodes. **Continue** picks up the episode you stopped in, or the next one when you
+  finished it. When an episode ends, the next one starts by itself, and the player has
+  a **Next episode** button. Series you're watching appear under "Continue watching".
+- **Search.** Type in the Search tab: matching channels, movies and series appear as you
+  type, in one row each. Recent searches are kept. Hidden categories aren't searched.
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
   opened. If details fail to load, you can still press Play.
 - **Player.** Errors become readable messages with a Retry button, so a bad stream never
@@ -63,6 +78,12 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Tennis…) and untagged categories (NETFLIX, DISNEY+…) stay. **Show all** undoes
   everything. Settings can also remove country tags from names, so `UK| SPORTS ᴴᴰ` shows
   as `SPORTS ᴴᴰ` and `UK: Sky News` as `Sky News`.
+- **Duplicate categories.** Many providers repeat categories in other formats
+  (`GENERAL ʰᵉᵛᶜ`, `SPORT SD`). **Settings → Categories** can hide all HEVC copies or all
+  SD copies at once. Copies are hidden rather than merged, because they often carry
+  different channels. Heading rows such as `##### NEWS #####` are hidden by default
+  (also a setting). In the category manager, hold OK (or press ☰) on a category to
+  **pin** it to the top of the list.
 
 ## Building
 
@@ -210,6 +231,6 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 
 ## Roadmap
 
-- **Next:** series, EPG/TV guide, search, more category rules (custom regex renames,
-  dedupe, sort), a home "OS" layer, and sync with the Pi server and PWA.
+- **Next:** more category rules (custom regex renames, sort), catch-up TV for channels
+  with an archive, a home "OS" layer, and sync with the Pi server and PWA.
 - The database and rules engine already have hooks for these; see the architecture doc.

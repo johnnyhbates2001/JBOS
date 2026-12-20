@@ -7,6 +7,8 @@ import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFilter
+import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.CategoryFormats
 import dev.jbos.domain.rules.CategoryGroups
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.isGroupHidden
@@ -36,6 +38,10 @@ data class CategoryUi(
     val hidden: Boolean,
     /** Hidden because its group is, not by itself. */
     val hiddenByGroup: Boolean,
+    /** Hidden because copies in this format are hidden in Settings. */
+    val hiddenByFormat: CategoryFormat? = null,
+    /** Pinned to the top of the category list. */
+    val pinned: Boolean = false,
 )
 
 data class ManagerState(
@@ -83,6 +89,13 @@ class CategoryManagerViewModel(
         viewModelScope.launch { repo.setCategoryHidden(type, item.category.id, !item.hidden) }
     }
 
+    /** Pins the category to the top of the list, or unpins it. Returns whether it is now pinned. */
+    fun togglePin(item: CategoryUi): Boolean {
+        val pin = !item.pinned
+        viewModelScope.launch { repo.setPinned(type, item.category.id, pin) }
+        return pin
+    }
+
     fun showAll() {
         viewModelScope.launch { repo.showAllCategories(type) }
     }
@@ -95,6 +108,8 @@ class CategoryManagerViewModel(
                 displayName = NameCleaner.clean(cat.rawName, rules.renameRules),
                 hidden = CategoryFilter.isHidden(cat, rules),
                 hiddenByGroup = byGroup,
+                hiddenByFormat = CategoryFormats.of(cat.rawName).firstOrNull { it in rules.hiddenFormats },
+                pinned = cat.id in rules.pinnedCategoryIds,
             )
         }
         // Groups in the provider's order of first appearance.

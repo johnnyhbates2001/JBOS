@@ -45,7 +45,7 @@ class LibraryFocusTest {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
                     HomeScreen(
-                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onChangeAccount = {},
+                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onOpenSeries = {}, onChangeAccount = {},
                         onResync = {}, onManageCategories = {}, onSignedOut = {},
                     )
                 }
@@ -87,7 +87,7 @@ class LibraryFocusTest {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
                     HomeScreen(
-                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onChangeAccount = {},
+                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onOpenSeries = {}, onChangeAccount = {},
                         onResync = {}, onManageCategories = {}, onSignedOut = {},
                     )
                 }

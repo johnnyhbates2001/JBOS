@@ -48,7 +48,7 @@ class HomeFocusTest {
                 JbosTheme {
                     HomeScreen(
                         onPlayChannel = { channel, _ -> played = channel },
-                        onOpenMovie = {},
+                        onOpenMovie = {}, onOpenSeries = {},
                         onChangeAccount = {},
                         onResync = {},
                         onManageCategories = {},
@@ -109,14 +109,14 @@ class HomeFocusTest {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
-                    HomeScreen(onPlayChannel = { _, _ -> }, onOpenMovie = { opened = it }, onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = {})
+                    HomeScreen(onPlayChannel = { _, _ -> }, onOpenMovie = { opened = it }, onOpenSeries = {}, onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = {})
                 }
             }
         }
         compose.awaitFocusOn("Live")
 
-        // Moving across tabs switches content immediately.
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        // Moving across tabs switches content immediately (Live, Guide, Movies…).
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 2)
         compose.awaitFocusOn("Movies")
         compose.awaitText("Action Movie 1 (2011)", 5_000)
 
@@ -137,7 +137,7 @@ class HomeFocusTest {
         // Settings tab renders and stays reachable.
         back()
         compose.awaitFocusOn("Movies")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 2)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 3) // Series, Search, Settings
         compose.awaitFocusOn("Settings")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Refresh")

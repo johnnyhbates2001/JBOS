@@ -52,7 +52,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Category
-import dev.jbos.domain.Movie
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.PosterItem
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
@@ -65,24 +66,29 @@ import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.theme.JbosColors
 
-/** Movies: categories on the left, poster grid on the right. Selecting a poster opens details. */
+/**
+ * Movies or series: categories on the left, poster grid on the right. Selecting a poster opens
+ * its detail screen.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun MoviesScreen(
+fun PosterBrowserScreen(
+    type: ContentType,
     entry: EntryFocus,
     restoreFocus: Boolean,
     /** Changes each time Home is shown again; re-triggers the restore attempt. */
     restoreKey: Int,
     onFocusRestored: () -> Unit,
-    onOpen: (Movie) -> Unit,
+    onOpen: (PosterItem) -> Unit,
 ) {
-    val vm = jbosViewModel { MoviesViewModel(catalogRepository, libraryRepository) }
+    val vm = jbosViewModel(key = "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
-    val resumePoints by vm.resumePoints.collectAsStateWithLifecycle()
+    val progress by vm.progress.collectAsStateWithLifecycle()
+    val noun = if (type == ContentType.SERIES) "series" else "movies"
     val toast = rememberToastState()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
-    val movieList by vm.movies.collectAsStateWithLifecycle()
+    val movieList by vm.items.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
 
     val categoryEntry = rememberEntryFocus()
@@ -93,14 +99,14 @@ fun MoviesScreen(
     when {
         cats == null -> return LoadingState()
         cats.isEmpty() -> return MessageState(
-            title = "No movies",
-            message = "Your provider returned no movie categories. Try syncing again from Settings.",
+            title = "No $noun",
+            message = "Your provider returned no $noun categories. Try syncing again from Settings.",
         )
     }
 
     // While the grid is loading or empty there is nothing to move to. Without this, Right falls
     // through to Android's own focus search, which jumps to the tab bar.
-    val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.movies.isNotEmpty() }
+    val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.items.isNotEmpty() }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
 
     Box(Modifier.fillMaxSize()) {
@@ -147,16 +153,16 @@ fun MoviesScreen(
                 val list = movieList
                 when {
                     list == null || list.categoryId != selectedId -> LoadingState()
-                    list.movies.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
-                        title = "No favourite movies yet",
-                        message = "Hold Select (or press ≡ Menu) on a movie to add it here.",
+                    list.items.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
+                        title = "No favourite $noun yet",
+                        message = "Hold Select (or press ≡ Menu) on a poster to add it here.",
                     )
-                    list.movies.isEmpty() -> MessageState(title = "No movies in this category", message = null)
+                    list.items.isEmpty() -> MessageState(title = "No $noun in this category", message = null)
                     else -> {
                         LaunchedEffect(restoreFocus, restoreKey, list) {
                             if (!restoreFocus) return@LaunchedEffect
                             var restored = false
-                            val index = list.movies.indexOfFirst { it.id == vm.lastFocusedMovieId }
+                            val index = list.items.indexOfFirst { it.id == vm.lastFocusedId }
                             if (index >= 0) {
                                 val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
                                 if (!visible) gridState.scrollToItem(index)
@@ -176,12 +182,12 @@ fun MoviesScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp),
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                         ) {
-                            itemsIndexed(list.movies, key = { _, m -> m.id }) { index, movie ->
+                            itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
                                 val toggleFavorite = {
                                     if (list.categoryId == Category.FAVORITES_ID) {
                                         // The poster is about to disappear: move focus off it first.
                                         when {
-                                            index < list.movies.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                            index < list.items.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
                                             index > 0 -> focusManager.moveFocus(FocusDirection.Left)
                                             else -> categoryEntry.tryFocus()
                                         }
@@ -192,19 +198,19 @@ fun MoviesScreen(
                                 PosterCard(
                                     movie = movie,
                                     isFavorite = movie.id in favoriteIds,
-                                    progress = resumePoints[movie.id]?.fraction,
+                                    progress = progress[movie.id],
                                     onClick = { onOpen(movie) },
                                     onLongClick = toggleFavorite,
                                     modifier = Modifier
                                         .onFocusChanged {
                                             if (it.hasFocus) {
-                                                vm.lastFocusedMovieId = movie.id
+                                                vm.lastFocusedId = movie.id
                                                 vm.focusInGrid = true
                                             }
                                         }
                                         .entryFocus(firstPosterEntry, active = index == 0)
-                                        .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedMovieId)
-                                        .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedMovieId),
+                                        .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedId)
+                                        .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedId),
                                 )
                             }
                         }
@@ -217,8 +223,8 @@ fun MoviesScreen(
 }
 
 @Composable
-private fun PosterCard(
-    movie: Movie,
+internal fun PosterCard(
+    movie: PosterItem,
     isFavorite: Boolean,
     /** How far through the movie the resume point is, or null if there is none. */
     progress: Float?,

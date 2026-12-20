@@ -108,6 +108,10 @@ data class XtreamSeriesInfo(
     val genre: String?,
     val seasons: List<XtreamSeason>,
     val episodes: List<XtreamEpisode>,
+    val cast: String? = null,
+    val releaseDate: String? = null,
+    val rating: Double? = null,
+    val backdropUrls: List<String> = emptyList(),
 )
 
 data class XtreamSeason(

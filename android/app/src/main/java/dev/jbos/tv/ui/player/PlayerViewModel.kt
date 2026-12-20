@@ -19,14 +19,19 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Channel
+import dev.jbos.domain.Episode
+import dev.jbos.domain.NowNext
+import dev.jbos.domain.SeriesDetails
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +39,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -61,6 +68,10 @@ data class PlayerUiState(
     val audioTracks: List<AudioTrackOption> = emptyList(),
     /** Live: whether the current channel is a favourite. */
     val isFavorite: Boolean = false,
+    /** Live: what's on the current channel now and next, from the TV guide. */
+    val nowNext: NowNext? = null,
+    /** Episodes: the title of the next episode, when there is one. */
+    val nextEpisodeTitle: String? = null,
 )
 
 /**
@@ -68,11 +79,13 @@ data class PlayerUiState(
  * released exactly once, in [onCleared], when the player screen leaves the back stack.
  */
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModel(
     context: Context,
     private val route: PlayerRoute,
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
+    private val epg: EpgRepository,
     httpClient: OkHttpClient,
     /** Outlives this ViewModel: the final resume point is saved after the player screen closes. */
     private val appScope: CoroutineScope,
@@ -97,6 +110,24 @@ class PlayerViewModel(
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
+    /** Episodes: the episode playing, and the series details (loaded in the background) for "next". */
+    private var episode: Episode? = if (route.kind == PlayerKind.EPISODE) {
+        Episode(
+            id = route.streamId,
+            seriesId = route.seriesId,
+            season = route.season,
+            number = route.episodeNumber.takeIf { it >= 0 },
+            title = route.title.orEmpty(),
+            containerExtension = route.containerExtension,
+            durationSecs = null,
+            plot = null,
+            imageUrl = null,
+        )
+    } else {
+        null
+    }
+    private var seriesDetails: SeriesDetails? = null
+
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
     private var tuneJob: Job? = null
@@ -117,7 +148,15 @@ class PlayerViewModel(
                 Player.STATE_ENDED -> {
                     JbosLog.i(TAG, "Playback ended")
                     // Watched to the end: nothing left to resume.
-                    if (route.kind == PlayerKind.MOVIE) viewModelScope.launch { library.clearPosition(route.streamId) }
+                    when (route.kind) {
+                        PlayerKind.MOVIE -> viewModelScope.launch { library.clearPosition(route.streamId) }
+                        PlayerKind.EPISODE -> episode?.let { ep ->
+                            val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
+                            viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
+                            playNextEpisode()
+                        }
+                        PlayerKind.LIVE -> Unit
+                    }
                 }
                 else -> Unit
             }
@@ -151,7 +190,7 @@ class PlayerViewModel(
         player.addListener(listener)
         player.playWhenReady = true
         viewModelScope.launch { start() }
-        if (route.kind == PlayerKind.MOVIE) {
+        if (route.kind != PlayerKind.LIVE) {
             // Save the resume point regularly too, in case the app is killed mid-movie.
             viewModelScope.launch {
                 while (true) {
@@ -159,12 +198,26 @@ class PlayerViewModel(
                     if (player.isPlaying) saveResumePoint(viewModelScope)
                 }
             }
-        } else {
-            // Live: keep the favourite star in step with the channel on screen.
+        }
+        if (route.kind == PlayerKind.EPISODE) {
+            viewModelScope.launch {
+                seriesDetails = runCatching { repo.seriesDetails(route.seriesId) }
+                    .onFailure { JbosLog.w(TAG, "Couldn't load series ${route.seriesId} for next episode", it) }
+                    .getOrNull()
+                updateNextEpisode()
+            }
+        }
+        if (route.kind == PlayerKind.LIVE) {
+            // Keep the favourite star and the guide in step with the channel on screen.
             viewModelScope.launch {
                 library.favoriteIds(ContentType.LIVE)
                     .combine(_state.map { it.channel?.id }.distinctUntilChanged()) { favs, id -> id != null && id in favs }
                     .collect { fav -> _state.update { it.copy(isFavorite = fav) } }
+            }
+            viewModelScope.launch {
+                _state.map { it.channel?.epgChannelId }.distinctUntilChanged()
+                    .flatMapLatest { id -> if (id.isNullOrBlank()) flowOf(null) else epg.nowNext(listOf(id)).map { it[id] } }
+                    .collect { nn -> _state.update { it.copy(nowNext = nn) } }
             }
         }
     }
@@ -177,13 +230,49 @@ class PlayerViewModel(
         return nowFavorite
     }
 
-    /** Movies: stores how far playback got. The repository ignores positions too close to either end. */
+    /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
     private fun saveResumePoint(scope: CoroutineScope) {
-        if (route.kind != PlayerKind.MOVIE || player.currentMediaItem == null) return
+        if (route.kind == PlayerKind.LIVE || player.currentMediaItem == null) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val position = player.currentPosition
-        scope.launch { library.savePosition(route.streamId, position, duration) }
+        if (player.playbackState == Player.STATE_ENDED) return // handled as "watched"
+        when (route.kind) {
+            PlayerKind.MOVIE -> scope.launch { library.savePosition(route.streamId, position, duration) }
+            PlayerKind.EPISODE -> episode?.let { ep -> scope.launch { library.saveEpisodePosition(ep, position, duration) } }
+            PlayerKind.LIVE -> Unit
+        }
     }
+
+    // ---------- Episodes ----------
+
+    /** Plays the episode after the current one, if the series has one. */
+    fun playNextEpisode() {
+        val current = episode ?: return
+        val next = seriesDetails?.nextAfter(current) ?: return
+        // Leaving the current episode before its end: remember how far it got.
+        if (player.playbackState != Player.STATE_ENDED) saveResumePoint(viewModelScope)
+        episode = next
+        val title = episodeTitle(next)
+        _state.update { it.copy(title = title) }
+        updateNextEpisode()
+        viewModelScope.launch {
+            try {
+                val url = repo.episodeStreamUrl(next.id, next.containerExtension)
+                setMedia(url, title, "episode ${next.id}")
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Can't start episode ${next.id}", e)
+                _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
+            }
+        }
+    }
+
+    private fun updateNextEpisode() {
+        val next = episode?.let { seriesDetails?.nextAfter(it) }
+        _state.update { it.copy(nextEpisodeTitle = next?.let { n -> "${n.code} · ${n.title}" }) }
+    }
+
+    private fun episodeTitle(ep: Episode): String =
+        listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
     private suspend fun start() {
         try {
@@ -204,6 +293,13 @@ class PlayerViewModel(
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
                     setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = route.startPositionMs)
+                }
+                PlayerKind.EPISODE -> {
+                    val ep = episode ?: return
+                    val title = episodeTitle(ep)
+                    _state.update { it.copy(title = title) }
+                    val url = repo.episodeStreamUrl(ep.id, ep.containerExtension)
+                    setMedia(url, title, "episode ${ep.id}", startPositionMs = route.startPositionMs)
                 }
             }
         } catch (e: Exception) {

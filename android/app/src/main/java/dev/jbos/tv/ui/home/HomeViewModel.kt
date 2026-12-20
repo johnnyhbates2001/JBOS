@@ -35,4 +35,6 @@ class HomeViewModel : ViewModel() {
     fun onRestoreDone() { restoreRequested = false }
 }
 
-enum class HomeTab(val title: String) { LIVE("Live"), MOVIES("Movies"), SERIES("Series"), SETTINGS("Settings") }
+enum class HomeTab(val title: String) {
+    LIVE("Live"), GUIDE("Guide"), MOVIES("Movies"), SERIES("Series"), SEARCH("Search"), SETTINGS("Settings")
+}

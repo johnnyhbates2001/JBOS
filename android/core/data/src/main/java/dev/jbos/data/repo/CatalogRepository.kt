@@ -9,8 +9,13 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
+import dev.jbos.domain.PosterItem
+import dev.jbos.domain.Series
+import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFilter
+import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
@@ -59,15 +64,15 @@ class CatalogRepository(
             .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
                 CategoryFilter.apply(cats, r)
             }
-        val hasResumable = if (type == ContentType.MOVIE) {
-            db.playbackPositionDao().observeMovies(id, limit = 1).map { it.isNotEmpty() }
-        } else {
-            flowOf(false)
+        val hasResumable = when (type) {
+            ContentType.MOVIE -> db.playbackPositionDao().observeMovies(id, limit = 1).map { it.isNotEmpty() }
+            ContentType.SERIES -> db.seriesDao().observeInProgress(id, limit = 1).map { it.isNotEmpty() }
+            ContentType.LIVE -> flowOf(false)
         }
         combine(provider, hasResumable) { cats, resumable ->
             buildList {
                 if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
-                if (type != ContentType.SERIES) add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
+                add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
                 addAll(cats)
             }
         }
@@ -107,6 +112,107 @@ class CatalogRepository(
                 }
         }
     }
+
+    fun series(categoryId: String): Flow<List<Series>> = perAccount(emptyList()) { id ->
+        val r = rules(id, ContentType.SERIES)
+        val dao = db.seriesDao()
+        when (categoryId) {
+            Category.FAVORITES_ID ->
+                dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
+            Category.CONTINUE_WATCHING_ID ->
+                dao.observeInProgress(id, CONTINUE_WATCHING_LIMIT)
+                    .toCatalog("series to continue", r, { it.toDomain() }) { items, rules -> items.map { it.renamed(rules) } }
+            else ->
+                dao.observeByCategory(id, categoryId).toCatalog("series", r, { it.toDomain() }) { items, rules ->
+                    applyItemRules(items, rules).map { it.renamed(rules) }
+                }
+        }
+    }
+
+    /** Movies or series of a category, for the shared poster grid. */
+    fun posters(type: ContentType, categoryId: String): Flow<List<PosterItem>> = when (type) {
+        ContentType.MOVIE -> movies(categoryId)
+        ContentType.SERIES -> series(categoryId)
+        ContentType.LIVE -> flowOf(emptyList())
+    }
+
+    suspend fun seriesItem(seriesId: Long): Series? {
+        val id = accounts.currentCredentials().accountId
+        return db.seriesDao().get(id, seriesId)?.toDomain()?.renamed(rules(id, ContentType.SERIES).first())
+    }
+
+    /** Fetches get_series_info: seasons and episodes. */
+    suspend fun seriesDetails(seriesId: Long): SeriesDetails {
+        val info = accounts.client().seriesInfo(seriesId)
+        val r = rules(accounts.currentCredentials().accountId, ContentType.SERIES).first()
+        val series = seriesItem(seriesId) ?: Series(
+            id = seriesId,
+            name = clean(info.name ?: "Series $seriesId", r),
+            posterUrl = info.coverUrl,
+            categoryId = null,
+            rating = info.rating,
+            addedEpochSec = null,
+            year = TitleNormalizer.extractYear(info.releaseDate ?: ""),
+            plot = info.plot,
+            genre = info.genre,
+            providerOrder = 0,
+        )
+        return withContext(Dispatchers.Default) { info.toDomain(series) }
+    }
+
+    suspend fun episodeStreamUrl(episodeId: Long, containerExtension: String?): String =
+        accounts.client().urls.episode(episodeId, containerExtension)
+
+    // ---- Search ----
+
+    /**
+     * Searches channels, movies and series by name, ignoring case, accents and punctuation.
+     * Results in categories the user has hidden are left out, so search matches what they browse.
+     */
+    suspend fun search(query: String, limitPerType: Int = SEARCH_LIMIT): SearchResults {
+        val q = TitleNormalizer.normalize(query)
+        if (q.length < 2) return SearchResults.EMPTY
+        val id = accounts.currentCredentials().accountId
+        val started = System.nanoTime()
+        val pattern = "%$q%"
+        val prefix = "$q%"
+        val wordStart = "% $q%"
+        // Fetch extra rows: some fall in hidden categories and are dropped below.
+        val fetch = limitPerType * 4
+        val visibleLive = visibleCategoryIds(ContentType.LIVE)
+        val visibleMovies = visibleCategoryIds(ContentType.MOVIE)
+        val visibleSeries = visibleCategoryIds(ContentType.SERIES)
+        val liveRules = rules(id, ContentType.LIVE).first()
+        val movieRules = rules(id, ContentType.MOVIE).first()
+        val seriesRules = rules(id, ContentType.SERIES).first()
+        val channels = db.searchDao().channels(id, pattern, prefix, wordStart, fetch)
+        val movies = db.searchDao().movies(id, pattern, prefix, wordStart, fetch)
+        val series = db.seriesDao().search(id, pattern, prefix, wordStart, fetch)
+        return withContext(Dispatchers.Default) {
+            fun visible(categoryId: String?, ids: Set<String>) = categoryId == null || categoryId in ids
+            SearchResults(
+                query = query,
+                channels = channels.asSequence().filter { visible(it.categoryId, visibleLive) }.map { it.toDomain() }
+                    .filterNot { liveRules.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                    .map { it.renamed(liveRules) }.take(limitPerType).toList(),
+                movies = movies.asSequence().filter { visible(it.categoryId, visibleMovies) }
+                    .map { it.toDomain().renamed(movieRules) }.take(limitPerType).toList(),
+                series = series.asSequence().filter { visible(it.categoryId, visibleSeries) }
+                    .map { it.toDomain().renamed(seriesRules) }.take(limitPerType).toList(),
+            ).also {
+                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series in ${JbosLog.msSince(started)} ms")
+            }
+        }
+    }
+
+    fun recentSearches(): Flow<List<String>> = perAccount(emptyList()) { settings.recentSearches(it) }
+
+    suspend fun addRecentSearch(query: String) = settings.addRecentSearch(accounts.currentCredentials().accountId, query)
+
+    suspend fun clearRecentSearches() = settings.clearRecentSearches(accounts.currentCredentials().accountId)
+
+    private suspend fun visibleCategoryIds(type: ContentType): Set<String> =
+        categories(type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
 
     /** True once at least one live channel or movie is cached for the current account. */
     fun hasCatalog(): Flow<Boolean> = perAccount(false) { id ->
@@ -202,6 +308,20 @@ class CatalogRepository(
     suspend fun showOnlyGroup(type: ContentType, group: String) =
         settings.updateGroups(accounts.currentCredentials().accountId, type) { it.showingOnly(group) }
 
+    fun hiddenFormats(): Flow<Set<CategoryFormat>> = perAccount(emptySet()) { settings.hiddenFormats(it) }
+
+    suspend fun setFormatHidden(format: CategoryFormat, hidden: Boolean) =
+        settings.setFormatHidden(accounts.currentCredentials().accountId, format, hidden)
+
+    fun hideSeparators(): Flow<Boolean> = perAccount(true) { settings.hideSeparators(it) }
+
+    suspend fun setHideSeparators(hide: Boolean) =
+        settings.setHideSeparators(accounts.currentCredentials().accountId, hide)
+
+    /** Moves a category to the top of its list (after earlier pins), or back to its usual place. */
+    suspend fun setPinned(type: ContentType, categoryId: String, pinned: Boolean) =
+        settings.setPinned(accounts.currentCredentials().accountId, type, categoryId, pinned)
+
     suspend fun showAllCategories(type: ContentType) =
         settings.showAllCategories(accounts.currentCredentials().accountId, type)
 
@@ -212,6 +332,7 @@ class CatalogRepository(
 
     private fun Channel.renamed(rules: CatalogRules) = if (rules.renameRules.isEmpty()) this else copy(name = clean(name, rules))
     private fun Movie.renamed(rules: CatalogRules) = if (rules.renameRules.isEmpty()) this else copy(name = clean(name, rules))
+    private fun Series.renamed(rules: CatalogRules) = if (rules.renameRules.isEmpty()) this else copy(name = clean(name, rules))
 
     /**
      * Turns database rows into the cleaned-up list the UI shows: converts each row, then applies
@@ -236,5 +357,20 @@ class CatalogRepository(
     private companion object {
         const val TAG = "Catalog"
         const val CONTINUE_WATCHING_LIMIT = 30
+        const val SEARCH_LIMIT = 40
+    }
+}
+
+/** Search hits per type, already filtered to what the user can browse. */
+data class SearchResults(
+    val query: String,
+    val channels: List<Channel>,
+    val movies: List<Movie>,
+    val series: List<Series>,
+) {
+    val isEmpty: Boolean get() = channels.isEmpty() && movies.isEmpty() && series.isEmpty()
+
+    companion object {
+        val EMPTY = SearchResults("", emptyList(), emptyList(), emptyList())
     }
 }

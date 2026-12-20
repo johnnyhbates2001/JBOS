@@ -56,17 +56,119 @@ data class Channel(
     override val year: Int? get() = null
 }
 
+/** Anything shown as a poster in a grid: movies and series. */
+interface PosterItem {
+    val id: Long
+    val name: String
+    val posterUrl: String?
+    val categoryId: String?
+}
+
 data class Movie(
     override val id: Long,
     override val name: String,
-    val posterUrl: String?,
-    val categoryId: String?,
+    override val posterUrl: String?,
+    override val categoryId: String?,
     override val rating: Double?,
     override val addedEpochSec: Long?,
     override val year: Int?,
     val containerExtension: String?,
     override val providerOrder: Int,
-) : CatalogItem
+) : CatalogItem, PosterItem
+
+data class Series(
+    override val id: Long,
+    override val name: String,
+    override val posterUrl: String?,
+    override val categoryId: String?,
+    override val rating: Double?,
+    /** When the provider last changed it (new episodes), epoch seconds. */
+    override val addedEpochSec: Long?,
+    override val year: Int?,
+    val plot: String?,
+    val genre: String?,
+    override val providerOrder: Int,
+) : CatalogItem, PosterItem
+
+data class Season(val number: Int, val name: String, val coverUrl: String?)
+
+data class Episode(
+    val id: Long,
+    val seriesId: Long,
+    val season: Int,
+    /** Episode number within the season, when the provider gives one. */
+    val number: Int?,
+    val title: String,
+    val containerExtension: String?,
+    val durationSecs: Int?,
+    val plot: String?,
+    val imageUrl: String?,
+) {
+    /** "S2 E5" */
+    val code: String get() = "S$season" + (number?.let { " E$it" } ?: "")
+}
+
+data class SeriesDetails(
+    val series: Series,
+    val plot: String?,
+    val genre: String?,
+    val cast: String?,
+    val releaseDate: String?,
+    val backdropUrl: String?,
+    val seasons: List<Season>,
+    val episodes: List<Episode>,
+) {
+    fun episodesIn(season: Int): List<Episode> = episodes.filter { it.season == season }
+
+    /** The episode after [episode] (next in its season, else the first of the next season). */
+    fun nextAfter(episode: Episode): Episode? {
+        val ordered = episodes.sortedWith(compareBy({ it.season }, { it.number ?: Int.MAX_VALUE }))
+        val index = ordered.indexOfFirst { it.id == episode.id }
+        return if (index >= 0) ordered.getOrNull(index + 1) else null
+    }
+}
+
+/** The episode to carry on with in a series, and how far into it playback got. */
+data class SeriesProgress(
+    val seriesId: Long,
+    val episodeId: Long,
+    val season: Int,
+    val episodeNumber: Int?,
+    val episodeTitle: String,
+    val containerExtension: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+) {
+    val resumePoint: ResumePoint get() = ResumePoint(positionMs, durationMs)
+}
+
+/** One TV guide entry. Times are epoch milliseconds. */
+data class EpgProgramme(
+    val channelId: String,
+    val startMs: Long,
+    val stopMs: Long,
+    val title: String,
+    val description: String?,
+) {
+    fun isOnAt(timeMs: Long): Boolean = timeMs in startMs until stopMs
+
+    /** How far through the programme [timeMs] is, 0..1. */
+    fun progressAt(timeMs: Long): Float =
+        if (stopMs <= startMs) 0f else ((timeMs - startMs).toFloat() / (stopMs - startMs)).coerceIn(0f, 1f)
+}
+
+/** What's on a channel now and next. */
+data class NowNext(val now: EpgProgramme?, val next: EpgProgramme?) {
+    companion object {
+        /** Picks now/next from one channel's programmes (any order). */
+        fun from(programmes: List<EpgProgramme>, timeMs: Long): NowNext {
+            val sorted = programmes.sortedBy { it.startMs }
+            val now = sorted.firstOrNull { it.isOnAt(timeMs) }
+            val next = sorted.firstOrNull { it.startMs >= (now?.stopMs ?: timeMs) }
+            return NowNext(now, next)
+        }
+    }
+}
 
 data class MovieDetails(
     val movie: Movie,

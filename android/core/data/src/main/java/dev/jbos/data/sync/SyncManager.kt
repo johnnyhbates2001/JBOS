@@ -6,12 +6,14 @@ import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.ContentType
+import dev.jbos.xtream.XtreamClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class SyncStep(val label: String) {
@@ -19,6 +21,8 @@ enum class SyncStep(val label: String) {
     LIVE_STREAMS("Live channels"),
     VOD_CATEGORIES("Movie categories"),
     VOD_STREAMS("Movies"),
+    SERIES_CATEGORIES("Series categories"),
+    SERIES("Series"),
 }
 
 sealed interface SyncState {
@@ -27,7 +31,7 @@ sealed interface SyncState {
         val stepIndex: Int get() = step.ordinal
         val totalSteps: Int get() = SyncStep.entries.size
     }
-    data class Done(val liveCount: Int, val movieCount: Int) : SyncState
+    data class Done(val liveCount: Int, val movieCount: Int, val seriesCount: Int = 0) : SyncState
     data class Failed(val error: Throwable) : SyncState
 }
 
@@ -42,22 +46,27 @@ class SyncManager(
     private val accounts: AccountRepository,
     private val settings: SettingsStore,
     private val appScope: CoroutineScope,
+    /** Called after a successful sync (the app refreshes the TV guide). */
+    private val onFinished: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<SyncState>(SyncState.Idle)
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
     private var job: Job? = null
+    private var seriesJob: Job? = null
 
     /** Starts a sync unless one is already running. */
     fun start() {
         if (job?.isActive == true) return
+        seriesJob?.cancel() // a full sync covers series too
         job = appScope.launch {
             _state.value = SyncState.Running(SyncStep.LIVE_CATEGORIES, 0)
             val started = System.nanoTime()
             JbosLog.i(TAG, "Sync started")
             _state.value = try {
                 runSync().also {
-                    JbosLog.i(TAG, "Sync finished in ${JbosLog.msSince(started)} ms: ${it.liveCount} channels, ${it.movieCount} movies")
+                    JbosLog.i(TAG, "Sync finished in ${JbosLog.msSince(started)} ms: ${it.liveCount} channels, ${it.movieCount} movies, ${it.seriesCount} series")
+                    onFinished()
                 }
             } catch (e: CancellationException) {
                 JbosLog.i(TAG, "Sync cancelled after ${JbosLog.msSince(started)} ms")
@@ -65,6 +74,27 @@ class SyncManager(
             } catch (e: Exception) {
                 JbosLog.w(TAG, "Sync failed after ${JbosLog.msSince(started)} ms during ${(_state.value as? SyncState.Running)?.step}", e)
                 SyncState.Failed(e)
+            }
+        }
+    }
+
+    /**
+     * Fetches series in the background when there are none yet: catalogs synced before series
+     * support existed have live TV and movies but no series. Quiet: the sync screen isn't involved.
+     */
+    fun syncSeriesIfMissing() {
+        if (job?.isActive == true || seriesJob?.isActive == true) return
+        seriesJob = appScope.launch {
+            try {
+                val client = accounts.client()
+                val accountId = client.credentials.accountId
+                if (db.seriesDao().observeCount(accountId).first() > 0) return@launch
+                JbosLog.i(TAG, "No series cached yet; fetching them in the background")
+                syncSeries(client, accountId, System.currentTimeMillis(), quiet = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Background series sync failed", e)
             }
         }
     }
@@ -125,8 +155,43 @@ class SyncManager(
         removed = vodDao.deleteStale(accountId, gen)
         endStep(SyncStep.VOD_STREAMS, t, vodCount, removed)
 
+        // Series. Optional: a provider that fails here still leaves Live TV and Movies usable.
+        val seriesCount = try {
+            syncSeries(client, accountId, gen)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JbosLog.w(TAG, "Series sync failed; keeping the previous series list", e)
+            0
+        }
+
         settings.setLastSync(accountId, System.currentTimeMillis())
-        return SyncState.Done(liveCount, vodCount)
+        return SyncState.Done(liveCount, vodCount, seriesCount)
+    }
+
+    private suspend fun syncSeries(client: XtreamClient, accountId: String, gen: Long, quiet: Boolean = false): Int {
+        val progress: (SyncStep, Int) -> Unit = if (quiet) { _, _ -> } else ::progress
+        var t = System.nanoTime().also { progress(SyncStep.SERIES_CATEGORIES, 0) }
+        val cats = client.seriesCategories()
+        db.categoryDao().upsertAll(cats.mapIndexed { i, c -> c.toEntity(accountId, ContentType.SERIES, i, gen) })
+        var removed = db.categoryDao().deleteStale(accountId, ContentType.SERIES.name, gen)
+        progress(SyncStep.SERIES_CATEGORIES, cats.size)
+        endStep(SyncStep.SERIES_CATEGORIES, t, cats.size, removed)
+
+        t = System.nanoTime().also { progress(SyncStep.SERIES, 0) }
+        val dao = db.seriesDao()
+        val count = client.series { seq ->
+            var n = 0
+            seq.chunked(BATCH).forEach { batch ->
+                dao.upsertAll(batch.mapIndexed { i, s -> s.toEntity(accountId, n + i, gen) })
+                n += batch.size
+                progress(SyncStep.SERIES, n)
+            }
+            n
+        }
+        removed = dao.deleteStale(accountId, gen)
+        endStep(SyncStep.SERIES, t, count, removed)
+        return count
     }
 
     private fun progress(step: SyncStep, items: Int) {

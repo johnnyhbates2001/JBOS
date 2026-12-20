@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.EpgRepository
+import dev.jbos.data.repo.GuideState
+import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.tv.ui.common.Format
@@ -27,6 +30,7 @@ class SettingsViewModel(
     private val accounts: AccountRepository,
     private val settings: SettingsStore,
     private val catalog: CatalogRepository,
+    private val epg: EpgRepository,
 ) : ViewModel() {
     val credentials: StateFlow<XtreamCredentials?> =
         accounts.credentials.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -60,6 +64,25 @@ class SettingsViewModel(
     fun setStripPrefixes(enabled: Boolean) {
         viewModelScope.launch { catalog.setStripPrefixes(enabled) }
     }
+
+    /** Copies of categories in other formats (HEVC, SD) that are hidden. */
+    val hiddenFormats: StateFlow<Set<CategoryFormat>> = catalog.hiddenFormats().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setFormatHidden(format: CategoryFormat, hidden: Boolean) {
+        viewModelScope.launch { catalog.setFormatHidden(format, hidden) }
+    }
+
+    /** Whether heading rows such as "##### NEWS #####" are left out of lists. */
+    val hideSeparators: StateFlow<Boolean> = catalog.hideSeparators().stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setHideSeparators(hide: Boolean) {
+        viewModelScope.launch { catalog.setHideSeparators(hide) }
+    }
+
+    val guideState: StateFlow<GuideState> = epg.state
+    val guideUpdatedAt: StateFlow<Long?> = epg.updatedAt().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun updateGuide() = epg.refresh()
 
     fun setLiveFormat(format: LiveFormat) {
         viewModelScope.launch { settings.setLiveFormat(format) }

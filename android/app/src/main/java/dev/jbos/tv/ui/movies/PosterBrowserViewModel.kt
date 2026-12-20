@@ -9,10 +9,10 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
-import dev.jbos.domain.Movie
-import dev.jbos.domain.ResumePoint
+import dev.jbos.domain.PosterItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,21 +26,36 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class MovieList(val categoryId: String, val movies: List<Movie>)
+data class PosterList(val categoryId: String, val items: List<PosterItem>)
 
-/** Same shape as LiveViewModel: categories + items of the selected category. */
+/**
+ * Movies or series: categories, and the posters of the selected category. Same shape as
+ * LiveViewModel.
+ */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class MoviesViewModel(repo: CatalogRepository, private val library: LibraryRepository) : ViewModel() {
+class PosterBrowserViewModel(
+    val type: ContentType,
+    repo: CatalogRepository,
+    private val library: LibraryRepository,
+) : ViewModel() {
 
-    val categories: StateFlow<List<Category>?> = repo.categories(ContentType.MOVIE)
+    val categories: StateFlow<List<Category>?> = repo.categories(type)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(ContentType.MOVIE)
+    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
-    /** Resume points by movie id, for the progress bars on posters. */
-    val resumePoints: StateFlow<Map<Long, ResumePoint>> = library.resumePoints()
+    /** How far through each movie (or the current episode of each series) the user is, for progress bars. */
+    val progress: StateFlow<Map<Long, Float>> = progressFlow()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private fun progressFlow(): Flow<Map<Long, Float>> = when (type) {
+        ContentType.SERIES -> library.seriesProgress().map { all ->
+            // A finished episode means "next one is up", not a full bar.
+            all.mapValues { (_, p) -> p.resumePoint.fraction }.filterValues { it < 0.95f }
+        }
+        else -> library.resumePoints().map { all -> all.mapValues { (_, p) -> p.fraction } }
+    }
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
@@ -52,33 +67,33 @@ class MoviesViewModel(repo: CatalogRepository, private val library: LibraryRepos
             ?: cats.first().id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val movies: StateFlow<MovieList?> = selectedCategoryId
+    val items: StateFlow<PosterList?> = selectedCategoryId
         .debounce(150)
         .distinctUntilChanged()
         .flatMapLatest { id ->
             if (id == null) flow { emit(null) }
             else flow {
                 emit(null)
-                emitAll(repo.movies(id).map { MovieList(id, it) })
+                emitAll(repo.posters(type, id).map { PosterList(id, it) })
             }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Last item that had focus: restored after returning from the player/details, and the tab's
      * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */
-    var lastFocusedMovieId by mutableStateOf<Long?>(null)
+    var lastFocusedId by mutableStateOf<Long?>(null)
 
-    /** Whether focus was last in the item list (true) or the category list (false). */
+    /** Whether focus was last in the poster grid (true) or the category list (false). */
     var focusInGrid by mutableStateOf(false)
 
     fun selectCategory(id: String) {
         requestedCategory.value = id
     }
 
-    /** Adds or removes [movie] from Favourites; returns whether it is now a favourite. */
-    fun toggleFavorite(movie: Movie): Boolean {
-        val nowFavorite = movie.id !in favoriteIds.value
-        viewModelScope.launch { library.setFavorite(ContentType.MOVIE, movie.id, nowFavorite) }
+    /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
+    fun toggleFavorite(item: PosterItem): Boolean {
+        val nowFavorite = item.id !in favoriteIds.value
+        viewModelScope.launch { library.setFavorite(type, item.id, nowFavorite) }
         return nowFavorite
     }
 }

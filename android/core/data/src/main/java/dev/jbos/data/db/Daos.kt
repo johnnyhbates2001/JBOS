@@ -65,9 +65,8 @@ interface VodStreamDao {
 
 @Dao
 interface EpgDao {
-    /** Blocking on purpose: called from the XMLTV parser callback on a background thread. */
     @Insert
-    fun insertAllBlocking(items: List<EpgProgrammeEntity>)
+    suspend fun insertAll(items: List<EpgProgrammeEntity>)
 
     @Query("DELETE FROM epg_programmes WHERE accountId = :accountId")
     suspend fun clear(accountId: String)
@@ -77,6 +76,19 @@ interface EpgDao {
             "AND stopEpochMs > :fromMs AND startEpochMs < :toMs ORDER BY startEpochMs",
     )
     fun observeProgrammes(accountId: String, channelId: String, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>>
+
+    /** Programmes of several channels overlapping [fromMs, toMs). Keep [channelIds] under 900 (SQLite limit). */
+    @Query(
+        "SELECT * FROM epg_programmes WHERE accountId = :accountId AND channelId IN (:channelIds) " +
+            "AND stopEpochMs > :fromMs AND startEpochMs < :toMs ORDER BY channelId, startEpochMs",
+    )
+    fun observeForChannels(accountId: String, channelIds: List<String>, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>>
+
+    @Query("SELECT COUNT(*) FROM epg_programmes WHERE accountId = :accountId")
+    suspend fun count(accountId: String): Int
+
+    @Query("SELECT DISTINCT epgChannelId FROM live_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) AND epgChannelId IS NOT NULL AND epgChannelId != ''")
+    suspend fun epgIdsInCategories(accountId: String, categoryIds: List<String>): List<String>
 }
 
 /** Favourites, joined to the catalog so a favourite that left the provider's catalog just disappears. */
@@ -141,4 +153,74 @@ interface PlaybackPositionDao {
 
     @Query("DELETE FROM playback_positions WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
     suspend fun delete(accountId: String, contentType: String, contentId: Long)
+}
+
+// ---- Added in schema version 2 ----
+
+@Dao
+interface SeriesDao {
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND categoryId = :categoryId ORDER BY sortIndex")
+    fun observeByCategory(accountId: String, categoryId: String): Flow<List<SeriesEntity>>
+
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND seriesId = :seriesId")
+    suspend fun get(accountId: String, seriesId: Long): SeriesEntity?
+
+    @Query(
+        "SELECT s.* FROM series s JOIN favorites f " +
+            "ON f.accountId = s.accountId AND f.contentId = s.seriesId AND f.contentType = 'SERIES' " +
+            "WHERE s.accountId = :accountId ORDER BY f.addedAtEpochMs DESC",
+    )
+    fun observeFavorites(accountId: String): Flow<List<SeriesEntity>>
+
+    @Query(
+        "SELECT s.* FROM series s JOIN series_progress p ON p.accountId = s.accountId AND p.seriesId = s.seriesId " +
+            "WHERE s.accountId = :accountId ORDER BY p.updatedAtEpochMs DESC LIMIT :limit",
+    )
+    fun observeInProgress(accountId: String, limit: Int): Flow<List<SeriesEntity>>
+
+    @Query("SELECT COUNT(*) FROM series WHERE accountId = :accountId")
+    fun observeCount(accountId: String): Flow<Int>
+
+    @Query(
+        "SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+            "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
+    )
+    suspend fun search(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<SeriesEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<SeriesEntity>)
+
+    @Query("DELETE FROM series WHERE accountId = :accountId AND syncGen != :keepGen")
+    suspend fun deleteStale(accountId: String, keepGen: Long): Int
+}
+
+@Dao
+interface SeriesProgressDao {
+    @Query("SELECT * FROM series_progress WHERE accountId = :accountId")
+    fun observeAll(accountId: String): Flow<List<SeriesProgressEntity>>
+
+    @Query("SELECT * FROM series_progress WHERE accountId = :accountId AND seriesId = :seriesId")
+    fun observe(accountId: String, seriesId: Long): Flow<SeriesProgressEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: SeriesProgressEntity)
+
+    @Query("DELETE FROM series_progress WHERE accountId = :accountId AND seriesId = :seriesId")
+    suspend fun delete(accountId: String, seriesId: Long)
+}
+
+/** Search over the catalog by normalised name. Prefix matches rank first. */
+@Dao
+interface SearchDao {
+    @Query(
+        "SELECT * FROM live_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+            "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
+    )
+    suspend fun channels(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<LiveStreamEntity>
+
+    @Query(
+        "SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+            "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
+    )
+    suspend fun movies(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<VodStreamEntity>
 }

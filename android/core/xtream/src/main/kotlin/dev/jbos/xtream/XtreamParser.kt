@@ -269,6 +269,10 @@ object XtreamParser {
             genre = info["genre"].stringOrNull(),
             seasons = seasons,
             episodes = episodes,
+            cast = info.firstString("cast", "actors"),
+            releaseDate = info.firstString("releaseDate", "release_date", "releasedate"),
+            rating = info["rating"].doubleOrNull(),
+            backdropUrls = info["backdrop_path"].stringList(),
         )
     }
 

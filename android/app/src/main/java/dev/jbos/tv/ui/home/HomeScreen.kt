@@ -36,12 +36,15 @@ import androidx.tv.material3.Text
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
-import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.domain.Series
+import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.live.LiveScreen
-import dev.jbos.tv.ui.movies.MoviesScreen
+import dev.jbos.tv.ui.guide.GuideScreen
+import dev.jbos.tv.ui.movies.PosterBrowserScreen
+import dev.jbos.tv.ui.search.SearchScreen
 import dev.jbos.tv.ui.settings.SettingsScreen
 import dev.jbos.tv.ui.theme.JbosColors
 import kotlinx.coroutines.delay
@@ -49,7 +52,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 /**
- * The "OS" shell: a top tab bar (Live · Movies · Series · Settings) over the selected tab.
+ * The "OS" shell: a top tab bar (Live · Guide · Movies · Series · Search · Settings) over the selected tab.
  *
  * Focus model (tvOS-like):
  *  - Initial focus is the selected tab. Moving left/right over tabs switches content immediately.
@@ -64,6 +67,7 @@ fun HomeScreen(
     /** The channel, and the category to zap through in the player. */
     onPlayChannel: (Channel, String) -> Unit,
     onOpenMovie: (Movie) -> Unit,
+    onOpenSeries: (Series) -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
     onManageCategories: (ContentType) -> Unit,
@@ -73,12 +77,18 @@ fun HomeScreen(
     val tabs = HomeTab.entries
     val tabRequesters = remember { tabs.map { FocusRequester() } }
     var contentHasFocus by remember { mutableStateOf(false) }
-    // Where Down from the tab bar lands; each tab decides (see LiveScreen / MoviesScreen / SettingsScreen).
+    // Where Down from the tab bar lands; each tab decides (see LiveScreen / GuideScreen / PosterBrowserScreen / SettingsScreen).
     val contentEntry = rememberEntryFocus()
 
     // Home's visibility (RESUMED) drives focus decisions, so they also run on every return from
     // the player or a detail screen, however Navigation keeps Home's composition during transitions.
     val lifecycleOwner = LocalLifecycleOwner.current
+    val container = LocalAppContainer.current
+    // Keep the TV guide fresh: downloads it if it's missing or older than 12 hours.
+    LaunchedEffect(Unit) {
+        container.epgRepository.refreshIfStale()
+        container.syncManager.syncSeriesIfMissing()
+    }
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.onResumed() }
     }
@@ -155,16 +165,34 @@ fun HomeScreen(
                     onFocusRestored = onRestored,
                     onPlay = { channel, categoryId -> vm.requestRestoreOnReturn(); onPlayChannel(channel, categoryId) },
                 )
-                HomeTab.MOVIES -> MoviesScreen(
+                HomeTab.GUIDE -> GuideScreen(
                     entry = contentEntry,
                     restoreFocus = restoring,
                     restoreKey = vm.resumeCount,
                     onFocusRestored = onRestored,
-                    onOpen = { vm.requestRestoreOnReturn(); onOpenMovie(it) },
+                    onPlay = { channel, categoryId -> vm.requestRestoreOnReturn(); onPlayChannel(channel, categoryId) },
                 )
-                HomeTab.SERIES -> MessageState(
-                    title = "Series are coming soon",
-                    message = "Seasons and episodes arrive in the next phase. Live TV and Movies are ready now.",
+                HomeTab.MOVIES -> PosterBrowserScreen(
+                    type = ContentType.MOVIE,
+                    entry = contentEntry,
+                    restoreFocus = restoring,
+                    restoreKey = vm.resumeCount,
+                    onFocusRestored = onRestored,
+                    onOpen = { item -> if (item is Movie) { vm.requestRestoreOnReturn(); onOpenMovie(item) } },
+                )
+                HomeTab.SERIES -> PosterBrowserScreen(
+                    type = ContentType.SERIES,
+                    entry = contentEntry,
+                    restoreFocus = restoring,
+                    restoreKey = vm.resumeCount,
+                    onFocusRestored = onRestored,
+                    onOpen = { item -> if (item is Series) { vm.requestRestoreOnReturn(); onOpenSeries(item) } },
+                )
+                HomeTab.SEARCH -> SearchScreen(
+                    entry = contentEntry,
+                    onPlayChannel = { channel -> onPlayChannel(channel, channel.categoryId.orEmpty()) },
+                    onOpenMovie = onOpenMovie,
+                    onOpenSeries = onOpenSeries,
                 )
                 HomeTab.SETTINGS -> SettingsScreen(
                     entry = contentEntry,

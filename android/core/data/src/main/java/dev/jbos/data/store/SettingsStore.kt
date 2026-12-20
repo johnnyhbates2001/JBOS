@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.CatalogRules
+import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.xtream.LiveFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -43,6 +44,12 @@ class SettingsStore(context: Context) {
     private fun hiddenGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_groups:${type.name}:$accountId")
     private fun onlyGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("only_groups:${type.name}:$accountId")
     private fun stripPrefixesKey(accountId: String) = booleanPreferencesKey("strip_prefixes:$accountId")
+    private fun hiddenFormatsKey(accountId: String) = stringSetPreferencesKey("hidden_formats:$accountId")
+    private fun showSeparatorsKey(accountId: String) = booleanPreferencesKey("show_separators:$accountId")
+    // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
+    private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
+    private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
+    private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
 
     /** The user's clean-up rules for one content type. */
     fun catalogRules(accountId: String, type: ContentType): Flow<CatalogRules> = dataStore.data.map { prefs ->
@@ -51,6 +58,10 @@ class SettingsStore(context: Context) {
             hiddenGroups = prefs[hiddenGroupsKey(accountId, type)].orEmpty(),
             onlyGroups = prefs[onlyGroupsKey(accountId, type)].orEmpty(),
             renameRules = if (prefs[stripPrefixesKey(accountId)] == true) listOf(CatalogRules.COUNTRY_PREFIX) else emptyList(),
+            hiddenFormats = prefs[hiddenFormatsKey(accountId)].orEmpty()
+                .mapNotNull { runCatching { CategoryFormat.valueOf(it) }.getOrNull() }.toSet(),
+            pinnedCategoryIds = prefs[pinnedKey(accountId, type)].toIdList(),
+            hideSeparators = prefs[showSeparatorsKey(accountId)] != true,
         )
     }.distinctUntilChanged()
 
@@ -82,6 +93,59 @@ class SettingsStore(context: Context) {
         }
     }
 
+    fun hiddenFormats(accountId: String): Flow<Set<CategoryFormat>> = dataStore.data.map { prefs ->
+        prefs[hiddenFormatsKey(accountId)].orEmpty().mapNotNull { runCatching { CategoryFormat.valueOf(it) }.getOrNull() }.toSet()
+    }
+
+    suspend fun setFormatHidden(accountId: String, format: CategoryFormat, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[hiddenFormatsKey(accountId)].orEmpty()
+            prefs[hiddenFormatsKey(accountId)] = if (hidden) current + format.name else current - format.name
+        }
+    }
+
+    fun hideSeparators(accountId: String): Flow<Boolean> = dataStore.data.map { it[showSeparatorsKey(accountId)] != true }
+
+    suspend fun setHideSeparators(accountId: String, hide: Boolean) {
+        dataStore.edit { it[showSeparatorsKey(accountId)] = !hide }
+    }
+
+    /** Pins [categoryId] to the top (after earlier pins), or unpins it. */
+    suspend fun setPinned(accountId: String, type: ContentType, categoryId: String, pinned: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[pinnedKey(accountId, type)].toIdList()
+            val updated = if (pinned) (current - categoryId) + categoryId else current - categoryId
+            prefs[pinnedKey(accountId, type)] = updated.joinToString(",")
+        }
+    }
+
+    // ---- Search and TV guide ----
+
+    fun recentSearches(accountId: String): Flow<List<String>> = dataStore.data.map { prefs ->
+        prefs[recentSearchesKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    /** Remembers [query] as the most recent search (newest first, at most [MAX_RECENT]). */
+    suspend fun addRecentSearch(accountId: String, query: String) {
+        val q = query.trim().replace('\n', ' ')
+        if (q.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[recentSearchesKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            val updated = (listOf(q) + current.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT)
+            prefs[recentSearchesKey(accountId)] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentSearches(accountId: String) {
+        dataStore.edit { it.remove(recentSearchesKey(accountId)) }
+    }
+
+    fun epgImportedAt(accountId: String): Flow<Long?> = dataStore.data.map { it[epgImportedKey(accountId)] }
+
+    suspend fun setEpgImportedAt(accountId: String, epochMs: Long) {
+        dataStore.edit { it[epgImportedKey(accountId)] = epochMs }
+    }
+
     /** Shows every category of [type] again. */
     suspend fun showAllCategories(accountId: String, type: ContentType) {
         dataStore.edit { prefs ->
@@ -91,3 +155,7 @@ class SettingsStore(context: Context) {
         }
     }
 }
+
+private const val MAX_RECENT = 8
+
+private fun String?.toIdList(): List<String> = this?.split(',')?.filter { it.isNotBlank() }.orEmpty()

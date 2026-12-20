@@ -19,6 +19,12 @@ data class CatalogRules(
      * adds later. Theme groups ("4K|", "CS| CHRISTMAS") and untagged categories are unaffected.
      */
     val onlyGroups: Set<String> = emptySet(),
+    /** Categories in these formats are hidden, e.g. every "ʰᵉᵛᶜ" copy (see [CategoryFormats]). */
+    val hiddenFormats: Set<CategoryFormat> = emptySet(),
+    /** Shown first, in this order. */
+    val pinnedCategoryIds: List<String> = emptyList(),
+    /** Hide heading rows such as "#### NEWS ####" (see [SeparatorRows]). */
+    val hideSeparators: Boolean = true,
     /** Regexes: a category whose *raw* name matches any of these is hidden. */
     val hiddenCategoryPatterns: List<String> = emptyList(),
     /** Collapse "Channel SD / HD / FHD" copies into one entry. */

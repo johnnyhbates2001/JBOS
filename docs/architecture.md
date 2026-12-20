@@ -58,7 +58,28 @@ it. It exposes `StateFlow<SyncState>`. For each content type:
 So if the network drops halfway, the old catalog remains complete and usable. Next time,
 the half-written new generation is simply overwritten.
 
-`EpgImporter` (XMLTV → `epg_programmes`) exists already but is not wired into the UI yet.
+Series are the last step and are optional: if the provider fails there, the sync still
+succeeds with Live TV and Movies, and the previous series list is kept. Catalogs synced
+before series support have no series; Home then fetches them quietly in the background
+(`SyncManager.syncSeriesIfMissing()`).
+
+## TV guide (EPG)
+
+`EpgRepository` downloads `xmltv.php` and streams it through `XmltvParser`. Full provider
+guides are large (tens of thousands of channels), so it keeps only:
+
+- channels whose guide id belongs to a channel in a **visible** live category, or to a
+  favourite channel;
+- programmes from an hour ago to about 30 hours ahead.
+
+The kept rows are buffered in memory and swapped in with one transaction (clear, then
+insert in chunks of 500), so the guide is never half-written. On the Fire TV Stick with
+a real provider that is about 11,000 programmes for 660 channels, in under 30 s.
+
+It refreshes after every successful sync (`SyncManager`'s `onFinished` callback) and
+when Home opens if the last download is more than 12 hours old. `nowNext()` drives the
+Live rows and the player banner and recomputes every minute. `programmes()` feeds the
+Guide grid. Guide ids are queried in chunks of 900 to stay under SQLite's parameter limit.
 
 ## User data: favourites, resume points and category choices
 
@@ -79,9 +100,24 @@ the half-written new generation is simply overwritten.
 - **Category choices** (hidden ids, hidden groups, "remove country tags") live in
   DataStore, per account and content type. `CatalogRepository.allCategories()` returns
   the unfiltered list for the category manager.
+- **Series progress.** Episode positions live in `playback_positions` with content type
+  `EPISODE`. A `series_progress` row per series remembers the last episode played, which
+  drives "Continue watching" for series and the **Continue** button. An episode that
+  reached the end moves it on to the next episode.
+- **Category rules.** Besides hidden ids and groups, `CatalogRules` carries hidden formats
+  (`CategoryFormat.HEVC`/`SD`, detected from names by `CategoryFormats`), pinned category
+  ids (moved to the front by `CategoryFilter`) and whether heading rows
+  (`SeparatorRows`, such as `##### NEWS #####`) are hidden. All are pure functions in
+  `core:domain`, with unit tests.
+- **Search** (`CatalogRepository.search`) runs `LIKE` queries on the normalised names
+  (prefix and word-start matches first), then drops results from hidden categories and
+  heading rows.
 - **Database migrations.** The database now holds data the user can't re-download, so a
   schema change needs a real Room `Migration`. `fallbackToDestructiveMigrationOnDowngrade()`
-  only wipes the database when an older APK is installed over a newer one.
+  only wipes the database when an older APK is installed over a newer one. Version 2
+  added `series` and `series_progress` (`MIGRATION_1_2`, SQL copied from the exported
+  schema). `DatabaseMigrationTest` builds a version 1 database from
+  `core/data/schemas/…/1.json` and checks that favourites survive the upgrade.
 
 ## Focus model
 
@@ -170,8 +206,7 @@ stutter. A **Baseline Profile** lists code to compile ahead of time instead.
 
 | Feature | Where it plugs in |
 |---|---|
-| Series | `XtreamClient.series/seriesInfo` + parser exist; add entities, then fill the Series tab. |
-| EPG grid | `XmltvParser` + `EpgImporter` + `epg_programmes` table exist. |
-| Custom regex renames, dedupe, sort | `SettingsStore.catalogRules` already feeds `CatalogRules` into every list; store more fields there. |
+| Catch-up TV | `LiveStreamEntity.hasArchive` is synced; the guide grid could offer past programmes. |
+| Custom regex renames, sort | `SettingsStore.catalogRules` already feeds `CatalogRules` into every list; store more fields there. |
 | Multiple accounts | Everything is keyed by `accountId`; add an account picker. |
 | Pi server / PWA | `core:xtream` and `core:domain` are pure Kotlin and could be shared via Kotlin Multiplatform, or the server can mirror `docs/xtream-api.md`. |

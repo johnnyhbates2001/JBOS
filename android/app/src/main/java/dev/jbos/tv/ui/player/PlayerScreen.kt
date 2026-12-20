@@ -86,7 +86,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, libraryRepository, playerHttpClient, appScope)
+        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, playerHttpClient, appScope)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -340,7 +340,27 @@ private fun ChannelBanner(state: PlayerUiState) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
+            val nowNext = state.nowNext
+            val now = nowNext?.now
+            if (now != null) {
+                Text(
+                    "Now  ${Format.time(now.startMs)}  ${now.title}",
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                nowNext.next?.let {
+                    Text(
+                        "Next  ${Format.time(it.startMs)}  ${it.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JbosColors.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
+            }
         }
         state.channelPosition?.let {
             Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
@@ -395,6 +415,10 @@ private fun Controls(
                 JbosButton("−10s", onClick = { player.seekBy(-10_000) })
                 JbosButton("+30s", onClick = { player.seekBy(30_000) })
                 JbosButton("Audio (${state.audioTracks.size})", onClick = onTracks)
+                state.nextEpisodeTitle?.let { next ->
+                    JbosButton("Next episode ▸", onClick = player::playNextEpisode)
+                    Text(next, style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

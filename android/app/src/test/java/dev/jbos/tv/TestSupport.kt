@@ -17,6 +17,8 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.jbos.data.db.CategoryEntity
+import dev.jbos.data.db.EpgProgrammeEntity
+import dev.jbos.data.db.SeriesEntity
 import dev.jbos.data.db.LiveStreamEntity
 import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.store.StringCipher
@@ -47,6 +49,7 @@ fun seededContainer(): AppContainer = runBlocking {
             CategoryEntity(acc, "LIVE", "3", "Kids", null, 2, 1),
             CategoryEntity(acc, "MOVIE", "10", "Action", null, 0, 1),
             CategoryEntity(acc, "MOVIE", "11", "Comedy", null, 1, 1),
+            CategoryEntity(acc, "SERIES", "20", "Drama", null, 0, 1),
         ),
     )
     db.liveStreamDao().upsertAll(
@@ -58,11 +61,27 @@ fun seededContainer(): AppContainer = runBlocking {
             VodStreamEntity(acc, 5000L + i, "Action Movie $i (20${10 + i})", "action movie $i", null, "10", 6.5, 1_700_000_000L + i, 2010 + i, "mp4", i, 1)
         },
     )
+    db.seriesDao().upsertAll(
+        (1..3).map { i -> SeriesEntity(acc, 7000L + i, "Drama Series $i", "drama series $i", null, "20", 7.0, null, 2020 + i, null, null, i, 1) },
+    )
+    // A small guide for News 1 and News 2, around the current time.
+    val now = System.currentTimeMillis()
+    db.epgDao().insertAll(
+        listOf(
+            EpgProgrammeEntity(accountId = acc, channelId = "news1.uk", startEpochMs = now - MIN * 10, stopEpochMs = now + MIN * 20, title = "Morning Bulletin", description = "The headlines."),
+            EpgProgrammeEntity(accountId = acc, channelId = "news1.uk", startEpochMs = now + MIN * 20, stopEpochMs = now + MIN * 50, title = "Weather Watch", description = null),
+            EpgProgrammeEntity(accountId = acc, channelId = "news2.uk", startEpochMs = now - MIN * 30, stopEpochMs = now + MIN * 60, title = "Business Hour", description = null),
+        ),
+    )
+    // Marks the guide as freshly downloaded, so Home doesn't try to fetch it from the fake server.
+    container.settingsStore.setEpgImportedAt(acc, now)
     container
 }
 
+const val MIN = 60_000L
+
 private fun live(acc: String, id: Long, num: Int, name: String, cat: String, idx: Int) =
-    LiveStreamEntity(acc, id, num, name, name.lowercase(), null, cat, null, null, false, idx, 1)
+    LiveStreamEntity(acc, id, num, name, name.lowercase(), null, cat, if (id in 1001L..1002L) "news${id - 1000}.uk" else null, null, false, idx, 1)
 
 /** Text of the currently focused node (merged semantics), for readable assertions. */
 fun ComposeTestRule.focusedTexts(): List<String> =

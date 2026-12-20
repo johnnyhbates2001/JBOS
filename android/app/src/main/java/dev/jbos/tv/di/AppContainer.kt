@@ -5,6 +5,7 @@ import dev.jbos.data.log.JbosLog
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.store.CredentialStore
 import dev.jbos.data.store.SettingsStore
@@ -60,7 +61,10 @@ class AppContainer(
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
-    val syncManager: SyncManager by lazy { SyncManager(database, accountRepository, settingsStore, appScope) }
+    val syncManager: SyncManager by lazy {
+        SyncManager(database, accountRepository, settingsStore, appScope, onFinished = { epgRepository.refresh() })
+    }
+    val epgRepository: EpgRepository by lazy { EpgRepository(database, accountRepository, settingsStore, catalogRepository, appScope) }
 
     companion object {
         val USER_AGENT = "JBOS/${BuildConfig.VERSION_NAME} (Android TV)"

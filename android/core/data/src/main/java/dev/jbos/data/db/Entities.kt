@@ -103,3 +103,44 @@ data class EpgProgrammeEntity(
     val title: String,
     val description: String?,
 )
+
+// ---- Added in schema version 2 ----
+
+@Entity(
+    tableName = "series",
+    primaryKeys = ["accountId", "seriesId"],
+    indices = [Index("accountId", "categoryId", "sortIndex")],
+)
+data class SeriesEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val name: String,
+    val normalizedName: String,
+    val coverUrl: String?,
+    val categoryId: String?,
+    val rating: Double?,
+    val lastModifiedEpochSec: Long?,
+    val year: Int?,
+    val plot: String?,
+    val genre: String?,
+    val sortIndex: Int,
+    val syncGen: Long,
+)
+
+/**
+ * Where the user is in each series: the last episode played and how far into it. One row per
+ * series, so "Continue watching" lists series, not individual episodes.
+ */
+@Entity(tableName = "series_progress", primaryKeys = ["accountId", "seriesId"])
+data class SeriesProgressEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val episodeId: Long,
+    val season: Int,
+    val episodeNum: Int?,
+    val episodeTitle: String,
+    val containerExtension: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAtEpochMs: Long,
+)

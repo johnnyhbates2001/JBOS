@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * The SQLite database. Bump [version] and add a Migration whenever an entity changes; the exported
@@ -17,8 +19,10 @@ import androidx.room.RoomDatabase
         FavoriteEntity::class,
         PlaybackPositionEntity::class,
         EpgProgrammeEntity::class,
+        SeriesEntity::class,
+        SeriesProgressEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -28,13 +32,42 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun epgDao(): EpgDao
     abstract fun favoriteDao(): FavoriteDao
     abstract fun playbackPositionDao(): PlaybackPositionDao
+    abstract fun seriesDao(): SeriesDao
+    abstract fun seriesProgressDao(): SeriesProgressDao
+    abstract fun searchDao(): SearchDao
 
     companion object {
+        /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Copied from schemas/…/2.json so Room's schema check matches exactly.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `coverUrl` TEXT, `categoryId` TEXT, " +
+                        "`rating` REAL, `lastModifiedEpochSec` INTEGER, `year` INTEGER, `plot` TEXT, `genre` TEXT, " +
+                        "`sortIndex` INTEGER NOT NULL, `syncGen` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_series_accountId_categoryId_sortIndex` " +
+                        "ON `series` (`accountId`, `categoryId`, `sortIndex`)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_progress` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, " +
+                        "`episodeId` INTEGER NOT NULL, `season` INTEGER NOT NULL, `episodeNum` INTEGER, " +
+                        "`episodeTitle` TEXT NOT NULL, `containerExtension` TEXT, `positionMs` INTEGER NOT NULL, " +
+                        "`durationMs` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2)
+
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")
                 // The database holds user data (favourites, resume points), so a schema change must
                 // come with a Migration: Room then throws at startup rather than silently wiping it.
                 // Only a downgrade (installing an older build) may rebuild it.
+                .addMigrations(*MIGRATIONS)
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }

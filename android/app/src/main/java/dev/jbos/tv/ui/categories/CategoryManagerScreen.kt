@@ -81,7 +81,11 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (type == ContentType.LIVE) "Live categories" else "Movie categories",
+                        when (type) {
+                            ContentType.LIVE -> "Live categories"
+                            ContentType.MOVIE -> "Movie categories"
+                            ContentType.SERIES -> "Series categories"
+                        },
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(
@@ -97,6 +101,11 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = JbosColors.Muted,
                         modifier = Modifier.padding(top = 4.dp),
+                    )
+                    Text(
+                        "Hold OK (or press ☰) on a category to pin it to the top of the list.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JbosColors.Muted,
                     )
                 }
                 JbosButton("Show all", onClick = { vm.showAll(); toast.show("All categories are shown") })
@@ -173,9 +182,16 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         itemsIndexed(items, key = { _, c -> c.category.id }) { index, item ->
+                                val togglePin = {
+                                    val pinned = vm.togglePin(item)
+                                    toast.show(if (pinned) "📌 Pinned ${item.displayName} to the top" else "Unpinned ${item.displayName}")
+                                }
                             JbosListRow(
+                                onLongClick = togglePin,
                                 onClick = {
-                                    if (item.hiddenByGroup) {
+                                    if (item.hiddenByFormat != null) {
+                                        toast.show("${item.hiddenByFormat.label} copies are hidden. Change it in Settings")
+                                    } else if (item.hiddenByGroup) {
                                         toast.show("Show ${selectedGroup.label} first, on the left")
                                     } else {
                                         vm.toggleCategory(item)
@@ -183,6 +199,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                     }
                                 },
                                 modifier = Modifier
+                                    .onMenuKey(togglePin)
                                     .entryFocus(categoryEntry, active = index == 0)
                             ) {
                                 Text(
@@ -193,8 +210,15 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                     overflow = TextOverflow.Ellipsis,
                                     color = if (item.hidden) LocalContentColor.current.copy(alpha = 0.5f) else LocalContentColor.current,
                                 )
+                                if (item.pinned) {
+                                    Text("📌 Pinned", style = MaterialTheme.typography.labelMedium, color = JbosColors.Accent)
+                                }
                                 Text(
-                                    if (item.hidden) "Hidden" else "✓ Shown",
+                                    when {
+                                        item.hiddenByFormat != null -> "Hidden (${item.hiddenByFormat.label})"
+                                        item.hidden -> "Hidden"
+                                        else -> "✓ Shown"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (item.hidden) LocalContentColor.current.copy(alpha = 0.6f) else JbosColors.Success,
                                 )

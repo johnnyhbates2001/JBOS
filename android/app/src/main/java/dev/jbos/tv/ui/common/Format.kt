@@ -18,6 +18,14 @@ object Format {
     fun dateTime(epochMs: Long): String =
         dateTimeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
 
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** Clock time of day: "21:30". */
+    fun time(epochMs: Long): String = timeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+
+    /** "21:30 – 22:15" */
+    fun timeRange(startMs: Long, stopMs: Long): String = "${time(startMs)} – ${time(stopMs)}"
+
     fun duration(secs: Int): String {
         val h = secs / 3600
         val m = (secs % 3600) / 60

@@ -2,6 +2,9 @@ package dev.jbos.tv.ui.live
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +44,8 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
+import dev.jbos.domain.NowNext
+import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
@@ -72,11 +77,12 @@ fun LiveScreen(
     /** The channel, and the category to zap through in the player (may be Favourites). */
     onPlay: (Channel, String) -> Unit,
 ) {
-    val vm = jbosViewModel { LiveViewModel(catalogRepository, libraryRepository) }
+    val vm = jbosViewModel { LiveViewModel(catalogRepository, libraryRepository, epgRepository) }
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val toast = rememberToastState()
 
@@ -194,6 +200,7 @@ fun LiveScreen(
                                 ChannelRow(
                                     channel = channel,
                                     isFavorite = channel.id in favoriteIds,
+                                    nowNext = channel.epgChannelId?.let { nowNext[it] },
                                     onClick = { onPlay(channel, list.categoryId) },
                                     onLongClick = toggleFavorite,
                                     modifier = Modifier
@@ -221,6 +228,7 @@ fun LiveScreen(
 private fun ChannelRow(
     channel: Channel,
     isFavorite: Boolean,
+    nowNext: NowNext?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -249,13 +257,41 @@ private fun ChannelRow(
                 )
             }
         }
-        Text(
-            channel.name,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                channel.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val now = nowNext?.now
+            if (now != null) {
+                val dim = LocalContentColor.current.copy(alpha = 0.7f)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                    Text(
+                        now.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = dim,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    nowNext?.next?.let {
+                        Text(
+                            "  ·  ${Format.time(it.startMs)} ${it.title}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = dim.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                // How far through the current programme we are.
+                Box(Modifier.padding(top = 4.dp).width(160.dp).height(3.dp).background(dim.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(now.progressAt(System.currentTimeMillis())).fillMaxHeight().background(JbosColors.Accent))
+                }
+            }
+        }
         if (isFavorite) Text("★", style = MaterialTheme.typography.titleSmall, color = JbosColors.Accent)
     }
 }

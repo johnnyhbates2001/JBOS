@@ -3,9 +3,13 @@ package dev.jbos.data.repo
 import dev.jbos.data.db.FavoriteEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
+import dev.jbos.data.db.SeriesProgressEntity
+import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.Episode
 import dev.jbos.domain.ResumePoint
+import dev.jbos.domain.SeriesProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,8 +79,65 @@ class LibraryRepository(
         db.playbackPositionDao().delete(accountId(), ContentType.MOVIE.name, movieId)
     }
 
+    // ---- Series: per-episode resume points, and where the user is in each series ----
+
+    /** Resume points for episodes, by episode id. */
+    fun episodeResumePoints(): Flow<Map<Long, ResumePoint>> = perAccount(emptyMap()) { id ->
+        db.playbackPositionDao().observeAll(id, EPISODE)
+            .map { rows -> rows.associate { it.contentId to ResumePoint(it.positionMs, it.durationMs) } }
+    }
+
+    /** The last episode played in each series, by series id. */
+    fun seriesProgress(): Flow<Map<Long, SeriesProgress>> = perAccount(emptyMap()) { id ->
+        db.seriesProgressDao().observeAll(id).map { rows -> rows.associate { it.seriesId to it.toDomain() } }
+    }
+
+    fun seriesProgress(seriesId: Long): Flow<SeriesProgress?> = perAccount(null) { id ->
+        db.seriesProgressDao().observe(id, seriesId).map { it?.toDomain() }
+    }
+
+    /**
+     * Saves where playback of [episode] got to. The series remembers this episode even when it was
+     * watched to the end, so "Continue" can offer the next one.
+     */
+    suspend fun saveEpisodePosition(episode: Episode, positionMs: Long, durationMs: Long) {
+        val id = accountId()
+        val positions = db.playbackPositionDao()
+        if (isResumable(positionMs, durationMs)) {
+            positions.upsert(PlaybackPositionEntity(id, EPISODE, episode.id, positionMs, durationMs, System.currentTimeMillis()))
+        } else {
+            positions.delete(id, EPISODE, episode.id)
+        }
+        // Barely started: don't move the series' "Continue" to this episode yet.
+        if (positionMs < MIN_RESUME_MS && durationMs > 0 && positionMs < durationMs * WATCHED_FRACTION) return
+        db.seriesProgressDao().upsert(
+            SeriesProgressEntity(
+                accountId = id,
+                seriesId = episode.seriesId,
+                episodeId = episode.id,
+                season = episode.season,
+                episodeNum = episode.number,
+                episodeTitle = episode.title,
+                containerExtension = episode.containerExtension,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** Marks [episode] as watched to the end. */
+    suspend fun markEpisodeWatched(episode: Episode, durationMs: Long) =
+        saveEpisodePosition(episode, durationMs.coerceAtLeast(1), durationMs.coerceAtLeast(1))
+
+    /** Removes a series from "Continue watching". */
+    suspend fun clearSeriesProgress(seriesId: Long) {
+        db.seriesProgressDao().delete(accountId(), seriesId)
+    }
+
     companion object {
         private const val TAG = "Library"
+        private const val EPISODE = "EPISODE"
 
         /** Less than this into a movie, there is nothing worth resuming. */
         const val MIN_RESUME_MS = 60_000L

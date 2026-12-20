@@ -16,6 +16,7 @@ import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
 import dev.jbos.tv.ui.categories.CategoryManagerScreen
 import dev.jbos.tv.ui.player.PlayerScreen
+import dev.jbos.tv.ui.series.SeriesDetailScreen
 import dev.jbos.tv.ui.sync.SyncScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
@@ -28,8 +29,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object SyncRoute
 @Serializable data object HomeRoute
 @Serializable data class MovieDetailRoute(val streamId: Long)
+@Serializable data class SeriesDetailRoute(val seriesId: Long)
 
-/** [type] is a [ContentType] name: LIVE or MOVIE. */
+/** [type] is a [ContentType] name: LIVE, MOVIE or SERIES. */
 @Serializable data class CategoryManagerRoute(val type: String)
 
 @Serializable
@@ -40,11 +42,17 @@ data class PlayerRoute(
     val categoryId: String? = null,
     val title: String? = null,
     val containerExtension: String? = null,
-    /** Movies: where to start, for resuming. */
+    /** Movies and episodes: where to start, for resuming. */
     val startPositionMs: Long = 0,
+    /** Episodes: the series, season and episode number (-1 when unknown). */
+    val seriesId: Long = 0,
+    val season: Int = 0,
+    val episodeNumber: Int = -1,
+    /** Episodes: the series name, for the title line. */
+    val seriesName: String? = null,
 )
 
-@Serializable enum class PlayerKind { LIVE, MOVIE }
+@Serializable enum class PlayerKind { LIVE, MOVIE, EPISODE }
 
 @Composable
 fun JbosNavHost(container: AppContainer) {
@@ -78,9 +86,11 @@ fun JbosNavHost(container: AppContainer) {
         composable<HomeRoute> {
             HomeScreen(
                 onPlayChannel = { channel, categoryId ->
-                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name))
+                    // Search has no category to zap through: "" means none.
+                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId.ifEmpty { null }, channel.name))
                 },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
+                onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },
                 onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
                 onResync = { nav.resetTo(SyncRoute) },
                 onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },
@@ -93,6 +103,27 @@ fun JbosNavHost(container: AppContainer) {
                 onPlay = { movie, startPositionMs ->
                     nav.navigate(
                         PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startPositionMs),
+                    )
+                },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable<SeriesDetailRoute> { entry ->
+            SeriesDetailScreen(
+                seriesId = entry.toRoute<SeriesDetailRoute>().seriesId,
+                onPlay = { episode, startPositionMs, series ->
+                    nav.navigate(
+                        PlayerRoute(
+                            kind = PlayerKind.EPISODE,
+                            streamId = episode.id,
+                            title = episode.title,
+                            containerExtension = episode.containerExtension,
+                            startPositionMs = startPositionMs,
+                            seriesId = series.id,
+                            season = episode.season,
+                            episodeNumber = episode.number ?: -1,
+                            seriesName = series.name,
+                        ),
                     )
                 },
                 onBack = { nav.popBackStack() },

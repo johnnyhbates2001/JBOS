@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.AccountStatus
+import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.ui.common.Format
@@ -40,12 +42,16 @@ fun SettingsScreen(
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
-    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore, catalogRepository) }
+    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore, catalogRepository, epgRepository) }
     val stripPrefixes by vm.stripPrefixes.collectAsStateWithLifecycle()
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
+    val hiddenFormats by vm.hiddenFormats.collectAsStateWithLifecycle()
+    val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
+    val guideState by vm.guideState.collectAsStateWithLifecycle()
+    val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -78,6 +84,25 @@ fun SettingsScreen(
         )
         Row { JbosButton("Sync now", onClick = onResync) }
 
+        Section("TV guide")
+        Text(
+            when (val s = guideState) {
+                is GuideState.Updating -> "Updating the guide…"
+                is GuideState.Failed -> "The last update failed: " + Format.error(s.error)
+                is GuideState.Ready -> "Updated " + (s.updatedAtMs ?: guideUpdatedAt)?.let(Format::dateTime).orEmpty() +
+                    " · ${s.programmes} programmes"
+                GuideState.Idle -> "Last updated: " + (guideUpdatedAt?.let(Format::dateTime) ?: "never")
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = JbosColors.Muted,
+        )
+        Text(
+            "The guide covers the channels in the categories you show, plus your favourites. It updates after each sync and every 12 hours.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row { JbosButton("Update guide now", onClick = vm::updateGuide, enabled = guideState !is GuideState.Updating) }
+
         Section("Categories")
         Text(
             "Hide the countries and categories you never watch. Hidden ones stay hidden after a sync.",
@@ -87,6 +112,27 @@ fun SettingsScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             JbosButton("Live categories", onClick = { onManageCategories(ContentType.LIVE) })
             JbosButton("Movie categories", onClick = { onManageCategories(ContentType.MOVIE) })
+            JbosButton("Series categories", onClick = { onManageCategories(ContentType.SERIES) })
+        }
+        Text(
+            "Many providers repeat categories in other formats. Hide the copies you don't need:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = JbosColors.Muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (format in CategoryFormat.entries) {
+                val hidden = format in hiddenFormats
+                JbosButton(
+                    (if (hidden) "✓ " else "") + "Hide ${format.label} copies",
+                    onClick = { vm.setFormatHidden(format, !hidden) },
+                    selected = hidden,
+                )
+            }
+            JbosButton(
+                (if (hideSeparators) "✓ " else "") + "Hide heading rows",
+                onClick = { vm.setHideSeparators(!hideSeparators) },
+                selected = hideSeparators,
+            )
         }
         Text(
             "Country tags at the start of names, such as \"UK| NEWS\", \"UK: BBC ONE\" or \"EN - Film (2020)\":",
