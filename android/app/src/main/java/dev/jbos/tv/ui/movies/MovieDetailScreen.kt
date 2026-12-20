@@ -151,7 +151,7 @@ fun MovieDetailScreen(
                             trackColor = JbosColors.SurfaceHigh,
                         )
                         Text(
-                            "Stopped at ${Format.clock(resume.positionMs)} of ${Format.clock(resume.durationMs)}",
+                            Format.timeLeft(resume.positionMs, resume.durationMs),
                             style = MaterialTheme.typography.labelMedium,
                             color = JbosColors.Muted,
                             modifier = Modifier.padding(top = 6.dp),

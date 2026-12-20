@@ -11,7 +11,10 @@ import androidx.navigation.toRoute
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LoadingState
+import dev.jbos.tv.ui.home.BrowseScreen
+import dev.jbos.tv.ui.home.BrowseTab
 import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.settings.SettingsScreen
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
 import dev.jbos.tv.ui.categories.CategoryManagerScreen
@@ -28,6 +31,9 @@ import kotlinx.serialization.Serializable
 @Serializable data class OnboardingRoute(val editing: Boolean = false)
 @Serializable data object SyncRoute
 @Serializable data object HomeRoute
+/** [tab] is a [BrowseTab] name: the section opened from the home page. */
+@Serializable data class BrowseRoute(val tab: String)
+@Serializable data object SettingsRoute
 @Serializable data class MovieDetailRoute(val streamId: Long)
 @Serializable data class SeriesDetailRoute(val seriesId: Long)
 
@@ -85,12 +91,28 @@ fun JbosNavHost(container: AppContainer) {
         }
         composable<HomeRoute> {
             HomeScreen(
+                onOpenSection = { tab -> nav.navigate(BrowseRoute(tab.name)) },
+                onOpenSettings = { nav.navigate(SettingsRoute) },
+                onPlay = { route -> nav.navigate(route) },
+                onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
+                onOpenSeries = { seriesId -> nav.navigate(SeriesDetailRoute(seriesId)) },
+            )
+        }
+        composable<BrowseRoute> { entry ->
+            BrowseScreen(
+                initialTab = BrowseTab.valueOf(entry.toRoute<BrowseRoute>().tab),
                 onPlayChannel = { channel, categoryId ->
                     // Search has no category to zap through: "" means none.
                     nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId.ifEmpty { null }, channel.name))
                 },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
                 onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable<SettingsRoute> {
+            SettingsScreen(
+                onBack = { nav.popBackStack() },
                 onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
                 onResync = { nav.resetTo(SyncRoute) },
                 onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },

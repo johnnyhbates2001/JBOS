@@ -33,6 +33,7 @@ class SettingsStore(context: Context) {
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
+    private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
 
     val liveFormat: Flow<LiveFormat> = dataStore.data.map { prefs ->
@@ -59,6 +60,19 @@ class SettingsStore(context: Context) {
 
     suspend fun setSubtitleSize(size: SubtitleSize) {
         dataStore.edit { it[subtitleSizeKey] = size.name }
+    }
+
+    /** The last live channel watched and when, for Continue watching; null when none or removed. */
+    fun lastChannel(accountId: String): Flow<Pair<Long, Long>?> = dataStore.data.map { prefs ->
+        prefs[lastChannelKey(accountId)]?.split(':')?.takeIf { it.size == 2 }?.let { (id, at) ->
+            id.toLongOrNull()?.let { channelId -> at.toLongOrNull()?.let { channelId to it } }
+        }
+    }
+
+    suspend fun setLastChannel(accountId: String, channelId: Long?, atMs: Long = System.currentTimeMillis()) {
+        dataStore.edit {
+            if (channelId == null) it.remove(lastChannelKey(accountId)) else it[lastChannelKey(accountId)] = "$channelId:$atMs"
+        }
     }
 
     fun lastSyncEpochMs(accountId: String): Flow<Long?> = dataStore.data.map { it[lastSyncKey(accountId)] }

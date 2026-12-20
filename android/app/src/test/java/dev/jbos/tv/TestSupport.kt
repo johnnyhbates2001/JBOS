@@ -75,6 +75,8 @@ fun seededContainer(): AppContainer = runBlocking {
     )
     // Marks the guide as freshly downloaded, so Home doesn't try to fetch it from the fake server.
     container.settingsStore.setEpgImportedAt(acc, now)
+    // DataStore outlives the test database: forget the last channel an earlier test played.
+    container.settingsStore.setLastChannel(acc, null, 0)
     container
 }
 
@@ -158,3 +160,27 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.screenshot(name: String) {
     File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
+
+/** Shows a section of the app (TV guide, movies, TV shows, search) as if opened from the home page. */
+fun AndroidComposeTestRule<*, out ComponentActivity>.showBrowse(
+    container: AppContainer,
+    tab: dev.jbos.tv.ui.home.BrowseTab,
+    onPlayChannel: (dev.jbos.domain.Channel, String) -> Unit = { _, _ -> },
+    onOpenMovie: (dev.jbos.domain.Movie) -> Unit = {},
+    onOpenSeries: (dev.jbos.domain.Series) -> Unit = {},
+    onBack: () -> Unit = {},
+) {
+    setContent {
+        androidx.compose.runtime.CompositionLocalProvider(dev.jbos.tv.ui.common.LocalAppContainer provides container) {
+            dev.jbos.tv.ui.theme.JbosTheme {
+                dev.jbos.tv.ui.home.BrowseScreen(
+                    initialTab = tab,
+                    onPlayChannel = onPlayChannel,
+                    onOpenMovie = onOpenMovie,
+                    onOpenSeries = onOpenSeries,
+                    onBack = onBack,
+                )
+            }
+        }
+    }
+}

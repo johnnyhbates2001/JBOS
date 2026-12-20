@@ -56,6 +56,10 @@ interface VodStreamDao {
     @Query("SELECT COUNT(*) FROM vod_streams WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 
+    /** Newest first, by the provider's "added" date. Scans the table: fine for the home page. */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND addedEpochSec IS NOT NULL ORDER BY addedEpochSec DESC LIMIT :limit")
+    fun observeRecent(accountId: String, limit: Int): Flow<List<VodStreamEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<VodStreamEntity>)
 
@@ -131,12 +135,13 @@ data class VodWithPosition(
     @Embedded val vod: VodStreamEntity,
     val positionMs: Long,
     val durationMs: Long,
+    val updatedAtEpochMs: Long,
 )
 
 @Dao
 interface PlaybackPositionDao {
     @Query(
-        "SELECT v.*, p.positionMs, p.durationMs FROM vod_streams v JOIN playback_positions p " +
+        "SELECT v.*, p.positionMs, p.durationMs, p.updatedAtEpochMs FROM vod_streams v JOIN playback_positions p " +
             "ON p.accountId = v.accountId AND p.contentId = v.streamId AND p.contentType = 'MOVIE' " +
             "WHERE v.accountId = :accountId ORDER BY p.updatedAtEpochMs DESC LIMIT :limit",
     )
@@ -164,6 +169,10 @@ interface SeriesDao {
 
     @Query("SELECT * FROM series WHERE accountId = :accountId AND seriesId = :seriesId")
     suspend fun get(accountId: String, seriesId: Long): SeriesEntity?
+
+    /** Most recently updated first (new episodes count), by the provider's "last modified" date. */
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND lastModifiedEpochSec IS NOT NULL ORDER BY lastModifiedEpochSec DESC LIMIT :limit")
+    fun observeRecent(accountId: String, limit: Int): Flow<List<SeriesEntity>>
 
     @Query(
         "SELECT s.* FROM series s JOIN favorites f " +

@@ -9,7 +9,7 @@ import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.categories.CategoryManagerScreen
 import dev.jbos.tv.ui.common.LocalAppContainer
-import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.home.BrowseTab
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,28 +40,18 @@ class LibraryFocusTest {
     }
 
     @Test
-    fun menuKey_addsChannelToFavourites() {
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(
-                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onOpenSeries = {}, onChangeAccount = {},
-                        onResync = {}, onManageCategories = {}, onSignedOut = {},
-                    )
-                }
-            }
-        }
-        compose.awaitText("News 1", 5_000)
-        compose.awaitFocusOn("Live")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("UK | News") // empty Favourites is not the default category
+    fun menuKey_addsChannelToFavourites_inGuide() {
+        compose.showBrowse(container, BrowseTab.GUIDE)
+        compose.awaitFocusOn("UK | News", 5_000) // empty Favourites is not the default category
+        compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("News 2")
+        compose.awaitFocusOn("2  News 2")
 
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("★ Added News 2 to Favourites")
         check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.favoriteIds(ContentType.LIVE).first() } == setOf(1002L) })
+        compose.awaitText("★") // the row's star
         compose.screenshot("07_favourite_added")
 
         // The Favourites category now lists it.
@@ -70,9 +60,9 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("★ Favourites")
         // Wait for the Favourites list itself (News 1 gone, News 2 shown), not just the loading state.
-        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("News 1")).fetchSemanticsNodes().isEmpty() && compose.onAllNodes(hasText("News 2")).fetchSemanticsNodes().isNotEmpty() })
+        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("1  News 1")).fetchSemanticsNodes().isEmpty() && compose.onAllNodes(hasText("2  News 2")).fetchSemanticsNodes().isNotEmpty() })
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 2")
+        compose.awaitFocusOn("2  News 2")
 
         // Menu again removes it; focus must stay on something in the list area.
         compose.press(KeyEvent.KEYCODE_MENU)
@@ -83,20 +73,9 @@ class LibraryFocusTest {
 
     @Test
     fun right_whileChannelsLoad_keepsFocusInCategories() {
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(
-                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onOpenSeries = {}, onChangeAccount = {},
-                        onResync = {}, onManageCategories = {}, onSignedOut = {},
-                    )
-                }
-            }
-        }
-        compose.awaitText("News 1", 5_000)
-        compose.awaitFocusOn("Live")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("UK | News")
+        compose.showBrowse(container, BrowseTab.GUIDE)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | Sport")
         compose.press(KeyEvent.KEYCODE_DPAD_UP, settleMs = 1) // one frame: well inside the 120 ms debounce
@@ -106,14 +85,14 @@ class LibraryFocusTest {
         // Same on the empty Favourites category.
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("★ Favourites")
-        compose.awaitText("No favourite channels yet")
+        compose.awaitText("No channels in this category")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("★ Favourites")
         // Once channels are there, Right enters them as usual.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitText("News 1")
+        compose.awaitText("1  News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 1")
+        compose.awaitFocusOn("1  News 1")
     }
 
     @Test

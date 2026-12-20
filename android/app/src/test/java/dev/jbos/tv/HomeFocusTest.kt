@@ -9,9 +9,10 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
-import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.home.BrowseTab
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.nav.JbosNavHost
+import dev.jbos.tv.ui.settings.SettingsScreen
 import dev.jbos.tv.ui.theme.JbosTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * D-pad focus behaviour of the home shell, exercised with real key events.
+ * D-pad focus behaviour of the sections (opened from the home page), exercised with real key events.
  * Runs on the JVM via Robolectric, configured as a 1080p TV (960x540dp @ xhdpi).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -41,38 +42,21 @@ class HomeFocusTest {
     private fun back() = compose.press(KeyEvent.KEYCODE_BACK)
 
     @Test
-    fun liveTab_dpadNavigation() {
+    fun guideTab_dpadNavigation() {
         var played: Channel? = null
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(
-                        onPlayChannel = { channel, _ -> played = channel },
-                        onOpenMovie = {}, onOpenSeries = {},
-                        onChangeAccount = {},
-                        onResync = {},
-                        onManageCategories = {},
-                        onSignedOut = {},
-                    )
-                }
-            }
-        }
-        compose.awaitText("News 1", 5_000)
+        var backedOut = false
+        compose.showBrowse(container, BrowseTab.GUIDE, onPlayChannel = { channel, _ -> played = channel }, onBack = { backedOut = true })
 
-        // Initial focus: the selected tab.
-        compose.awaitFocusOn("Live")
-        compose.screenshot("01_home_live")
+        // Opening a section puts focus straight into its content.
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.awaitText("1  News 1", 5_000)
+        compose.screenshot("01_guide_opened")
 
-        // Down enters the content at the selected category.
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("UK | News")
-
-        // Right moves into the channel list at the first channel; Down moves through channels.
+        // Right moves into the channels at the first one; Down moves through them.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 1")
+        compose.awaitFocusOn("1  News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
-        compose.awaitFocusOn("News 3")
-        compose.screenshot("02_live_channel_focused")
+        compose.awaitFocusOn("3  News 3")
 
         // Select plays the focused channel.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -84,44 +68,35 @@ class HomeFocusTest {
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | Sport")
-        compose.awaitText("Sport 1", 5_000)
+        compose.awaitText("101  Sport 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Sport 1")
+        compose.awaitFocusOn("101  Sport 1")
 
-        // Back from inside the content jumps to the tab bar.
+        // Back from inside the content jumps to the tab bar; Down restores the last item.
         back()
-        compose.awaitFocusOn("Live")
-
-        // Down again restores the last focused item in the content.
+        compose.awaitFocusOn("TV Guide")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Sport 1")
+        compose.awaitFocusOn("101  Sport 1")
 
-        // Up from the top of a list reaches the tab bar.
-        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
-        compose.awaitFocusOn("UK | Sport")
-        compose.press(KeyEvent.KEYCODE_DPAD_UP, 3) // past "★ Favourites" at the top
-        compose.awaitFocusOn("Live")
+        // The other sections are tabs: switch without going home.
+        back()
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Movies")
+        compose.awaitText("Action Movie 1 (2011)", 5_000)
+
+        // Back on the tab bar returns to the home page.
+        check(!backedOut)
+        back()
+        check(compose.waitFor(2_000) { backedOut })
     }
 
     @Test
     fun moviesTab_dpadNavigation() {
         var opened: Movie? = null
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(onPlayChannel = { _, _ -> }, onOpenMovie = { opened = it }, onOpenSeries = {}, onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = {})
-                }
-            }
-        }
-        compose.awaitFocusOn("Live")
-
-        // Moving across tabs switches content immediately (Live, Guide, Movies…).
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 2)
-        compose.awaitFocusOn("Movies")
+        compose.showBrowse(container, BrowseTab.MOVIES, onOpenMovie = { opened = it })
         compose.awaitText("Action Movie 1 (2011)", 5_000)
-
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Action")
+
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 1 (2011)")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -133,15 +108,23 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { opened != null })
         assertEquals(5007L, opened?.id)
+    }
 
-        // Settings tab renders and stays reachable.
-        back()
-        compose.awaitFocusOn("Movies")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 3) // Series, Search, Settings
-        compose.awaitFocusOn("Settings")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+    @Test
+    fun settings_focusesRefresh_andBackLeaves() {
+        var backedOut = false
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme {
+                    SettingsScreen(onBack = { backedOut = true }, onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = {})
+                }
+            }
+        }
+        compose.awaitText("Settings")
         compose.awaitFocusOn("Refresh")
         compose.screenshot("04_settings")
+        back()
+        check(compose.waitFor(2_000) { backedOut })
     }
 
     @Test
@@ -151,16 +134,15 @@ class HomeFocusTest {
                 JbosTheme { JbosNavHost(container) }
             }
         }
-        // Account + cached catalog -> starts on Home.
-        compose.awaitFocusOn("Live", timeoutMs = 10_000)
-        compose.awaitText("UK | News")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("UK | News")
-        compose.awaitText("News 1")
+        // Account + cached catalog -> starts on the home page, on the first tile.
+        compose.awaitFocusOn("TV Guide", timeoutMs = 10_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 1")
+        compose.awaitFocusOn("1  News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
-        compose.awaitFocusOn("News 5")
+        compose.awaitFocusOn("5  News 5")
 
         // Play: the stream host doesn't exist, so the player must show a readable error, not crash.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -173,9 +155,19 @@ class HomeFocusTest {
         compose.awaitText("News 6", 20_000) // error panel shows the channel name once tuning fails
         compose.awaitFocusOn("Retry", timeoutMs = 5_000)
 
-        // Back to Home: focus returns to the channel we left from.
+        // Back to the guide: focus returns to the channel we left from.
         back()
-        compose.awaitFocusOn("News 5", timeoutMs = 5_000)
+        compose.awaitFocusOn("5  News 5", timeoutMs = 5_000)
+
+        // Back twice: tab bar, then the home page, back on the tile we opened, with the last
+        // channel under Continue watching.
+        back()
+        compose.awaitFocusOn("TV Guide")
+        back()
+        compose.awaitText("Continue watching", 5_000)
+        compose.awaitText("News 6")
+        compose.awaitFocusOn("TV Guide")
+        check(compose.onAllNodes(hasText("Recently added movies")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

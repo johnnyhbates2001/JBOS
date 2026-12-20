@@ -12,7 +12,7 @@ import dev.jbos.domain.Series
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.LocalAppContainer
-import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.home.BrowseTab
 import dev.jbos.tv.ui.search.SearchScreen
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
@@ -39,42 +39,17 @@ class BrowseFeaturesTest {
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() { container.database.close() }
 
-    private fun home(onPlay: (Channel, String) -> Unit = { _, _ -> }, onOpenSeries: (Series) -> Unit = {}) {
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(
-                        onPlayChannel = onPlay, onOpenMovie = {}, onOpenSeries = onOpenSeries, onChangeAccount = {},
-                        onResync = {}, onManageCategories = {}, onSignedOut = {},
-                    )
-                }
-            }
-        }
-        compose.awaitFocusOn("Live")
-    }
-
     private fun programme(title: String) = runBlocking {
         container.database.epgDao().observeForChannels(TEST_CREDS.accountId, listOf("news1.uk", "news2.uk"), 0, Long.MAX_VALUE)
             .first().single { it.title == title }
     }
 
     @Test
-    fun liveRows_showWhatsOnNow() {
-        home()
-        compose.awaitText("Morning Bulletin", 5_000)
-        compose.awaitText("Business Hour")
-        compose.screenshot("10_live_now_next")
-    }
-
-    @Test
     fun guide_stepsThroughProgrammes_andPlays() {
         var played: Channel? = null
-        home(onPlay = { ch, _ -> played = ch })
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Guide")
+        compose.showBrowse(container, BrowseTab.GUIDE, onPlayChannel = { ch, _ -> played = ch })
+        compose.awaitFocusOn("UK | News", 5_000)
         compose.awaitText("Morning Bulletin", 5_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("UK | News")
 
         // Right enters the grid on the first channel, at what's on now.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -109,11 +84,8 @@ class BrowseFeaturesTest {
     @Test
     fun seriesTab_opensSeries() {
         var opened: Series? = null
-        home(onOpenSeries = { opened = it })
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 3)
-        compose.awaitFocusOn("Series")
+        compose.showBrowse(container, BrowseTab.SERIES, onOpenSeries = { opened = it })
         compose.awaitText("Drama Series 1", 5_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Drama")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Drama Series 1")

@@ -7,6 +7,8 @@ import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.ContinueItem
+import dev.jbos.domain.ResumePoint
 import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
 import dev.jbos.domain.PosterItem
@@ -205,6 +207,58 @@ class CatalogRepository(
         }
     }
 
+    // ---------- Home page ----------
+
+    /**
+     * Continue watching for the home page, newest first: the last live channel, unfinished movies
+     * and series in progress.
+     */
+    fun continueWatching(limit: Int = CONTINUE_WATCHING_LIMIT): Flow<List<ContinueItem>> = perAccount(emptyList()) { id ->
+        val lastChannel = settings.lastChannel(id).map { last ->
+            last?.let { (channelId, at) -> db.liveStreamDao().get(id, channelId)?.let { ContinueItem.LiveChannel(it.toDomain(), at) } }
+        }
+        val movies = db.playbackPositionDao().observeMovies(id, limit)
+        val series = combine(db.seriesDao().observeInProgress(id, limit), db.seriesProgressDao().observeAll(id)) { list, progress ->
+            val byId = progress.associateBy { it.seriesId }
+            list.mapNotNull { s -> byId[s.seriesId]?.let { p -> ContinueItem.SeriesItem(s.toDomain(), p.toDomain(), p.updatedAtEpochMs) } }
+        }
+        combine(lastChannel, movies, series, rules(id, ContentType.LIVE), rules(id, ContentType.MOVIE)) { live, movieRows, seriesItems, liveRules, movieRules ->
+            buildList {
+                live?.let { add(it.copy(channel = it.channel.renamed(liveRules))) }
+                movieRows.forEach { add(ContinueItem.MovieItem(it.vod.toDomain().renamed(movieRules), ResumePoint(it.positionMs, it.durationMs), it.updatedAtEpochMs)) }
+                addAll(seriesItems)
+            }.sortedByDescending { it.updatedAtMs }.take(limit)
+        }.combine(rules(id, ContentType.SERIES)) { items, seriesRules ->
+            items.map { if (it is ContinueItem.SeriesItem) it.copy(series = it.series.renamed(seriesRules)) else it }
+        }.flowOn(Dispatchers.Default)
+    }
+
+    /** Remembers the live channel just tuned, for Continue watching. */
+    suspend fun setLastChannel(channelId: Long) = settings.setLastChannel(accounts.currentCredentials().accountId, channelId)
+
+    /** Removes the last channel from Continue watching. */
+    suspend fun forgetLastChannel() = settings.setLastChannel(accounts.currentCredentials().accountId, null)
+
+    /** Newest movies in visible categories, for the home page. */
+    fun recentMovies(limit: Int = RECENT_LIMIT): Flow<List<Movie>> = perAccount(emptyList()) { id ->
+        combine(db.vodStreamDao().observeRecent(id, limit * RECENT_OVERFETCH), categories(ContentType.MOVIE), rules(id, ContentType.MOVIE)) { rows, cats, r ->
+            val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+            rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
+                .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                .map { it.renamed(r) }.take(limit).toList()
+        }.flowOn(Dispatchers.Default)
+    }
+
+    /** Most recently updated series in visible categories, for the home page. */
+    fun recentSeries(limit: Int = RECENT_LIMIT): Flow<List<Series>> = perAccount(emptyList()) { id ->
+        combine(db.seriesDao().observeRecent(id, limit * RECENT_OVERFETCH), categories(ContentType.SERIES), rules(id, ContentType.SERIES)) { rows, cats, r ->
+            val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+            rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
+                .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
+                .map { it.renamed(r) }.take(limit).toList()
+        }.flowOn(Dispatchers.Default)
+    }
+
     fun recentSearches(): Flow<List<String>> = perAccount(emptyList()) { settings.recentSearches(it) }
 
     suspend fun addRecentSearch(query: String) = settings.addRecentSearch(accounts.currentCredentials().accountId, query)
@@ -358,6 +412,9 @@ class CatalogRepository(
         const val TAG = "Catalog"
         const val CONTINUE_WATCHING_LIMIT = 30
         const val SEARCH_LIMIT = 40
+        const val RECENT_LIMIT = 20
+        /** Fetch extra rows: some fall in hidden categories and are dropped. */
+        const val RECENT_OVERFETCH = 10
     }
 }
 

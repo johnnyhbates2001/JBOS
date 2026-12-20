@@ -224,7 +224,7 @@ fun SeriesDetailScreen(
                                     Text(episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val sub = listOfNotNull(
                                         episode.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
-                                        resume?.let { "Stopped at ${Format.clock(it.positionMs)}" },
+                                        resume?.let { Format.timeLeft(it.positionMs, it.durationMs) },
                                         if (isCurrent && resume == null && (progress?.resumePoint?.fraction ?: 0f) >= 0.95f) "Watched" else null,
                                     ).joinToString("  ·  ")
                                     if (sub.isNotEmpty()) {

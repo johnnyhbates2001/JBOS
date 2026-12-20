@@ -379,6 +379,8 @@ class PlayerViewModel(
     private suspend fun tune(streamId: Long, title: String) {
         try {
             setMedia(repo.liveStreamUrl(streamId), title, "channel $streamId")
+            // For Continue watching on the home page.
+            appScope.launch { runCatching { repo.setLastChannel(streamId) } }
         } catch (e: Exception) {
             JbosLog.w(TAG, "Can't tune channel $streamId", e)
             _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }

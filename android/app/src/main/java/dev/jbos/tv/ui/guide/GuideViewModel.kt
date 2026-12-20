@@ -9,11 +9,12 @@ import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideState
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.domain.Channel
 import dev.jbos.data.repo.epgIds
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.EpgProgramme
-import dev.jbos.tv.ui.live.ChannelList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+/** The channels of one category. */
+data class ChannelList(val categoryId: String, val channels: List<Channel>)
 
 /** Programmes for the channels of one category, inside one time window. */
 data class GuidePage(val categoryId: String, val windowStartMs: Long, val programmes: Map<String, List<EpgProgramme>>)
@@ -40,10 +45,25 @@ data class GuidePage(val categoryId: String, val windowStartMs: Long, val progra
  * the window along when it reaches an edge.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-class GuideViewModel(repo: CatalogRepository, private val epg: EpgRepository) : ViewModel() {
+class GuideViewModel(
+    repo: CatalogRepository,
+    private val epg: EpgRepository,
+    private val library: LibraryRepository,
+) : ViewModel() {
 
     val categories: StateFlow<List<Category>?> = repo.categories(ContentType.LIVE)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Favourite channel ids, for the stars. */
+    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(ContentType.LIVE)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Adds or removes [channel] from Favourites; returns whether it is now one. */
+    fun toggleFavorite(channel: Channel): Boolean {
+        val add = channel.id !in favoriteIds.value
+        viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, add) }
+        return add
+    }
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 

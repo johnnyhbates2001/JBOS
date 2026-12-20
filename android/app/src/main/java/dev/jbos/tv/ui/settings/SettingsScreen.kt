@@ -23,20 +23,23 @@ import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.ui.common.Format
-import dev.jbos.tv.ui.common.EntryFocus
+import dev.jbos.tv.ui.common.InitialFocus
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import dev.jbos.tv.ui.common.JbosButton
-import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.theme.JbosColors
 import dev.jbos.xtream.LiveFormat
 
 /**
- * Settings tab. It takes no initial focus of its own: focus stays on the tab bar until the user
- * presses Down, which lands on the first button ("Refresh").
+ * Settings, opened from the cog on the home page. Focus starts on the first button ("Refresh");
+ * Back returns home.
  */
 @Composable
 fun SettingsScreen(
-    entry: EntryFocus,
+    onBack: () -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
     onManageCategories: (ContentType) -> Unit,
@@ -52,14 +55,18 @@ fun SettingsScreen(
     val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
     val guideState by vm.guideState.collectAsStateWithLifecycle()
     val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
+    val refresh = remember { FocusRequester() }
+    InitialFocus(refresh)
+    BackHandler(onBack = onBack)
 
     Column(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 64.dp, vertical = 16.dp),
+            .padding(horizontal = 64.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium)
         Section("Account")
         Text(
             listOfNotNull(creds?.username, creds?.serverUrl).joinToString("  ·  "),
@@ -71,7 +78,7 @@ fun SettingsScreen(
             status.error != null -> Text(status.error!!, color = JbosColors.Error)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            JbosButton("Refresh", onClick = vm::refreshStatus, modifier = Modifier.entryFocus(entry))
+            JbosButton("Refresh", onClick = vm::refreshStatus, modifier = Modifier.focusRequester(refresh))
             JbosButton("Change account", onClick = onChangeAccount)
             JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
         }

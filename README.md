@@ -40,15 +40,28 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Sync.** Live, movie and series categories and streams are downloaded into a local
   database, with progress. If a sync fails, the previous catalog is kept. (If only the
   series step fails, Live TV and Movies still update.)
-- **Home** with a top tab bar: Live · Guide · Movies · Series · Search · Settings. Dark
-  theme, and the focused item scales up.
-- **Live TV.** Categories on the left, channels on the right. OK plays full screen.
-  While watching, **Up/Down** (or CH+/CH−) changes channel within the category. When the
-  provider has a TV guide, each channel shows what's on now (with a progress bar) and
-  next, and so does the player's channel banner.
-- **TV guide.** The **Guide** tab shows channels against a 2-hour timeline, by category.
-  Up/Down changes channel, Left/Right steps through programmes (the timeline slides
-  along), and OK plays the channel. The guide downloads after each sync and when it is
+- **Home page.** The app opens on a home page with the time and date, a ⚙ for Settings
+  (top right), and four tiles: **TV Guide**, **Movies**, **TV Shows** and **Search**.
+  Below them are rows, each shown only when it has something in it:
+  - **Continue watching**: the last live channel, unfinished movies (with "47 min left")
+    and series in progress. OK starts playing straight away; for a finished episode it
+    starts the next one. Hold OK (or press ☰) to remove an item.
+  - **On now**: your favourite channels with what's on and a progress bar. OK tunes in,
+    and Up/Down in the player zaps through your favourites.
+  - **Recently added movies** and **Recently updated TV shows**.
+
+  Focusing a card fades its artwork in behind the page. A banner warns when the
+  subscription ends within 7 days, has expired or isn't active. Back does nothing on the
+  home page (it's the bottom of the app; the remote's Home button leaves).
+- **Sections.** A tile opens its section with focus already in the content. The sections
+  are also tabs along the top, so you can switch between them without going home. Back
+  inside a section goes to the tab bar, and Back again returns home. Dark theme, and the
+  focused item scales up.
+- **TV guide.** Channels against a 2-hour timeline, by category, with logos. This is the
+  channel list: there is no separate Live TV page. Up/Down changes channel, Left/Right
+  steps through programmes (the timeline slides along), and OK plays the channel full
+  screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
+  and the channel banner shows what's on now and next. The guide downloads after each sync and when it is
   more than 12 hours old. It only keeps the channels in the categories you show, plus
   your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
   shows when it last updated and can update it now.
@@ -56,7 +69,7 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   episodes. **Continue** picks up the episode you stopped in, or the next one when you
   finished it. When an episode ends, the next one starts by itself, and the player has
   a **Next episode** button. Series you're watching appear under "Continue watching".
-- **Search.** Type in the Search tab: matching channels, movies and series appear as you
+- **Search.** Type in Search: matching channels, movies and series appear as you
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
   opened. If details fail to load, you can still press Play.
@@ -70,13 +83,15 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   again for ×30 and ×120; the other key slows down, then reverses. **OK** or **Play**
   jumps there, **Back** cancels.
 - **Back** always goes one step back. Focus returns to the channel or movie you came from.
-- **Favourites.** Hold OK, or press **Menu** (☰), on a channel or movie to add or remove
-  it. In the player, live TV has a ★ button. Favourites appear as the first category in
-  Live and Movies. If you start a channel from Favourites, Up/Down in the player zaps
+- **Favourites.** Hold OK, or press **Menu** (☰), on a channel in the guide or a movie to
+  add or remove it; favourite channels show a ★. In the player, live TV has a ★ button.
+  Favourites appear as the first category in the guide and Movies, and favourite channels
+  in the home page's On now row. If you start a channel from Favourites, Up/Down in the player zaps
   through your favourites.
 - **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
-  watched. They appear in a "Continue watching" category with a progress bar on the
-  poster. The detail screen offers **Resume** and **Play from start**.
+  watched. They appear on the home page and in a "Continue watching" category, with a
+  progress bar and the time left. The detail screen offers **Resume** and **Play from
+  start**.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
   `AR|` or `DE - ` category at once) or single categories, separately for Live and Movies.
   Hold OK (or press ☰) on a country to **show only that country**: other countries are

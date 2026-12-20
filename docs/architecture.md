@@ -142,14 +142,18 @@ Focus is the most important part of a TV UI. These are the rules every screen fo
    (The tab bar still uses `focusRestorer`: it isn't a lazy list, so nothing is pinned.)
 3. **Tab bar → content.** Each tab sets `focusProperties { down = contentEntry }`.
    `EntryFocus` is a `FocusRequester` that a screen attaches to its "front door": the
-   selected category on Live, the selected category on Movies, or Refresh on Settings. If
-   nothing is attached yet (for example, still loading), it falls back to the default
-   geometric search.
-4. **Back is predictable.** In content, Back moves focus to the tab bar. On the tab bar,
-   Back exits the app. In the player, Back is handled in `onPreviewKeyEvent`, so no child
-   view can swallow it.
-5. **Returning restores focus.** Before navigating to the player or detail screen, Home asks
-   its ViewModel to restore focus on return. When the Home screen is *resumed again*
+   selected category in the guide or Movies, or the first result in Search. If nothing is
+   attached yet (for example, still loading), it falls back to the default geometric
+   search. Opening a section from the home page focuses its tab at once, then moves into
+   the content through the same entry when it has loaded (within 3 s), unless the user
+   has already moved.
+4. **Back is predictable.** In a section's content, Back moves focus to the tab bar; on the
+   tab bar, Back returns to the home page. On the home page Back does nothing, so the app
+   is never closed by accident. In the player, Back is handled in `onPreviewKeyEvent`, so
+   no child view can swallow it.
+5. **Returning restores focus.** Before navigating to the player or detail screen, a
+   section asks its ViewModel to restore focus on return. The home page saves the key of
+   the last focused tile or card and focuses it again. When a screen is *resumed again*
    (`repeatOnLifecycle(RESUMED)` increments `resumeCount`), the screen scrolls to the last
    channel or movie and focuses it. If that fails within a few frames, focus falls back
    to the category, then to the tab bar. Nothing is ever left without focus.

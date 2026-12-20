@@ -35,6 +35,17 @@ object Format {
     fun count(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
 
     /** Playback position: "4:05" or "1:02:15". */
+    /** "77 min left", "1 h 17 min left", "Less than a minute left". */
+    fun timeLeft(positionMs: Long, durationMs: Long): String {
+        val minutes = ((durationMs - positionMs).coerceAtLeast(0) + 59_999) / 60_000
+        return when {
+            minutes <= 1 && durationMs - positionMs < 60_000 -> "Less than a minute left"
+            minutes < 60 -> "$minutes min left"
+            minutes % 60 == 0L -> "${minutes / 60} h left"
+            else -> "${minutes / 60} h ${minutes % 60} min left"
+        }
+    }
+
     fun clock(ms: Long): String {
         val total = ms / 1000
         val h = total / 3600

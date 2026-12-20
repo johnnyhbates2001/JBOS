@@ -142,6 +142,26 @@ data class SeriesProgress(
     val resumePoint: ResumePoint get() = ResumePoint(positionMs, durationMs)
 }
 
+/** Something to pick up again from the home page, newest first by [updatedAtMs]. */
+sealed interface ContinueItem {
+    val updatedAtMs: Long
+    /** Unique across kinds, for lists and focus. */
+    val key: String
+
+    /** The last live channel watched. */
+    data class LiveChannel(val channel: Channel, override val updatedAtMs: Long) : ContinueItem {
+        override val key get() = "live:${channel.id}"
+    }
+
+    data class MovieItem(val movie: Movie, val resume: ResumePoint, override val updatedAtMs: Long) : ContinueItem {
+        override val key get() = "movie:${movie.id}"
+    }
+
+    data class SeriesItem(val series: Series, val progress: SeriesProgress, override val updatedAtMs: Long) : ContinueItem {
+        override val key get() = "series:${series.id}"
+    }
+}
+
 /** One TV guide entry. Times are epoch milliseconds. */
 data class EpgProgramme(
     val channelId: String,

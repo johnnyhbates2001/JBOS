@@ -2,14 +2,11 @@ package dev.jbos.tv
 
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
-import dev.jbos.tv.ui.common.LocalAppContainer
-import dev.jbos.tv.ui.home.HomeScreen
-import dev.jbos.tv.ui.theme.JbosTheme
+import dev.jbos.tv.ui.home.BrowseTab
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -44,41 +41,31 @@ class FocusRestoreCrashTest {
             Thread.sleep(5)
             container.libraryRepository.setFavorite(ContentType.LIVE, 1002, true)
         }
-        compose.setContent {
-            CompositionLocalProvider(LocalAppContainer provides container) {
-                JbosTheme {
-                    HomeScreen(
-                        onPlayChannel = { _, _ -> }, onOpenMovie = {}, onOpenSeries = {}, onChangeAccount = {},
-                        onResync = {}, onManageCategories = {}, onSignedOut = {},
-                    )
-                }
-            }
-        }
-        compose.awaitFocusOn("Live")
-        compose.awaitText("News 1", 5_000) // the content has loaded
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("★ Favourites") // non-empty Favourites is the default category
-        compose.awaitText("News 1")
+        compose.showBrowse(container, BrowseTab.GUIDE)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("★ Favourites")
+        compose.awaitText("2  News 2", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 2")
+        compose.awaitFocusOn("2  News 2")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("News 1")
+        compose.awaitFocusOn("1  News 1")
 
         // Leave the list, then the item we left disappears from it.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("★ Favourites")
         runBlocking { container.libraryRepository.setFavorite(ContentType.LIVE, 1001, false) }
-        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("News 1")).fetchSemanticsNodes().isEmpty() })
+        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("1  News 1")).fetchSemanticsNodes().isEmpty() })
 
         // Going back in must not crash, and lands on what's left.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 2")
+        compose.awaitFocusOn("2  News 2")
         // And leaving again and switching category (the list is replaced) is fine too.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | News")
-        compose.awaitText("News 3")
+        compose.awaitText("3  News 3")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("News 1")
+        compose.awaitFocusOn("1  News 1")
     }
 }

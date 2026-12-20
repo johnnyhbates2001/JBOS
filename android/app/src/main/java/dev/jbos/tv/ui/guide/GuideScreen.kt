@@ -58,6 +58,13 @@ import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.Channel
 import dev.jbos.domain.EpgProgramme
 import dev.jbos.tv.ui.common.EntryFocus
+import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.onMenuKey
+import dev.jbos.tv.ui.common.rememberToastState
+import dev.jbos.domain.Category
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.JbosListRow
 import dev.jbos.tv.ui.common.LoadingState
@@ -67,7 +74,7 @@ import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.theme.JbosColors
 
-private val NameWidth = 200.dp
+private val NameWidth = 236.dp
 private val RowHeight = 56.dp
 
 /**
@@ -86,7 +93,9 @@ fun GuideScreen(
     onFocusRestored: () -> Unit,
     onPlay: (Channel, String) -> Unit,
 ) {
-    val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository) }
+    val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository) }
+    val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
+    val toast = rememberToastState()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val channelList by vm.channels.collectAsStateWithLifecycle()
@@ -109,25 +118,17 @@ fun GuideScreen(
     when {
         cats == null -> return LoadingState()
         cats.isEmpty() -> return MessageState(title = "No live channels", message = "Try syncing again from Settings.")
-        updatedAt == null && guideState !is GuideState.Ready -> return when (val s = guideState) {
-            is GuideState.Updating -> LoadingState("Downloading the TV guide…")
-            is GuideState.Failed -> MessageState(
-                title = "Couldn't download the TV guide",
-                message = "Your provider's guide didn't load. Try again later from Settings.",
-                isError = true,
-            )
-            else -> MessageState(
-                title = "No TV guide yet",
-                message = "The guide downloads after each sync. You can also update it from Settings.",
-            )
-        }
     }
+    // Without guide data the channels are still listed (this is the only channel list), with the
+    // guide's state in the info panel.
+    val noGuide = updatedAt == null && guideState !is GuideState.Ready
 
     val canEnterGrid = channelList.let { it != null && it.categoryId == selectedId && it.channels.isNotEmpty() }
     val categoryListState = rememberLazyListState()
     val rowListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
     val rowMemory = rememberFocusMemory(selectedId)
 
+    Box(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp)) {
         LazyColumn(
             state = categoryListState,
@@ -168,9 +169,10 @@ fun GuideScreen(
                 InfoPanel(
                     channel = focusedChannel?.takeIf { vm.focusInGrid },
                     programme = focusedChannel?.epgChannelId?.let { id -> vm.programmeAtCursor(currentPage?.programmes?.get(id)) },
-                    status = when (guideState) {
-                        is GuideState.Updating -> "Updating the guide…"
-                        is GuideState.Failed -> "The last guide update failed"
+                    status = when {
+                        guideState is GuideState.Updating -> if (noGuide) "Downloading the TV guide…" else "Updating the guide…"
+                        guideState is GuideState.Failed -> if (noGuide) "Couldn't download the TV guide. Try again from Settings." else "The last guide update failed"
+                        noGuide -> "No TV guide yet. It downloads after each sync, or from Settings."
                         else -> null
                     },
                 )
@@ -204,8 +206,23 @@ fun GuideScreen(
                         itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
                             val programmes = channel.epgChannelId?.let { currentPage?.programmes?.get(it) }
                             var focused by remember { mutableStateOf(false) }
+                            val toggleFavorite = {
+                                if (list.categoryId == Category.FAVORITES_ID) {
+                                    // The row is about to disappear: move focus off it first, or
+                                    // nothing would be focused and the remote would stop working.
+                                    when {
+                                        index < list.channels.lastIndex -> focusManager.moveFocus(FocusDirection.Down)
+                                        index > 0 -> focusManager.moveFocus(FocusDirection.Up)
+                                        else -> categoryEntry.tryFocus()
+                                    }
+                                }
+                                val added = vm.toggleFavorite(channel)
+                                toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
+                            }
                             GuideRow(
                                 channel = channel,
+                                isFavorite = channel.id in favoriteIds,
+                                onLongClick = toggleFavorite,
                                 programmes = programmes,
                                 loading = currentPage == null,
                                 windowStartMs = windowStart,
@@ -228,6 +245,7 @@ fun GuideScreen(
                                             else -> false
                                         }
                                     }
+                                    .onMenuKey(toggleFavorite)
                                     .rememberedFocus(rowMemory, channel.id)
                                     .entryFocus(firstRowEntry, active = index == 0)
                                     .entryFocus(gridEntry, active = index == enterAt)
@@ -240,6 +258,8 @@ fun GuideScreen(
             }
         }
     }
+    ToastHost(toast)
+    }
 }
 
 @Composable
@@ -248,7 +268,7 @@ private fun InfoPanel(channel: Channel?, programme: EpgProgramme?, status: Strin
     Column(Modifier.fillMaxWidth().height(96.dp).padding(bottom = 8.dp)) {
         if (channel == null) {
             Text("TV guide", style = MaterialTheme.typography.titleLarge)
-            Text(status ?: "Pick a channel to see what's on. Select plays it.", style = MaterialTheme.typography.bodySmall, color = dim)
+            Text(status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) to add it to Favourites.", style = MaterialTheme.typography.bodySmall, color = dim)
             return@Column
         }
         Text(
@@ -300,6 +320,8 @@ private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.NowMarker
 @Composable
 private fun GuideRow(
     channel: Channel,
+    isFavorite: Boolean,
+    onLongClick: () -> Unit,
     programmes: List<EpgProgramme>?,
     loading: Boolean,
     windowStartMs: Long,
@@ -309,6 +331,7 @@ private fun GuideRow(
 ) {
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.fillMaxWidth().height(RowHeight),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -320,13 +343,25 @@ private fun GuideRow(
         ),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(NameWidth).padding(horizontal = 12.dp),
-            )
+            Row(Modifier.width(NameWidth).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(4.dp)).background(JbosColors.SurfaceHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    channel.logoUrl?.let {
+                        AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isFavorite) Text("★", style = MaterialTheme.typography.labelMedium, color = JbosColors.Accent)
+            }
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(vertical = 4.dp)) {
                 val windowEnd = windowStartMs + GuideViewModel.WINDOW_MS
                 val visible = programmes.orEmpty().filter { it.stopMs > windowStartMs && it.startMs < windowEnd }
