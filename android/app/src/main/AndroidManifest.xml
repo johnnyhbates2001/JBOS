@@ -8,6 +8,14 @@
 
     <!-- TV app: no touchscreen needed. "leanback" = Android TV UI mode. required=false keeps the
          APK installable on non-TV devices/emulators too; Fire TV doesn't care either way. -->
+    <!-- Package visibility (Android 11+): lets Home list the other TV apps for the apps row. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+        </intent>
+    </queries>
+
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
 

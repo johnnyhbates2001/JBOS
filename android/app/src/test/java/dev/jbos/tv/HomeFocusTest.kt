@@ -13,6 +13,7 @@ import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.nav.JbosNavHost
 import dev.jbos.tv.ui.theme.JbosTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -40,6 +41,90 @@ class HomeFocusTest {
 
     private fun back() = compose.press(KeyEvent.KEYCODE_BACK)
 
+    /** Home takes initial focus (the featured film's Play); Back goes to the rail's Home. */
+    private fun startOnHomeThenRail(timeoutMs: Long = 5_000) {
+        compose.awaitFocusOn("Play", timeoutMs)
+        back()
+        compose.awaitFocusOn("Home")
+    }
+
+    private fun setShell(onOpenMovie: (Movie) -> Unit = {}, onPlayMovie: (Movie, Long) -> Unit = { _, _ -> }) {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme {
+                    AppShell(
+                        onPlayChannel = {},
+                        onOpenMovie = onOpenMovie,
+                        onPlayMovie = onPlayMovie,
+                        onChangeAccount = {},
+                        onResync = {},
+                        onSignedOut = {},
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun home_featuredFilmAndRecentlyAdded() {
+        var opened: Movie? = null
+        var played: Pair<Movie, Long>? = null
+        setShell(onOpenMovie = { opened = it }, onPlayMovie = { m, at -> played = m to at })
+
+        // No resume points: initial focus is the newest film's Play.
+        compose.awaitFocusOn("Play", 10_000)
+        compose.awaitText("Recently added")
+        compose.screenshot("00_home")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { opened != null })
+        assertEquals(5012L, opened?.id)
+
+        // Down reaches Recently added, newest first.
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Action Movie 11 (2021)")
+        compose.screenshot("00b_home_recently_added")
+
+        // Up returns to the banner (nearest button); Play starts from the beginning.
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("Play")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { played != null })
+        assertEquals(5012L to 0L, played!!.first.id to played!!.second)
+
+        // Left from the banner reaches the rail.
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Home")
+    }
+
+    @Test
+    fun home_continueWatchingIsInitialFocus_andResumes() {
+        runBlocking {
+            container.libraryRepository.savePosition(5003, positionMs = 20 * 60_000L, durationMs = 100 * 60_000L)
+            container.libraryRepository.recordChannelWatched(1001)
+        }
+        var played: Pair<Movie, Long>? = null
+        setShell(onPlayMovie = { m, at -> played = m to at })
+
+        compose.awaitText("Continue watching", 10_000)
+        compose.awaitFocusOn("Action Movie 3 (2013)", 10_000)
+        compose.awaitText("Live now")
+        compose.awaitText("News 1")
+        compose.screenshot("00c_home_continue")
+
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { played != null })
+        assertEquals(5003L to 20 * 60_000L, played!!.first.id to played!!.second)
+
+        // Down: Live now, starting with the last channel's preview tile.
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News 1")
+        compose.screenshot("00d_home_live_now")
+    }
+
     @Test
     fun liveSection_dpadNavigation() {
         var played: Channel? = null
@@ -56,8 +141,8 @@ class HomeFocusTest {
                 }
             }
         }
-        // Initial focus: the selected rail item (Home has nothing focusable yet in this test).
-        compose.awaitFocusOn("Home")
+        // Initial focus: Home's featured film; Back reaches the rail.
+        startOnHomeThenRail()
         // Moving down the rail switches section at once.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
@@ -109,7 +194,7 @@ class HomeFocusTest {
                 JbosTheme { AppShell(onPlayChannel = {}, onOpenMovie = {}, onChangeAccount = {}, onResync = {}, onSignedOut = {}) }
             }
         }
-        compose.awaitFocusOn("Home")
+        startOnHomeThenRail()
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
@@ -140,7 +225,7 @@ class HomeFocusTest {
                 }
             }
         }
-        compose.awaitFocusOn("Home")
+        startOnHomeThenRail()
 
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
@@ -188,7 +273,7 @@ class HomeFocusTest {
             }
         }
         // Account + cached catalog -> starts on Home.
-        compose.awaitFocusOn("Home", timeoutMs = 10_000)
+        startOnHomeThenRail(timeoutMs = 10_000)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
         compose.awaitText("UK | News")

@@ -57,6 +57,10 @@ interface VodStreamDao {
     @Query("SELECT COUNT(*) FROM vod_streams WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 
+    /** Newest additions first (uses the accountId + addedEpochSec index). */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND addedEpochSec IS NOT NULL ORDER BY addedEpochSec DESC LIMIT :limit")
+    fun observeRecentlyAdded(accountId: String, limit: Int): Flow<List<VodStreamEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<VodStreamEntity>)
 

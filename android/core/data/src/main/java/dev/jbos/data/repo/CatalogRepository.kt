@@ -59,6 +59,11 @@ class CatalogRepository(
             .toCatalog("movies", { it.toDomain() }) { items, r -> applyItemRules(items, r) }
     }
 
+    /** Films the provider added most recently (Home's featured banner and Recently added row). */
+    fun recentlyAddedMovies(limit: Int = 20): Flow<List<Movie>> = perAccount(emptyList()) { id ->
+        db.vodStreamDao().observeRecentlyAdded(id, limit).map { rows -> rows.map { it.toDomain() } }
+    }
+
     /** True once at least one live channel or movie is cached for the current account. */
     fun hasCatalog(): Flow<Boolean> = perAccount(false) { id ->
         db.liveStreamDao().observeCount(id).flatMapLatest { live ->

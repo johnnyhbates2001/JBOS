@@ -76,6 +76,9 @@ fun JbosNavHost(container: AppContainer) {
                     nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name))
                 },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
+                onPlayMovie = { movie, startMs ->
+                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startMs))
+                },
                 onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
                 onResync = { nav.resetTo(SyncRoute) },
                 onSignedOut = { nav.resetTo(OnboardingRoute()) },

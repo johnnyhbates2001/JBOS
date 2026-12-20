@@ -27,6 +27,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.home.HomeScreen
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.tryRequestFocus
@@ -69,7 +70,7 @@ class SectionContext(
 fun AppShell(
     onPlayChannel: (Channel) -> Unit,
     onOpenMovie: (Movie) -> Unit,
-    onPlayMovie: (Movie) -> Unit = {},
+    onPlayMovie: (Movie, Long) -> Unit = { _, _ -> },
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
     onSignedOut: () -> Unit,
@@ -89,13 +90,19 @@ fun AppShell(
     }
     val restoring = vm.shouldRestoreContentFocus
 
-    // Initial focus on each resume, unless the section is restoring its own focus: Home's first
-    // row when it has one, else the selected rail item. Keyed only on the resume count.
+    // Initial focus on each resume, unless the section is restoring its own focus: the selected
+    // rail item at once, so something is always focused, then Home's first item as soon as its
+    // rows load (up to ~1.5 s), provided the user hasn't moved off Home or into it already.
+    // Keyed only on the resume count.
     LaunchedEffect(vm.resumeCount) {
         if (vm.resumeCount > 0 && !vm.shouldRestoreContentFocus) {
             withFrameNanos { }
-            val intoContent = vm.selected == Section.HOME && !contentHasFocus && contentEntry.tryFocus()
-            if (!intoContent && !contentHasFocus) railFocus().tryRequestFocus()
+            if (!contentHasFocus) railFocus().tryRequestFocus()
+            val deadline = System.nanoTime() + 1_500_000_000L
+            while (vm.selected == Section.HOME && !contentHasFocus && System.nanoTime() < deadline) {
+                if (contentEntry.tryFocus()) break
+                delay(50)
+            }
         }
     }
     BackHandler(enabled = contentHasFocus) { railFocus().tryRequestFocus() }
@@ -153,15 +160,21 @@ private fun SectionContent(
     ctx: SectionContext,
     onPlayChannel: (Channel) -> Unit,
     onOpenMovie: (Movie) -> Unit,
-    onPlayMovie: (Movie) -> Unit,
+    onPlayMovie: (Movie, Long) -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     when (section) {
-        Section.HOME -> MessageState(
-            title = "Home",
-            message = "Your films, series and channels will gather here.",
+        Section.HOME -> HomeScreen(
+            entry = ctx.entry,
+            restoreFocus = ctx.restoreFocus,
+            restoreKey = ctx.restoreKey,
+            onFocusRestored = ctx.onFocusRestored,
+            beforeLeave = ctx.beforeLeave,
+            onOpenMovie = onOpenMovie,
+            onPlayMovie = onPlayMovie,
+            onPlayChannel = onPlayChannel,
         )
         Section.LIVE -> LiveScreen(
             entry = ctx.entry,
