@@ -30,6 +30,8 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Episode
 import dev.jbos.domain.NowNext
 import dev.jbos.domain.SeriesDetails
+import dev.jbos.domain.rules.EpisodeMarkers
+import dev.jbos.domain.rules.ShowMarkers
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
@@ -96,7 +98,17 @@ data class PlayerUiState(
     val nextEpisodeTitle: String? = null,
     /** Movies and episodes: the skip/scan marker, while it is in use. */
     val scrub: ScrubUi? = null,
+    val isEpisode: Boolean = false,
+    /** Episodes: show "Skip intro" (OK skips) now. */
+    val skipIntro: Boolean = false,
+    /** Episodes: where the show's intro is known to end, or null. */
+    val introEndMs: Long? = null,
+    /** Episodes: the "Next episode" pop-up near the end, or null. */
+    val nextUp: NextUpUi? = null,
 )
+
+/** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
+data class NextUpUi(val title: String, val secondsLeft: Long)
 
 /**
  * Owns the ExoPlayer instance. It lives in the ViewModel so it survives recomposition and is
@@ -117,7 +129,7 @@ class PlayerViewModel(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
-        PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE),
+        PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE, isEpisode = route.kind == PlayerKind.EPISODE),
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
@@ -152,6 +164,10 @@ class PlayerViewModel(
         null
     }
     private var seriesDetails: SeriesDetails? = null
+
+    /** Episodes: the show's learned intro and credits, and whether the pop-up was dismissed for this episode. */
+    private var markers = ShowMarkers()
+    private var nextUpDismissed = false
 
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
@@ -246,6 +262,15 @@ class PlayerViewModel(
                     .getOrNull()
                 updateNextEpisode()
             }
+            viewModelScope.launch {
+                markers = runCatching { repo.showMarkers(route.seriesId) }.getOrDefault(ShowMarkers())
+                _state.update { it.copy(introEndMs = markers.introEndMs) }
+                // Follow playback for "Skip intro" and the "Next episode" pop-up.
+                while (true) {
+                    updateEpisodeMarkers()
+                    delay(MARKER_TICK_MS)
+                }
+            }
         }
         if (route.kind == PlayerKind.LIVE) {
             // Keep the favourite star and the guide in step with the channel on screen.
@@ -285,12 +310,31 @@ class PlayerViewModel(
 
     // ---------- Episodes ----------
 
-    /** Plays the episode after the current one, if the series has one. */
-    fun playNextEpisode() {
+    /**
+     * Plays the episode after the current one, if the series has one. [fromCredits]: moving on
+     * from the end credits (the pop-up), so the current episode counts as watched.
+     */
+    fun playNextEpisode(fromCredits: Boolean = false) {
         val current = episode ?: return
         val next = seriesDetails?.nextAfter(current) ?: return
-        // Leaving the current episode before its end: remember how far it got.
-        if (player.playbackState != Player.STATE_ENDED) saveResumePoint(viewModelScope)
+        val duration = durationOrNull()
+        val remaining = duration?.let { it - player.currentPosition }
+        val inCredits = fromCredits || (remaining != null && remaining <= EpisodeMarkers.MAX_CREDITS_MS)
+        when {
+            player.playbackState == Player.STATE_ENDED -> Unit // already marked watched
+            inCredits && duration != null -> {
+                // Pressed "Next episode" before the pop-up appeared: that's how long this show's credits are.
+                if (!fromCredits && remaining != null && remaining > EpisodeMarkers.creditsLength(markers, duration)) {
+                    EpisodeMarkers.learnCredits(markers, remaining)?.let {
+                        JbosLog.i(TAG, "Credits learned: ${Format.clock(remaining)} before the end")
+                        saveMarkers(it)
+                    }
+                }
+                appScope.launch { library.markEpisodeWatched(current, duration) }
+            }
+            // Leaving the current episode before its end: remember how far it got.
+            else -> saveResumePoint(viewModelScope)
+        }
         episode = next
         val title = episodeTitle(next)
         _state.update { it.copy(title = title) }
@@ -304,6 +348,59 @@ class PlayerViewModel(
                 _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
             }
         }
+    }
+
+    private fun saveMarkers(updated: ShowMarkers) {
+        markers = updated
+        _state.update { it.copy(introEndMs = updated.introEndMs) }
+        appScope.launch { runCatching { repo.setShowMarkers(route.seriesId, updated) } }
+    }
+
+    private fun updateEpisodeMarkers() {
+        val duration = durationOrNull()
+        val usable = duration != null && player.currentMediaItem != null && _state.value.error == null &&
+            player.playbackState != Player.STATE_ENDED && !scrubber.isActive
+        val position = player.currentPosition
+        val skipIntro = usable && EpisodeMarkers.showSkipIntro(markers, position)
+        val nextTitle = _state.value.nextEpisodeTitle
+        val countdown = if (usable && nextTitle != null && !nextUpDismissed) EpisodeMarkers.nextUpCountdown(markers, position, duration!!) else null
+        _state.update { it.copy(skipIntro = skipIntro, nextUp = countdown?.let { s -> NextUpUi(nextTitle!!, s) }) }
+        if (countdown == 0L && player.isPlaying) {
+            JbosLog.i(TAG, "Countdown finished: next episode")
+            playNextEpisode(fromCredits = true)
+        }
+    }
+
+    /** Episodes: OK on "Skip intro". */
+    fun skipIntro() {
+        val end = markers.introEndMs ?: return
+        JbosLog.i(TAG, "Skip intro: ${Format.clock(player.currentPosition)} to ${Format.clock(end)}")
+        player.seekTo(end)
+        _state.update { it.copy(skipIntro = false) }
+    }
+
+    /** Episodes: Back on the pop-up keeps watching. The episode was still going, so later episodes show it later. */
+    fun dismissNextUp() {
+        nextUpDismissed = true
+        _state.update { it.copy(nextUp = null) }
+        val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
+        saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))
+        JbosLog.i(TAG, "Next episode pop-up dismissed with ${Format.clock(remaining)} left")
+    }
+
+    /** Episodes, from the menu: the intro ends at the current position. */
+    fun markIntroEnd(): Long? {
+        if (route.kind != PlayerKind.EPISODE) return null
+        val position = player.currentPosition
+        if (position < MIN_INTRO_MARK_MS) return null // nothing has played yet
+        saveMarkers(EpisodeMarkers.markIntroEnd(markers, position))
+        JbosLog.i(TAG, "Intro end marked at ${Format.clock(position)}")
+        return position
+    }
+
+    fun forgetIntro() {
+        saveMarkers(EpisodeMarkers.forgetIntro(markers))
+        JbosLog.i(TAG, "Intro forgotten")
     }
 
     private fun updateNextEpisode() {
@@ -396,7 +493,8 @@ class PlayerViewModel(
         mediaSetAt = System.nanoTime()
         loggedVideoFormat = null
         resetScrub()
-        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList()) }
+        nextUpDismissed = false
+        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList(), skipIntro = false, nextUp = null) }
         // Clear any manual audio or subtitle pick from the previous item, then apply the remembered
         // subtitle choice: off, or the same language as last time.
         val subs = _state.value.subtitlePrefs
@@ -500,6 +598,13 @@ class PlayerViewModel(
         val target = scrubber.finish()
         JbosLog.i(TAG, "${if (wasScan) "Scanned" else "Skipped"} from ${Format.clock(from)} to ${Format.clock(target)}")
         player.seekTo(target)
+        if (route.kind == PlayerKind.EPISODE) {
+            // A forward skip early on is probably the intro: offer "Skip intro" there next time.
+            EpisodeMarkers.learnIntro(markers, from, target)?.let {
+                JbosLog.i(TAG, "Intro learned: ${Format.clock(from)} to ${Format.clock(target)}")
+                saveMarkers(it)
+            }
+        }
         if (play || wasScan) player.play()
         publishScrub()
     }
@@ -638,5 +743,8 @@ class PlayerViewModel(
     private companion object {
         const val TAG = "Player"
         const val SAVE_INTERVAL_MS = 15_000L
+        /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
+        const val MARKER_TICK_MS = 250L
+        const val MIN_INTRO_MARK_MS = 5_000L
     }
 }

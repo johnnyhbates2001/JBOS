@@ -19,6 +19,7 @@ import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.NameCleaner
+import dev.jbos.domain.rules.ShowMarkers
 import dev.jbos.domain.rules.TitleDedupe
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
@@ -236,6 +237,12 @@ class CatalogRepository(
 
     /** Remembers the live channel just tuned, for Continue watching. */
     suspend fun setLastChannel(channelId: Long) = settings.setLastChannel(accounts.currentCredentials().accountId, channelId)
+
+    /** What has been learned about a show's intro and credits. */
+    suspend fun showMarkers(seriesId: Long): ShowMarkers = settings.showMarkers(accounts.currentCredentials().accountId, seriesId)
+
+    suspend fun setShowMarkers(seriesId: Long, markers: ShowMarkers) =
+        settings.setShowMarkers(accounts.currentCredentials().accountId, seriesId, markers)
 
     /** Removes the last channel from Continue watching. */
     suspend fun forgetLastChannel() = settings.setLastChannel(accounts.currentCredentials().accountId, null)

@@ -1,5 +1,6 @@
 package dev.jbos.data.store
 
+import dev.jbos.domain.rules.ShowMarkers
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -13,6 +14,7 @@ import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.xtream.LiveFormat
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
@@ -34,6 +36,7 @@ class SettingsStore(context: Context) {
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
+    private fun showMarkersKey(accountId: String, seriesId: Long) = stringPreferencesKey("show_markers:$accountId:$seriesId")
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
 
     val liveFormat: Flow<LiveFormat> = dataStore.data.map { prefs ->
@@ -73,6 +76,14 @@ class SettingsStore(context: Context) {
         dataStore.edit {
             if (channelId == null) it.remove(lastChannelKey(accountId)) else it[lastChannelKey(accountId)] = "$channelId:$atMs"
         }
+    }
+
+    /** What has been learned about a show's intro and credits (see EpisodeMarkers). */
+    suspend fun showMarkers(accountId: String, seriesId: Long): ShowMarkers =
+        ShowMarkers.decode(dataStore.data.first()[showMarkersKey(accountId, seriesId)])
+
+    suspend fun setShowMarkers(accountId: String, seriesId: Long, markers: ShowMarkers) {
+        dataStore.edit { it[showMarkersKey(accountId, seriesId)] = markers.encode() }
     }
 
     fun lastSyncEpochMs(accountId: String): Flow<Long?> = dataStore.data.map { it[lastSyncKey(accountId)] }

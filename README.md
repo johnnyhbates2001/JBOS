@@ -67,8 +67,16 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   shows when it last updated and can update it now.
 - **Series.** Poster grid per category, like Movies. A series opens on its seasons and
   episodes. **Continue** picks up the episode you stopped in, or the next one when you
-  finished it. When an episode ends, the next one starts by itself, and the player has
-  a **Next episode** button. Series you're watching appear under "Continue watching".
+  finished it. The player has a **Next episode** button.
+- **Next episode pop-up.** Near the end of an episode a card counts down from 10 s, then
+  plays the next one. **OK** plays it now, **Back** keeps watching (it still moves on at the
+  end). It appears 45 s before the end until JBOS learns the show's credits: pressing
+  Next episode during the credits records their length for that show, and dismissing the
+  pop-up while the episode is still going moves it later.
+- **Skip intro.** Providers don't mark intros, so JBOS learns them per show: the first time
+  you skip an intro with Left/Right (a 30 s to 3 min jump in the first 10 minutes), later
+  episodes show **Skip intro** around that point, and OK jumps past it. The ☰ menu can
+  set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
 - **Search.** Type in Search: matching channels, movies and series appear as you
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when

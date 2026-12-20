@@ -88,6 +88,8 @@ import kotlinx.coroutines.delay
  *            last press) · Rewind/Fast-forward = scan at ×10/×30/×120, OK/Play to jump there,
  *            Back to cancel · Select = controls
  *  - Both:   Play/Pause key = toggle · Menu (≡) = audio & subtitles · Back = leave
+ *  - Episodes: OK on "Skip intro" skips it; on the "Next episode" pop-up OK plays it now and
+ *            Back keeps watching. The ≡ menu can mark where the intro ends.
  * With the overlay visible, the D-pad moves between its buttons and Back hides it.
  */
 @OptIn(UnstableApi::class)
@@ -193,7 +195,11 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 if (it.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
                     if (it.type == KeyEventType.KeyUp) {
                         // Back while skipping or scanning cancels it, staying where playback was.
-                        if (vm.isScrubbing) vm.cancelScrub() else handleBack()
+                        when {
+                            vm.isScrubbing -> vm.cancelScrub()
+                            state.nextUp != null && !controlsVisible && state.error == null -> vm.dismissNextUp()
+                            else -> handleBack()
+                        }
                     }
                     return@onPreviewKeyEvent true
                 }
@@ -243,8 +249,14 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                             vm.commitScrub(play = true)
                             true
                         } else if (!controlsVisible && !hasError) {
-                            showControls()
-                            if (state.isLive) bannerVisible = true
+                            when {
+                                state.nextUp != null -> vm.playNextEpisode(fromCredits = true)
+                                state.skipIntro -> vm.skipIntro()
+                                else -> {
+                                    showControls()
+                                    if (state.isLive) bannerVisible = true
+                                }
+                            }
                             true
                         } else false
                     else -> false
@@ -317,6 +329,26 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             shownScrub?.let { ScrubBar(it, state.title) }
         }
 
+        // Episodes: "Skip intro" and the "Next episode" pop-up, bottom right. OK acts on them.
+        AnimatedVisibility(
+            visible = state.skipIntro && state.nextUp == null && !controlsVisible && shownScrub == null && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(48.dp),
+        ) {
+            SkipIntroPill()
+        }
+        var shownNextUp by remember { mutableStateOf<NextUpUi?>(null) }
+        LaunchedEffect(state.nextUp) { state.nextUp?.let { shownNextUp = it } }
+        AnimatedVisibility(
+            visible = state.nextUp != null && !controlsVisible && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(48.dp),
+        ) {
+            shownNextUp?.let { NextUpCard(it) }
+        }
+
         // Controls overlay.
         AnimatedVisibility(
             visible = controlsVisible && state.error == null,
@@ -374,6 +406,16 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 toast.show(if (option == null) "Subtitles off" else "Subtitles: ${option.label}")
             },
             onSize = vm::setSubtitleSize,
+            onMarkIntroEnd = {
+                val at = vm.markIntroEnd()
+                toast.show(at?.let { "Intro ends at ${Format.clock(it)}. Skip intro will offer this in other episodes." } ?: "Play to the end of the intro first")
+                showTracks = null
+            },
+            onForgetIntro = {
+                vm.forgetIntro()
+                toast.show("Intro forgotten")
+                showTracks = null
+            },
             onDismiss = { showTracks = null },
         )
     }
@@ -593,17 +635,21 @@ private fun TracksDialog(
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitles: (TrackOption?) -> Unit,
     onSize: (SubtitleSize) -> Unit,
+    onMarkIntroEnd: () -> Unit,
+    onForgetIntro: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val audioFocus = remember { FocusRequester() }
         val subtitleFocus = remember { FocusRequester() }
-        Row(
+        Column(
             Modifier
                 .width(820.dp)
-                .heightIn(max = 460.dp)
                 .background(JbosColors.Surface, RoundedCornerShape(16.dp))
                 .padding(24.dp),
+        ) {
+        Row(
+            Modifier.heightIn(max = if (state.isEpisode) 380.dp else 460.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(Modifier.weight(1f)) {
@@ -645,6 +691,20 @@ private fun TracksDialog(
                 }
             }
         }
+        if (state.isEpisode) {
+            // Skip intro learns from your first manual skip; this sets or clears it by hand.
+            Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Intro" + (state.introEndMs?.let { ": ends at ${Format.clock(it)}" } ?: ": not set"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = JbosColors.Muted,
+                    modifier = Modifier.weight(1f),
+                )
+                JbosButton("Intro ends here", onClick = onMarkIntroEnd)
+                if (state.introEndMs != null) JbosButton("Forget intro", onClick = onForgetIntro)
+            }
+        }
+        }
         val audioAvailable = state.audioTracks.isNotEmpty()
         InitialFocus(if (initialSection == TrackSection.AUDIO && audioAvailable) audioFocus else subtitleFocus)
     }
@@ -655,5 +715,42 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit, modi
     JbosListRow(onClick = onClick, selected = selected, modifier = modifier) {
         Text(if (selected) "✓" else "", modifier = Modifier.width(20.dp))
         Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "Skip intro", bottom right. It isn't focusable: OK skips while it shows, like the pop-up. */
+@Composable
+private fun SkipIntroPill() {
+    Row(
+        Modifier
+            .background(JbosColors.Focused, RoundedCornerShape(28.dp))
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Skip intro", style = MaterialTheme.typography.titleMedium, color = JbosColors.OnFocused)
+        Spacer(Modifier.width(12.dp))
+        Text("OK", style = MaterialTheme.typography.labelMedium, color = JbosColors.OnFocused.copy(alpha = 0.6f))
+    }
+}
+
+/** Near the end of an episode: the next one, a countdown, and what OK / Back do. */
+@Composable
+private fun NextUpCard(nextUp: NextUpUi) {
+    Column(
+        Modifier
+            .width(380.dp)
+            .background(JbosColors.Surface.copy(alpha = 0.95f), RoundedCornerShape(16.dp))
+            .padding(20.dp),
+    ) {
+        Text("Next episode", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+        Text(nextUp.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (nextUp.secondsLeft > 0) "Playing in ${nextUp.secondsLeft} s" else "Starting…",
+            style = MaterialTheme.typography.headlineSmall,
+            color = JbosColors.OnBackground,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("OK  Play now   ·   Back  Keep watching", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
     }
 }
