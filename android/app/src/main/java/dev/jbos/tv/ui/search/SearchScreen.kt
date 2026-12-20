@@ -41,6 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dev.jbos.domain.Channel
+import dev.jbos.domain.ContentType
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.tv.ui.common.EntryFocus
@@ -80,8 +83,13 @@ fun SearchScreen(
     onPlayChannel: (Channel) -> Unit,
     onOpenMovie: (Movie) -> Unit,
     onOpenSeries: (Series) -> Unit,
+    /** Search only movies, only series or only live TV (opened from that section); null for all. */
+    scope: ContentType? = null,
+    /** Opened on its own (not as a shell section): Back leaves. */
+    onBack: (() -> Unit)? = null,
 ) {
-    val vm = jbosViewModel { SearchViewModel(catalogRepository) }
+    val vm = jbosViewModel(key = "search-" + (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope) }
+    if (onBack != null) BackHandler(onBack = onBack)
     val query by vm.query.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
@@ -90,12 +98,12 @@ fun SearchScreen(
     val firstResult = rememberEntryFocus()
 
     val toast = rememberToastState()
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 12.dp)) {
+    Box(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(JbosPalette.Base) else Modifier)) {
+    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (onBack != null) 27.dp else 12.dp)) {
         OutlinedTextField(
             value = query,
             onValueChange = { vm.query.value = it },
-            label = { M3Text("Search channels, TV programmes, movies and series") },
+            label = { M3Text(scope.searchLabel) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
             // "Search" on the keyboard closes it and moves to the results.
@@ -238,3 +246,12 @@ private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key
 private fun ChannelCard(channel: Channel, onClick: () -> Unit) {
     ChannelTile(name = channel.name, logoUrl = channel.logoUrl, onClick = onClick, number = channel.number, width = 200.dp)
 }
+
+/** What the search box says it searches. */
+internal val ContentType?.searchLabel: String
+    get() = when (this) {
+        null -> "Search channels, TV programmes, movies and series"
+        ContentType.LIVE -> "Search channels and TV programmes"
+        ContentType.MOVIE -> "Search movies"
+        ContentType.SERIES -> "Search series"
+    }

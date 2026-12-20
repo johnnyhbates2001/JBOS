@@ -963,7 +963,9 @@ padding, some are tiny). Coil may be decoding at the box size. Live now's last c
 
 **Done when:** logos keep their proportions everywhere, checked on the TV with the owner.
 
-## 46. Search from Movies and Series `[ ]`
+## 46. Search from Movies and Series `[x]`
+
+**Done:** 2026-12-20. Commit "Search from Movies and Series". A "Search movies" / "Search series" button sits beside Sort at the top of the poster grid (Up from the first row, then Right). It opens `SearchRoute(type)`, a full-screen search limited to that kind (`SearchViewModel(scope)`, `SearchResults.only(scope)`); Back returns to the grid where you were. **Not done:** a search entry in the Live guide (the rail's Search still covers channels and programmes), and the remote's search key. Tests: SectionSearchTest.
 
 **Why:** to search, you have to go back to the rail and move down to Search.
 

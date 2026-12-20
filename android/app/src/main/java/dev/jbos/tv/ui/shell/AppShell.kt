@@ -78,6 +78,8 @@ fun AppShell(
     onResync: () -> Unit,
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
+    /** Opens search for one kind (from Movies or Series). */
+    onSearch: (ContentType) -> Unit = {},
     /** The section shown first (Home in the app; tests open others directly). */
     initialSection: Section = Section.HOME,
 ) {
@@ -143,7 +145,7 @@ fun AppShell(
                         onFocusRestored = { vm.onRestoreDone() },
                         beforeLeave = { vm.requestRestoreOnReturn() },
                     )
-                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut)
+                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch)
 
                     // Safety net: if a section couldn't restore focus after we came back, use the rail.
                     LaunchedEffect(vm.resumeCount) {
@@ -172,6 +174,7 @@ private fun SectionContent(
     onResync: () -> Unit,
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
+    onSearch: (ContentType) -> Unit,
 ) {
     when (section) {
         Section.HOME -> HomeScreen(
@@ -201,6 +204,7 @@ private fun SectionContent(
             restoreKey = ctx.restoreKey,
             onFocusRestored = ctx.onFocusRestored,
             onOpen = { item -> if (item is Movie) { ctx.beforeLeave(); onOpenMovie(item) } },
+            onSearch = { ctx.beforeLeave(); onSearch(ContentType.MOVIE) },
         )
         Section.SERIES -> PosterBrowserScreen(
             type = ContentType.SERIES,
@@ -209,6 +213,7 @@ private fun SectionContent(
             restoreKey = ctx.restoreKey,
             onFocusRestored = ctx.onFocusRestored,
             onOpen = { item -> if (item is Series) { ctx.beforeLeave(); onOpenSeries(item.id) } },
+            onSearch = { ctx.beforeLeave(); onSearch(ContentType.SERIES) },
         )
         Section.SEARCH -> SearchScreen(
             entry = ctx.entry,

@@ -1,5 +1,9 @@
 package dev.jbos.tv.ui.nav
 
+import dev.jbos.tv.ui.search.SearchScreen
+import dev.jbos.tv.ui.common.rememberEntryFocus
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -48,6 +52,9 @@ import kotlinx.serialization.Serializable
 
 /** [type] is a [ContentType] name: LIVE, MOVIE or SERIES. */
 @Serializable data class CategoryManagerRoute(val type: String)
+
+/** Search limited to one kind; [type] is a [ContentType] name. */
+@Serializable data class SearchRoute(val type: String)
 
 @Serializable
 data class PlayerRoute(
@@ -131,6 +138,22 @@ private fun JbosNavGraph(container: AppContainer) {
                 onResync = { nav.resetTo(SyncRoute) },
                 onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },
                 onSignedOut = { nav.resetTo(OnboardingRoute()) },
+                onSearch = { type -> nav.navigate(SearchRoute(type.name)) },
+            )
+        }
+        composable<SearchRoute> { entry ->
+            val focus = rememberEntryFocus()
+            // Focus the search box once it is laid out.
+            LaunchedEffect(Unit) {
+                repeat(10) { if (focus.tryFocus()) return@LaunchedEffect else withFrameNanos { } }
+            }
+            SearchScreen(
+                entry = focus,
+                scope = ContentType.valueOf(entry.toRoute<SearchRoute>().type),
+                onPlayChannel = { channel -> nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
+                onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
+                onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },
+                onBack = { nav.popBackStack() },
             )
         }
         composable<MovieDetailRoute> { entry ->

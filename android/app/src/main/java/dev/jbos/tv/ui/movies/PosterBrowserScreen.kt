@@ -93,6 +93,8 @@ fun PosterBrowserScreen(
     restoreKey: Int,
     onFocusRestored: () -> Unit,
     onOpen: (PosterItem) -> Unit,
+    /** Opens search for this section's type. */
+    onSearch: () -> Unit = {},
 ) {
     val vm = jbosViewModel(key = "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
@@ -217,14 +219,22 @@ fun PosterBrowserScreen(
                         }
                         Column(Modifier.fillMaxSize()) {
                         // Sort button: Up from the top row of posters. Cycles the order for every category here.
-                        ListItem(
-                            onClick = {
-                                val next = vm.cycleSort()
-                                toast.show("Sorted by ${next.label}")
-                            },
-                            modifier = Modifier.padding(top = 12.dp, start = 8.dp).width(300.dp),
-                        ) {
-                            Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
+                        Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            ListItem(
+                                onClick = {
+                                    val next = vm.cycleSort()
+                                    toast.show("Sorted by ${next.label}")
+                                },
+                                modifier = Modifier.width(300.dp),
+                            ) {
+                                Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
+                            }
+                            // Search this section without going back to the rail.
+                            ListItem(onClick = onSearch, modifier = Modifier.width(220.dp)) {
+                                Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
+                            }
                         }
                         LazyVerticalGrid(
                             state = gridState,

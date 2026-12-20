@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.search
 
+import dev.jbos.domain.ContentType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.log.JbosLog
@@ -27,7 +28,11 @@ sealed interface SearchUi {
 
 /** Search as you type: results follow the text field after a short pause. */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class SearchViewModel(private val repo: CatalogRepository) : ViewModel() {
+class SearchViewModel(
+    private val repo: CatalogRepository,
+    /** Only this kind of result (Movies, Series or Live: channels and programmes), or everything. */
+    private val scope: ContentType? = null,
+) : ViewModel() {
 
     val query = MutableStateFlow("")
 
@@ -44,7 +49,7 @@ class SearchViewModel(private val repo: CatalogRepository) : ViewModel() {
                     emit(SearchUi.Idle)
                 } else {
                     emit(SearchUi.Searching)
-                    val results = runCatching { repo.search(q) }
+                    val results = runCatching { repo.search(q).only(scope) }
                         .onFailure { JbosLog.w(TAG, "Search failed", it) }
                         .getOrDefault(SearchResults.EMPTY.copy(query = q))
                     emit(SearchUi.Results(results))
@@ -68,4 +73,12 @@ class SearchViewModel(private val repo: CatalogRepository) : ViewModel() {
         const val MIN_LENGTH = 2
         const val DEBOUNCE_MS = 350L
     }
+}
+
+/** Keeps only the results of [scope]'s kind; everything when it is null. */
+internal fun SearchResults.only(scope: ContentType?): SearchResults = when (scope) {
+    null -> this
+    ContentType.LIVE -> copy(movies = emptyList(), series = emptyList())
+    ContentType.MOVIE -> copy(channels = emptyList(), series = emptyList(), programmes = emptyList())
+    ContentType.SERIES -> copy(channels = emptyList(), movies = emptyList(), programmes = emptyList())
 }
