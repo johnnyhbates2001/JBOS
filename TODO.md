@@ -996,10 +996,11 @@ The layout should be QWERTY.
 **Done when:** passing over a text box doesn't open anything, OK opens a QWERTY keyboard, and
 typing a search works with the D-pad alone.
 
-## 48. One entry per show in search and Series `[ ]`
+## 48. One entry per film and per show, everywhere `[ ]`
 
 **Why:** searching "Rick and Morty" shows the same show several times, even with only
-English categories shown.
+English categories shown. Films have the same problem: the owner wants one entry per film,
+not a choice of copies.
 
 **What we know (from the TV's database, December 2026):** the provider lists Rick and Morty 9
 times: "MAX - Rick and Morty (2013) (US)" (HBO MAX (ADULT SWIM)), "EN - …" (ENGLISH KIDS),
@@ -1008,11 +1009,28 @@ Anime" twice (MAX and AR-SUBS). Prefixes like `MAX -`, `SC -` and `AR-SUBS -` ar
 recognised as countries by the category manager or the "only English" setting, so they get
 through. `TitleDedupe` already collapses films ("Versions" on the movie page).
 
-**Decision (owner, 2026-12-20):** show each show **once**. Opening it uses the best copy: the
-most episodes, English audio, and the owner's allowed languages. The other copies are offered
-as **Versions** on the series page, like films.
+**Films today (item 13):** copies are grouped by `TitleDedupe` only **within one provider
+category**. Search, Favourites and Continue watching still list every copy, and the film's page
+has a Versions row listing every copy in every language.
 
-**Plan:**
+**Decisions (owner, 2026-12-20):**
+- Show each show **once**. Opening it uses the best copy: the most episodes, English audio, and
+  the owner's allowed languages. The other copies are offered as **Versions** on the series page.
+- Do the same for **films**: one entry per film everywhere (Search, genre categories from item
+  43, Home, Favourites, Continue watching), and JBOS picks the copy to play rather than offering
+  "loads of options".
+
+**Plan (films):**
+1. Group across categories, not just within one, everywhere films are listed (Search included).
+   Favourites and Continue watching show the film once, using the copy that was favourited or
+   watched.
+2. Pick the copy automatically: English audio / allowed languages first, then quality the Stick
+   plays well (no CAM/TS copies, 4K/HEVC only if the format settings allow), then one with a
+   poster. A copy picked by hand on the film page (`movie_version_picks`) still wins.
+3. Keep Versions on the film page but only for copies in allowed languages, behind an
+   "Other versions" button rather than a full row. Show nothing when there is only one.
+
+**Plan (series):**
 1. Extend `TitleDedupe` to series: normalise the title (strip prefixes, "(US)", year,
    translated suffixes) and group by title + year.
 2. Treat `SC`, `MAX`, `AR-SUBS` and similar prefixes correctly in the country rules, so the
@@ -1022,7 +1040,9 @@ as **Versions** on the series page, like films.
 4. Apply to search, the Series grid, Home's recently updated row and new-episode badges.
 
 **Done when:** searching "Rick and Morty" shows Rick and Morty and Rick and Morty: The Anime,
-once each, with the other copies under Versions. Unit tests for the grouping.
+once each, with the other copies under Versions; and a film with several copies appears once in
+search and its category, and Play starts the English copy without asking. Unit tests for the
+grouping and the pick.
 
 ## 49. Spot missing episodes `[ ]`
 
