@@ -284,19 +284,27 @@ Item 3 can use the same history.
 
 **Done when:** watching three channels shows them, newest first, on the home page.
 
-## 19. Faster startup (refresh baseline profiles) `[ ]`
+## 19. Measure and trim startup time `[ ]`
 
-**Why:** the home page is new, so the baseline profile (precompiled code for the screens
-used at launch) doesn't cover it. First launch and the first scroll on the Stick are slower
-than they need to be.
+**Why:** the app now opens on the home page, which loads several things at once: Continue
+watching, On now with guide data, recent movies and shows, and the account status check.
+On the Stick, cold start and the first scroll should feel instant.
 
-**Plan:** update the baseline profile generator to open the home page, scroll its rows, open
-the guide and a movie, then regenerate and commit the profile. See `docs/architecture.md`
-for how profiles were generated before. Compare cold start times on the TV before and after
-(`ActivityManager: Displayed` in logcat).
+**What we know:** the baseline profile (`app/src/main/baseline-prof.txt`) is hand-written
+with wildcards covering all of `dev.jbos.*`, so new screens are already included. There's
+nothing to regenerate (see `docs/architecture.md`, "Startup performance"). Debug builds
+are never precompiled, so measure on a **release** build (`./gradlew deployRelease` installs
+and compiles it; ask the owner first).
 
-**Done when:** the new profile is committed and cold start on the TV is measured as no
-slower, ideally faster.
+**Plan:**
+1. Measure cold start on the TV: `ActivityManager: Displayed` in logcat, and the time
+   until the home rows appear (add a JbosLog line when the first row is ready).
+2. Look for main-thread work and slow queries at launch (`continueWatching`,
+   `recentMovies` overfetch, guide lookups). Fix the slow parts: e.g. show the tiles at
+   once and fill the rows as they load, or cache the last home page state.
+3. Record before and after timings here.
+
+**Done when:** timings are recorded and nothing at launch blocks the first frame.
 
 ---
 
