@@ -39,10 +39,12 @@ class MovieGenreRepository(
             if (cats.isEmpty()) return 0
             val dao = db.movieGenreDao()
             val known = HashMap<String, Set<Genre>>()
+            // TMDB keeps adding films: ones it didn't know are asked about again after a while.
+            val retryBefore = System.currentTimeMillis() - RETRY_MISSES_AFTER_MS
             var looked = 0
             var stored = 0
             while (looked < maxTitles) {
-                val batch = cats.chunked(SQL_CHUNK).flatMap { dao.toLookUp(id, it, BATCH) }.take(BATCH)
+                val batch = cats.chunked(SQL_CHUNK).flatMap { dao.toLookUp(id, it, BATCH, retryBefore) }.take(BATCH)
                 if (batch.isEmpty()) break
                 val rows = mutableListOf<MovieGenreEntity>()
                 for (film in batch) {
@@ -86,5 +88,6 @@ class MovieGenreRepository(
         /** About 12 a second: well under TMDB's limit, and gentle on a Stick. */
         const val BETWEEN_LOOKUPS_MS = 80L
         const val BUSY_PAUSE_MS = 10_000L
+        const val RETRY_MISSES_AFTER_MS = 30L * 24 * 60 * 60 * 1000
     }
 }

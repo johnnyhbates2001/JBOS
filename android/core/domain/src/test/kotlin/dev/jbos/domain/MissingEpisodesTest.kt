@@ -42,6 +42,8 @@ class MissingEpisodesTest {
     @Test fun labelsAndTitles() {
         assertEquals("E2, E5–E7, E9, E10", SeasonGap.ranges(listOf(2, 5, 6, 7, 9, 10)))
         assertEquals("Rick and Morty", TitleDedupe.plainTitle("EN - Rick and Morty (2013) (US)"))
+        assertEquals("Practical Magic", TitleDedupe.plainTitle("4K-D+ - Practical Magic (1998)"))
+        assertEquals("Dasher", TitleDedupe.plainTitle("D+ - Dasher (2026)"))
         assertEquals("Rick and Morty: The Anime", TitleDedupe.plainTitle("MAX - Rick and Morty: The Anime (2024) (US)"))
     }
 }

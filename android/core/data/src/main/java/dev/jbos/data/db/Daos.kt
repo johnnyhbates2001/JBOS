@@ -485,12 +485,13 @@ interface MovieGenreDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<MovieGenreEntity>)
 
-    /** Newest films in [categoryIds] not looked up yet. */
+    /** Newest films in [categoryIds] not looked up yet, or with no match last checked before [retryBefore]. */
     @Query(
         "SELECT v.streamId, v.name, v.year FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
-            "WHERE v.accountId = :accountId AND g.streamId IS NULL AND v.categoryId IN (:categoryIds) ORDER BY v.addedEpochSec DESC LIMIT :limit",
+            "WHERE v.accountId = :accountId AND (g.streamId IS NULL OR (g.genres = '' AND g.checkedAtEpochMs < :retryBefore)) " +
+            "AND v.categoryId IN (:categoryIds) ORDER BY v.addedEpochSec DESC LIMIT :limit",
     )
-    suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int): List<MovieToLookUp>
+    suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int, retryBefore: Long): List<MovieToLookUp>
 
     /** Newest films in [categoryIds], or anywhere with TMDB genres matching [pattern], with their genres. */
     @Query(

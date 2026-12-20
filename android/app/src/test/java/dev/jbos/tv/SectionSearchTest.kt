@@ -45,7 +45,11 @@ class SectionSearchTest {
         compose.awaitFocusOn("Home")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 2)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Action")
+        // The grid must be there before Right can reach it.
+        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 1 (2011)")
 
         // Up from the posters reaches Sort; Search sits beside it.

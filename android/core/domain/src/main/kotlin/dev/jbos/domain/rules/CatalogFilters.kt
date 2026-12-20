@@ -162,11 +162,11 @@ object TitleNormalizer {
  * or quality ("IN - Udta Teer (2026)", "AR-IN-S - Udta Teer (2026)", "Udta Teer (2026) 4K").
  */
 object TitleDedupe {
-    // Leading provider tags: "UK|", "4K | ", "IN - ", "AR-IN-S - ", "IN-CAM - ", "NF: ".
+    // Leading provider tags: "UK|", "4K | ", "IN - ", "AR-IN-S - ", "IN-CAM - ", "4K-D+ - ", "NF: ".
     // Dash and colon tags must be upper case, so titles like "Mission: Impossible" survive.
     private val leadingTags = listOf(
         Regex("""^\s*[A-Za-z0-9+&]{1,6}(?:[-/][A-Za-z0-9]{1,6})*\s*\|\s*"""),
-        Regex("""^\s*[A-Z0-9]{1,6}(?:[-/][A-Z0-9]{1,6})*\s+[-–]\s+"""),
+        Regex("""^\s*[A-Z0-9+]{1,6}(?:[-/][A-Z0-9+]{1,6})*\s+[-–]\s+"""),
         Regex("""^\s*[A-Z0-9]{2,4}\s*:\s+"""),
     )
 
