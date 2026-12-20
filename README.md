@@ -56,9 +56,18 @@ More detail is in [docs/architecture.md](docs/architecture.md).
     focused (if **Settings → Live previews** is on), then your favourite channels with
     what's on and a progress bar. OK tunes in; from a favourite, Up/Down in the player zaps
     through your favourites.
+  - **Coming up for you**: programmes in the next day matching the words in **Settings →
+    Things I follow** ("Arsenal", "Formula 1"), on now first. OK watches one that's on now,
+    and says when and where for a later one.
+  - **New episodes**: series you're watching (or have in Favourites) that gained episodes at
+    the last sync. Their posters in TV Shows carry a **NEW** pill until you open them.
   - **Recent channels**: the other channels you watched lately, newest first. Hold OK (or
     press ☰) to remove one.
   - **Recently added movies**, **Recently updated TV shows** and **Apps** (the TV's other apps).
+
+  **Settings → Home page** hides, shows and reorders the rows. To add a Movies or TV Shows
+  category as a row of its own, hold OK (or press ☰) on the category and pick **Show on home
+  page**.
 
   A banner warns when the subscription ends within 7 days, has expired or isn't active.
 - **Live (TV guide).** Categories on the left; channels against a 2-hour timeline on the

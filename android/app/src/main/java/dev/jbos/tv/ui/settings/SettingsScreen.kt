@@ -74,6 +74,7 @@ fun SettingsScreen(
     val channelLists by vm.channelLists.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ChannelList?>(null) }
     val follows by vm.follows.collectAsStateWithLifecycle()
+    val homeRows by vm.homeRows.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
@@ -205,6 +206,27 @@ fun SettingsScreen(
                         JbosButton("▼", onClick = { vm.moveList(list, +1) }, enabled = i < channelLists.lastIndex)
                         JbosButton("Rename", onClick = { renaming = list })
                         JbosButton("Delete", onClick = { vm.deleteList(list) })
+                    }
+                }
+            }
+        }
+
+        SettingsPanel("Home page") {
+            Hint("Choose the rows on Home and their order. To add a Movies or TV Shows category, hold OK (or press ☰) on it there, then Show on home page.")
+            homeRows.forEachIndexed { i, row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        row.title,
+                        style = JbosType.BodyStrong,
+                        color = if (row.visible) JbosPalette.Text else JbosPalette.Tertiary,
+                        modifier = Modifier.widthIn(min = 320.dp),
+                    )
+                    JbosButton("▲", onClick = { vm.moveHomeRow(row.key, -1) }, enabled = i > 0)
+                    JbosButton("▼", onClick = { vm.moveHomeRow(row.key, +1) }, enabled = i < homeRows.lastIndex)
+                    when {
+                        row.pinned -> JbosButton("Remove", onClick = { vm.unpinHomeRow(row.key) })
+                        row.visible -> JbosButton("Hide", onClick = { vm.setHomeRowVisible(row.key, false) })
+                        else -> JbosButton("Show", onClick = { vm.setHomeRowVisible(row.key, true) })
                     }
                 }
             }

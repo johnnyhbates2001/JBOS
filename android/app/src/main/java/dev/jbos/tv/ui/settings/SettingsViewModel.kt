@@ -22,9 +22,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.HomeSlot
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** A row in Settings → Home page. [pinned]: a category the user added, removed rather than hidden. */
+data class HomeRowSetting(val key: String, val title: String, val visible: Boolean, val pinned: Boolean)
 
 data class StatusState(val loading: Boolean = false, val status: AccountStatus? = null, val error: String? = null)
 
@@ -53,6 +59,35 @@ class SettingsViewModel(
 
     fun moveList(list: ChannelList, delta: Int) {
         viewModelScope.launch { library?.moveChannelList(list.id, delta) }
+    }
+
+    /** Home's rows for Settings → Home page, with pinned categories named. */
+    val homeRows: StateFlow<List<HomeRowSetting>> = combine(
+        catalog.homeLayout(), catalog.categories(ContentType.MOVIE), catalog.categories(ContentType.SERIES),
+    ) { layout, movieCats, seriesCats ->
+        layout.entries.mapNotNull { e ->
+            when (val slot = e.slot) {
+                is HomeSlot.BuiltIn -> HomeRowSetting(slot.key, slot.row.title, e.visible, pinned = false)
+                is HomeSlot.Pinned -> {
+                    val cats = if (slot.type == ContentType.MOVIE) movieCats else seriesCats
+                    val name = cats.firstOrNull { it.id == slot.categoryId }?.name ?: return@mapNotNull null
+                    HomeRowSetting(slot.key, (if (slot.type == ContentType.MOVIE) "Movies: " else "TV Shows: ") + name, e.visible, pinned = true)
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun moveHomeRow(key: String, delta: Int) {
+        viewModelScope.launch { catalog.updateHomeLayout { it.move(key, delta) } }
+    }
+
+    fun setHomeRowVisible(key: String, visible: Boolean) {
+        viewModelScope.launch { catalog.updateHomeLayout { it.setVisible(key, visible) } }
+    }
+
+    fun unpinHomeRow(key: String) {
+        val slot = HomeSlot.parse(key) as? HomeSlot.Pinned ?: return
+        viewModelScope.launch { catalog.updateHomeLayout { it.unpin(slot.type, slot.categoryId) } }
     }
 
     /** Keywords for "Coming up for you" on Home. */

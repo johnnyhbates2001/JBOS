@@ -558,7 +558,7 @@ list.
 **Done when:** a channel added to a new list appears in that list in the guide, and Up/Down
 in the player zap within the list.
 
-## 31. Customise the home page `[ ]`
+## 31. Customise the home page `[x]`
 
 **Why:** different households want different rows on the home page.
 
@@ -573,6 +573,19 @@ in the player zap within the list.
 
 **Done when:** hiding a row and pinning a category both show on the home page and survive a
 restart.
+
+**Done:** 2026-12-20, "Customise the home page". `core:domain` `HomeLayout` (HomeRow,
+HomeSlot) holds the order, hidden rows and pinned categories. It is stored per account in
+`SettingsStore` as "continue,-live,cat:MOVIE:10". Built-in rows added in later versions slot in
+after their default neighbour. Settings → **Home page** lists the rows with ▲ ▼ and
+Hide/Show (Remove for a pinned category). In Movies or TV Shows, holding OK or ☰ on a
+category offers "Show on home page" / "Remove from home page". A pinned category becomes a
+poster row (up to 30) in that category's sort order, and OK opens the item's page.
+`HomeScreen` builds its rows from the layout. The featured film stays on top, and default
+focus is still Continue watching when it's shown. Tests: `HomeLayoutTest` in core:domain and
+app. `seededContainer` now resets the layout and followed keywords, which DataStore keeps
+between tests.
+Still to do: per-profile layouts once item 10 exists.
 
 ## 32. Quick resume `[x]`
 

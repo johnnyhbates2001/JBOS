@@ -21,6 +21,7 @@ import dev.jbos.domain.Series
 import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.EpisodeCount
+import dev.jbos.domain.rules.HomeLayout
 import dev.jbos.domain.rules.NewEpisodes
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
@@ -265,6 +266,12 @@ class CatalogRepository(
     }
 
     // ---------- Home page ----------
+
+    /** The home page's rows (Settings → Home page). */
+    fun homeLayout(): Flow<HomeLayout> = perAccount(HomeLayout.DEFAULT) { settings.homeLayout(it) }
+
+    suspend fun updateHomeLayout(change: (HomeLayout) -> HomeLayout) =
+        settings.updateHomeLayout(accounts.currentCredentials().accountId, change)
 
     /** The keywords the user follows. */
     fun follows(): Flow<List<String>> = perAccount(emptyList()) { settings.follows(it) }

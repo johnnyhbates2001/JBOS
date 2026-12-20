@@ -20,6 +20,9 @@ import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
 import dev.jbos.domain.NowNext
 import dev.jbos.domain.Series
+import dev.jbos.domain.PosterItem
+import dev.jbos.domain.rules.HomeLayout
+import dev.jbos.domain.rules.HomeSlot
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
@@ -49,6 +52,9 @@ sealed interface HomeTarget {
     /** A series whose next episode couldn't be worked out here: open its page. */
     data class OpenSeries(val seriesId: Long) : HomeTarget
 }
+
+/** A category pinned to Home: its name and first posters, in the category's sort order. */
+data class PinnedRow(val slot: HomeSlot.Pinned, val title: String, val items: List<PosterItem>)
 
 /** The featured film; [details] arrives later (backdrop and plot) or never. */
 data class Featured(val movie: Movie, val details: MovieDetails? = null)
@@ -135,6 +141,25 @@ class HomeViewModel(
     fun launchApp(packageName: String) { apps?.launch(packageName) }
 
     suspend fun streamUrl(channel: Channel): String = repo.liveStreamUrl(channel.id)
+    /** Which rows Home shows, in what order (Settings → Home page). */
+    val layout: StateFlow<HomeLayout> = repo.homeLayout().stateIn(viewModelScope, SharingStarted.Eagerly, HomeLayout.DEFAULT)
+
+    /** Movies and TV Shows categories pinned to Home, by row key. A deleted category has no row. */
+    val pinnedRows: StateFlow<Map<String, PinnedRow>> = layout
+        .map { l -> l.visible.filterIsInstance<HomeSlot.Pinned>() }
+        .distinctUntilChanged()
+        .flatMapLatest { slots ->
+            if (slots.isEmpty()) return@flatMapLatest flowOf(emptyMap())
+            combine(
+                slots.map { slot ->
+                    combine(repo.categories(slot.type), repo.posters(slot.type, slot.categoryId)) { cats, items ->
+                        cats.firstOrNull { it.id == slot.categoryId }?.let { PinnedRow(slot, it.name, items.take(PINNED_LIMIT)) }
+                    }
+                },
+            ) { rows -> rows.filterNotNull().associateBy { it.slot.key } }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     /** Series being watched (or favourites) with episodes the user hasn't seen listed. */
     val newEpisodes: StateFlow<List<Series>> = repo.seriesWithNewEpisodes().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentSeries: StateFlow<List<Series>> = repo.recentSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -252,6 +277,8 @@ class HomeViewModel(
         /** Past this, an episode counts as finished and the next one is offered. */
         const val FINISHED_FRACTION = 0.95f
         const val WARN_DAYS = 7
+        /** Posters in a pinned category row. */
+        const val PINNED_LIMIT = 30
         const val COMING_UP_REFRESH_MS = 5 * 60 * 1000L
 
         private fun ticker(periodMs: Long): Flow<Unit> = flow {

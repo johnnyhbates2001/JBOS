@@ -72,6 +72,8 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.PosterCard
+import dev.jbos.tv.ui.guide.ChannelMenu
+import dev.jbos.tv.ui.guide.ChannelMenuAction
 import dev.jbos.tv.ui.components.NewEpisodesBadge
 import dev.jbos.tv.ui.shell.LocalBackdrop
 import androidx.compose.foundation.layout.size
@@ -100,6 +102,8 @@ fun PosterBrowserScreen(
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
     /** Hold OK in Favourites: the menu (with how to remove the poster), and the favourite being moved. */
+    var categoryMenu by remember { mutableStateOf<Category?>(null) }
+    val pinnedCategoryIds by vm.pinnedCategoryIds.collectAsStateWithLifecycle()
     var favouriteMenu by remember { mutableStateOf<Pair<PosterItem, () -> Unit>?>(null) }
     var movingId by remember { mutableStateOf<Long?>(null) }
     val categories by vm.categories.collectAsStateWithLifecycle()
@@ -151,7 +155,10 @@ fun PosterBrowserScreen(
                     ListItem(
                         selected = isSelected,
                         onClick = { focusManager.moveFocus(FocusDirection.Right) },
+                        // Hold OK or ☰: Show on home page.
+                        onLongClick = { categoryMenu = category },
                         modifier = Modifier
+                            .onMenuKey { categoryMenu = category }
                             .onFocusChanged {
                                 if (it.isFocused) {
                                     vm.selectCategory(category.id)
@@ -293,6 +300,20 @@ fun PosterBrowserScreen(
             }
         }
         ToastHost(toast)
+    }
+    categoryMenu?.let { category ->
+        val pinned = category.id in pinnedCategoryIds
+        ChannelMenu(
+            name = category.name,
+            actions = listOf(
+                ChannelMenuAction(if (pinned) "Remove from home page" else "Show on home page") {
+                    categoryMenu = null
+                    val added = vm.togglePinned(category.id)
+                    toast.show(if (added) "${category.name} is now a row on Home" else "Removed ${category.name} from Home")
+                },
+            ),
+            onDismiss = { categoryMenu = null },
+        )
     }
     favouriteMenu?.let { (item, remove) ->
         FavouriteMenu(

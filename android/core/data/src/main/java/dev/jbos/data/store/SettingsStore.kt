@@ -1,5 +1,6 @@
 package dev.jbos.data.store
 
+import dev.jbos.domain.rules.HomeLayout
 import dev.jbos.domain.rules.ShowMarkers
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -185,6 +186,17 @@ class SettingsStore(context: Context) {
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
     private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
+    private fun homeLayoutKey(accountId: String) = stringPreferencesKey("home_layout:$accountId")
+
+    /** The home page's rows: order, hidden ones and pinned categories (see [HomeLayout]). */
+    fun homeLayout(accountId: String): Flow<HomeLayout> = dataStore.data
+        .map { prefs -> HomeLayout.parse(prefs[homeLayoutKey(accountId)]) }
+        .distinctUntilChanged()
+
+    suspend fun updateHomeLayout(accountId: String, change: (HomeLayout) -> HomeLayout) {
+        dataStore.edit { prefs -> prefs[homeLayoutKey(accountId)] = change(HomeLayout.parse(prefs[homeLayoutKey(accountId)])).encode() }
+    }
+
     private fun followsKey(accountId: String) = stringPreferencesKey("follows:$accountId") // one keyword per line
 
     /** Keywords the user follows ("Arsenal", "Formula 1"), for "Coming up for you" on Home. */

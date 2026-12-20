@@ -78,6 +78,8 @@ fun seededContainer(): AppContainer = runBlocking {
     // DataStore outlives the test database: forget the last channel an earlier test played.
     container.settingsStore.setLastChannel(acc, null, 0)
     container.settingsStore.removeRecentChannel(acc, null)
+    container.settingsStore.updateHomeLayout(acc) { dev.jbos.domain.rules.HomeLayout.DEFAULT }
+    container.settingsStore.setFollows(acc, emptyList())
     container
 }
 

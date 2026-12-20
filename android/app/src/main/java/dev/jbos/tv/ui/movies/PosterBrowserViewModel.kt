@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import dev.jbos.domain.rules.HomeSlot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,6 +47,18 @@ class PosterBrowserViewModel(
 
     val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Categories of this type pinned to Home. */
+    val pinnedCategoryIds: StateFlow<Set<String>> = repo.homeLayout()
+        .map { l -> l.entries.mapNotNullTo(HashSet()) { (it.slot as? HomeSlot.Pinned)?.takeIf { p -> p.type == type }?.categoryId } as Set<String> }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Adds [categoryId] to Home as a row, or takes it off. Returns true when it was added. */
+    fun togglePinned(categoryId: String): Boolean {
+        val pin = categoryId !in pinnedCategoryIds.value
+        viewModelScope.launch { repo.updateHomeLayout { if (pin) it.pin(type, categoryId) else it.unpin(type, categoryId) } }
+        return pin
+    }
 
     /** Series with new episodes (always empty for movies). */
     val newEpisodeIds: StateFlow<Set<Long>> = (if (type == ContentType.SERIES) repo.seriesWithNewEpisodes().map { l -> l.mapTo(HashSet()) { it.id } as Set<Long> } else flowOf(emptySet<Long>()))
