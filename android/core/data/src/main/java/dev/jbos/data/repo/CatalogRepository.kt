@@ -260,6 +260,26 @@ class CatalogRepository(
 
     // ---------- Home page ----------
 
+    /** The keywords the user follows. */
+    fun follows(): Flow<List<String>> = perAccount(emptyList()) { settings.follows(it) }
+
+    /** Adds [keyword] to the followed ones (ignoring case), or removes it. */
+    suspend fun setFollowing(keyword: String, follow: Boolean) {
+        val id = accounts.currentCredentials().accountId
+        val current = settings.follows(id).first()
+        settings.setFollows(id, if (follow) current + keyword else current.filterNot { it.equals(keyword.trim(), ignoreCase = true) })
+    }
+
+    /**
+     * "Coming up for you": programmes in the next [withinMs] whose title matches a followed
+     * keyword, on now first, then soonest first (see [ComingUp.order]).
+     */
+    suspend fun comingUp(keywords: List<String>, now: Long = System.currentTimeMillis(), withinMs: Long = COMING_UP_MS, limit: Int = 20): List<ProgrammeHit> {
+        if (keywords.isEmpty()) return emptyList()
+        val hits = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs) }
+        return ComingUp.order(hits, now).take(limit)
+    }
+
     /**
      * Continue watching for the home page, newest first: the last live channel, unfinished movies
      * and series in progress.
@@ -543,6 +563,8 @@ class CatalogRepository(
         const val VERSION_CANDIDATES = 50
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
+        /** How far ahead "Coming up for you" looks. */
+        const val COMING_UP_MS = 24 * 60 * 60 * 1000L
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
@@ -551,6 +573,15 @@ class CatalogRepository(
 
 /** A guide programme and a channel to watch it on. */
 data class ProgrammeHit(val programme: EpgProgramme, val channel: Channel)
+
+/** Ordering for "Coming up for you". */
+object ComingUp {
+    /** One entry per airing; those on at [now] first, then by start time. Programmes already over are dropped. */
+    fun order(hits: List<ProgrammeHit>, now: Long): List<ProgrammeHit> = hits
+        .filter { it.programme.stopMs > now }
+        .distinctBy { it.programme.channelId to it.programme.startMs }
+        .sortedWith(compareBy<ProgrammeHit>({ !it.programme.isOnAt(now) }, { it.programme.startMs }, { it.programme.title }))
+}
 
 /** One copy of a movie title: "IN-CAM" in "Bollywood", say. */
 data class MovieVersion(val movie: Movie, val label: String, val categoryName: String?)

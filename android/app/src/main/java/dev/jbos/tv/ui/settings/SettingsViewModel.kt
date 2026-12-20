@@ -55,6 +55,14 @@ class SettingsViewModel(
         viewModelScope.launch { library?.moveChannelList(list.id, delta) }
     }
 
+    /** Keywords for "Coming up for you" on Home. */
+    val follows: StateFlow<List<String>> = catalog.follows().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun setFollowing(keyword: String, follow: Boolean) {
+        if (keyword.isBlank()) return
+        viewModelScope.launch { catalog.setFollowing(keyword, follow) }
+    }
+
     val nightlySync: StateFlow<Boolean> = settings.nightlySync.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val lastBackgroundSync: StateFlow<BackgroundSyncRun?> = settings.lastBackgroundSync.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

@@ -46,6 +46,8 @@ import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.ProgrammeCard
+import dev.jbos.tv.ui.common.programmeLater
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.onMenuKey
@@ -112,6 +114,7 @@ fun HomeScreen(
     val ready by vm.ready.collectAsStateWithLifecycle()
     val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
     val recentChannels by vm.recentChannels.collectAsStateWithLifecycle()
+    val comingUp by vm.comingUp.collectAsStateWithLifecycle()
     val failed by vm.failedChannelIds.collectAsStateWithLifecycle()
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
@@ -155,6 +158,7 @@ fun HomeScreen(
         featured?.let { add("feature:play"); add("feature:details") }
         lastChannel?.let { add("live:preview") }
         liveTiles.forEach { add("fav:${it.id}") }
+        comingUp.forEach { add("coming:${it.key}") }
         recentChannels.forEach { add("recent:${it.id}") }
         recentMovies.forEach { add("movie:${it.id}") }
         recentSeries.forEach { add("series:${it.id}") }
@@ -214,6 +218,7 @@ fun HomeScreen(
     val firstRow = listOfNotNull(
         "continue".takeIf { continueItems.isNotEmpty() },
         "live".takeIf { lastChannel != null || liveTiles.isNotEmpty() },
+        "coming".takeIf { comingUp.isNotEmpty() },
         "recent".takeIf { recentChannels.isNotEmpty() },
         "movies".takeIf { recentMovies.isNotEmpty() },
         "series".takeIf { recentSeries.isNotEmpty() },
@@ -363,6 +368,26 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .rememberedFocus(memory, channel.id)
                                     .homeItem("fav:${channel.id}", first.takeIf { i == 0 && lastChannel == null }) { setBackdrop(null) },
+                            )
+                        }
+                    }
+                }
+
+                if (comingUp.isNotEmpty()) {
+                    val first = firstOf("coming")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Coming up for you", Modifier.homeRow("coming"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(comingUp, key = { _, it -> it.key }) { i, hit ->
+                            ProgrammeCard(
+                                hit,
+                                onClick = {
+                                    // On now: watch it. Later: say when and where.
+                                    if (hit.programme.isOnAt(System.currentTimeMillis())) { leave(); onPlay(vm.programmeRoute(hit)) }
+                                    else toast.show(programmeLater(hit))
+                                },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, hit.key)
+                                    .homeItem("coming:${hit.key}", first.takeIf { i == 0 }) { setBackdrop(null) },
                             )
                         }
                     }
@@ -533,3 +558,6 @@ private fun ChannelCard(
         modifier = if (notWorking) modifier.alpha(0.5f) else modifier,
     )
 }
+
+/** A stable key for one airing. */
+private val dev.jbos.data.repo.ProgrammeHit.key: String get() = "${programme.channelId}:${programme.startMs}"

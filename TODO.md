@@ -500,7 +500,7 @@ or so. Search today covers channel, movie and series names only.
 **Done when:** searching a programme title lists its airings, and OK on a current one plays
 it. Write a DAO/repository test with the seeded guide.
 
-## 29. "Coming up for you" on the home page `[ ]`
+## 29. "Coming up for you" on the home page `[x]`
 
 **Why:** to see at a glance when your teams or shows are on, without searching.
 
@@ -513,6 +513,19 @@ it. Write a DAO/repository test with the seeded guide.
 - Reuse item 28's search. Keywords are stored per profile once item 10 exists.
 
 **Done when:** a keyword matching a programme in the seeded guide shows it on the home page.
+
+**Done:** 2026-12-20, "Coming up for you on the home page". Settings → **Things I follow**
+adds and removes keywords. They are stored per account and matched without regard to case.
+Home shows a "Coming up for you" row below Live now with matching programmes in the next 24
+hours: on now first, marked "● Now", then soonest first, with each airing listed once.
+The row is checked again every five minutes and after each guide import, and is hidden when
+nothing matches. OK on a programme that's on now plays its channel. On a later one it shows
+a toast saying when and on which channel, as Search does. The programme card is now shared
+with Search (`ui/common/ProgrammeCard.kt`). Tests: `ComingUpTest` in core:data (ordering)
+and in app (the row, OK and unfollowing).
+Still to do: opening the guide at a later programme (the guide has no way in at a given
+channel and time yet), a "Follow" button on Search results, and per-profile keywords once
+item 10 exists.
 
 ## 30. Your own channel lists `[x]`
 

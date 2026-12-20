@@ -10,6 +10,7 @@ import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.ProgrammeHit
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.Category
@@ -34,6 +35,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -85,6 +89,14 @@ class HomeViewModel(
         .distinctUntilChanged()
         .flatMapLatest { ids -> epg.nowNext(ids) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * "Coming up for you": programmes in the next day matching the keywords the user follows,
+     * checked again every few minutes and whenever the guide is re-imported.
+     */
+    val comingUp: StateFlow<List<ProgrammeHit>> = combine(repo.follows(), ticker(COMING_UP_REFRESH_MS), epg.updatedAt()) { keywords, _, _ -> keywords }
+        .mapLatest { keywords -> runCatching { repo.comingUp(keywords) }.getOrElse { emptyList() } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** null while loading. */
     private val recentMoviesOrNull: StateFlow<List<Movie>?> = repo.recentMovies().stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -227,6 +239,9 @@ class HomeViewModel(
         viewModelScope.launch { repo.removeRecentChannel(channel.id) }
     }
 
+    /** A followed programme on now plays its channel within the channel's category. */
+    fun programmeRoute(hit: ProgrammeHit): PlayerRoute = liveRoute(hit.channel, hit.channel.categoryId)
+
     private fun liveRoute(channel: Channel, categoryId: String?) = PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name)
 
     companion object {
@@ -235,6 +250,11 @@ class HomeViewModel(
         /** Past this, an episode counts as finished and the next one is offered. */
         const val FINISHED_FRACTION = 0.95f
         const val WARN_DAYS = 7
+        const val COMING_UP_REFRESH_MS = 5 * 60 * 1000L
+
+        private fun ticker(periodMs: Long): Flow<Unit> = flow {
+            while (true) { emit(Unit); delay(periodMs) }
+        }
 
         /** A warning for the home page, or null when the account is fine. [nowSec] is epoch seconds. */
         fun accountWarning(status: AccountStatus, nowSec: Long, zone: ZoneId = ZoneId.systemDefault()): String? {

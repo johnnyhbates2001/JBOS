@@ -185,6 +185,19 @@ class SettingsStore(context: Context) {
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
     private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
+    private fun followsKey(accountId: String) = stringPreferencesKey("follows:$accountId") // one keyword per line
+
+    /** Keywords the user follows ("Arsenal", "Formula 1"), for "Coming up for you" on Home. */
+    fun follows(accountId: String): Flow<List<String>> = dataStore.data
+        .map { prefs -> prefs[followsKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun setFollows(accountId: String, keywords: List<String>) {
+        dataStore.edit { prefs ->
+            val clean = keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+            if (clean.isEmpty()) prefs.remove(followsKey(accountId)) else prefs[followsKey(accountId)] = clean.joinToString("\n")
+        }
+    }
 
     /** The user's clean-up rules for one content type. */
     fun catalogRules(accountId: String, type: ContentType): Flow<CatalogRules> = dataStore.data.map { prefs ->

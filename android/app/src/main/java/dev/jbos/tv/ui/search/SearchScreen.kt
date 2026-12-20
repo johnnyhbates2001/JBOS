@@ -47,6 +47,8 @@ import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.data.repo.ProgrammeHit
 import dev.jbos.domain.EpgProgramme
 import dev.jbos.tv.ui.common.Format
+import dev.jbos.tv.ui.common.ProgrammeCard
+import dev.jbos.tv.ui.common.programmeLater
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.ToastHost
 import androidx.compose.foundation.layout.Spacer
@@ -156,7 +158,7 @@ fun SearchScreen(
                                         vm.remember()
                                         // On now: watch it. Later: say when (reminders may come later).
                                         if (hit.programme.isOnAt(System.currentTimeMillis())) onPlayChannel(hit.channel)
-                                        else toast.show("${hit.programme.title} is on ${hit.channel.name} ${whenText(hit.programme)}")
+                                        else toast.show(programmeLater(hit))
                                     })
                                 }
                             }
@@ -227,44 +229,6 @@ private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key
         ) {
             itemsIndexed(items, key = { _, it -> key(it) }) { index, item ->
                 Box((if (first != null && index == 0) Modifier.entryFocus(first) else Modifier).rememberedFocus(memory, key(item))) { card(item) }
-            }
-        }
-    }
-}
-
-/** "now, until 21:30", "at 20:00" or "Tomorrow at 20:00". */
-private fun whenText(p: EpgProgramme): String {
-    val now = System.currentTimeMillis()
-    if (p.isOnAt(now)) return "now, until ${Format.time(p.stopMs)}"
-    return (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + "at ${Format.time(p.startMs)}"
-}
-
-/** A guide programme: when (red while on now), its title, and the channel. */
-@Composable
-private fun ProgrammeCard(hit: ProgrammeHit, onClick: () -> Unit) {
-    val p = hit.programme
-    val onNow = p.isOnAt(System.currentTimeMillis())
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    ArtCard(
-        onClick = onClick,
-        onLongClick = null,
-        interaction = interaction,
-        progress = focusProgress(focused),
-        modifier = Modifier.size(width = 260.dp, height = 112.dp).zIndex(if (focused) 1f else 0f),
-    ) {
-        Column(Modifier.fillMaxSize().padding(12.dp)) {
-            Text(
-                if (onNow) "● Now, until ${Format.time(p.stopMs)}" else (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + Format.timeRange(p.startMs, p.stopMs),
-                style = JbosType.Meta,
-                color = if (onNow) JbosPalette.Live else JbosPalette.Secondary,
-                maxLines = 1,
-            )
-            Text(p.title, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChannelLogo(hit.channel.name, hit.channel.logoUrl, Modifier.size(width = 36.dp, height = 22.dp))
-                Text(hit.channel.name, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

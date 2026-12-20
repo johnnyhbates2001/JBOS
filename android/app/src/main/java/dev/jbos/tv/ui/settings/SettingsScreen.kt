@@ -73,6 +73,8 @@ fun SettingsScreen(
     }
     val channelLists by vm.channelLists.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ChannelList?>(null) }
+    val follows by vm.follows.collectAsStateWithLifecycle()
+    var addingFollow by remember { mutableStateOf(false) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
     val creds by vm.credentials.collectAsStateWithLifecycle()
@@ -208,6 +210,17 @@ fun SettingsScreen(
             }
         }
 
+        SettingsPanel("Things I follow") {
+            Hint("Teams, shows or words to look out for. Programmes in the next day that match show on Home under Coming up for you.")
+            follows.forEach { keyword ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(keyword, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 320.dp))
+                    JbosButton("Remove", onClick = { vm.setFollowing(keyword, false) })
+                }
+            }
+            JbosButton("Add…", onClick = { addingFollow = true })
+        }
+
         SettingsPanel("Live stream format") {
             Hint("MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -233,14 +246,17 @@ fun SettingsScreen(
         }
     }
     renaming?.let { list ->
-        RenameListDialog(list, onRename = { vm.renameList(list, it); renaming = null }, onDismiss = { renaming = null })
+        TextDialog("Rename ${list.name}", list.name, "Save", onDone = { vm.renameList(list, it); renaming = null }, onDismiss = { renaming = null })
+    }
+    if (addingFollow) {
+        TextDialog("Follow", "", "Add", onDone = { vm.setFollowing(it, true); addingFollow = false }, onDismiss = { addingFollow = false })
     }
 }
 
-/** Asks for a channel list's new name. */
+/** Asks for a line of text: a channel list's new name, or a keyword to follow. */
 @Composable
-private fun RenameListDialog(list: ChannelList, onRename: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember(list.id) { mutableStateOf(list.name) }
+private fun TextDialog(title: String, initial: String, action: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember(title) { mutableStateOf(initial) }
     Dialog(onDismissRequest = onDismiss) {
         val field = remember { FocusRequester() }
         InitialFocus(field)
@@ -248,7 +264,7 @@ private fun RenameListDialog(list: ChannelList, onRename: (String) -> Unit, onDi
             Modifier.width(560.dp).background(JbosPalette.Panel, JbosShapes.Panel).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Rename ${list.name}", style = JbosType.Headline)
+            Text(title, style = JbosType.Headline)
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
@@ -263,7 +279,7 @@ private fun RenameListDialog(list: ChannelList, onRename: (String) -> Unit, onDi
                 modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                JbosButton("Save", onClick = { onRename(name) }, enabled = name.isNotBlank())
+                JbosButton(action, onClick = { onDone(name.trim()) }, enabled = name.isNotBlank())
                 JbosButton("Cancel", onClick = onDismiss)
             }
         }
