@@ -1,16 +1,40 @@
 package dev.jbos.data.store
 
+import dev.jbos.domain.rules.ShowMarkers
 import android.content.Context
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.CatalogRules
+import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.SortOrder
 import dev.jbos.xtream.LiveFormat
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.settingsDataStore by preferencesDataStore(name = "settings")
+
+enum class SubtitleSize(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
+
+/** How the picture fills the screen: whole picture with bars, cropped to fill, or stretched. */
+enum class PictureMode(val label: String) {
+    FIT("Fit"), ZOOM("Zoom"), STRETCH("Stretch");
+
+    fun next(): PictureMode = entries[(ordinal + 1) % entries.size]
+}
+
+/**
+ * The viewer's subtitle choice, remembered across movies and episodes.
+ * [language] is the language of the track last chosen (an IETF tag such as "en"), or null when
+ * that track didn't say: then tracks without a language are picked.
+ */
+data class SubtitlePrefs(val enabled: Boolean = false, val language: String? = null, val size: SubtitleSize = SubtitleSize.MEDIUM)
 
 /** Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor). */
 class SettingsStore(context: Context) {
@@ -18,6 +42,15 @@ class SettingsStore(context: Context) {
 
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")
+
+    private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
+    private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
+    private val audioLanguageKey = stringPreferencesKey("audio_language")
+    private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
+    private fun recentChannelsKey(accountId: String) = stringPreferencesKey("recent_channels:$accountId") // "<id>,<id>,…"
+    /** [scope]: "vod" for movies and episodes, or "live:<accountId>:<channelId>" per channel. */
+    private fun pictureModeKey(scope: String) = stringPreferencesKey("picture_mode:$scope")
+    private fun showMarkersKey(accountId: String, seriesId: Long) = stringPreferencesKey("show_markers:$accountId:$seriesId")
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
 
     val liveFormat: Flow<LiveFormat> = dataStore.data.map { prefs ->
@@ -35,9 +68,240 @@ class SettingsStore(context: Context) {
         dataStore.edit { it[livePreviewsKey] = enabled }
     }
 
+    val subtitles: Flow<SubtitlePrefs> = dataStore.data.map { prefs ->
+        val choice = prefs[subtitlesKey]
+        SubtitlePrefs(
+            enabled = choice?.startsWith("on:") == true,
+            language = choice?.removePrefix("on:")?.takeIf { choice.startsWith("on:") && it.isNotBlank() },
+            size = prefs[subtitleSizeKey]?.let { runCatching { SubtitleSize.valueOf(it) }.getOrNull() } ?: SubtitleSize.MEDIUM,
+        )
+    }
+
+    /** Turns subtitles off, or on in [language] (null: tracks that don't name a language). */
+    suspend fun setSubtitles(enabled: Boolean, language: String?) {
+        dataStore.edit { it[subtitlesKey] = if (enabled) "on:" + language.orEmpty() else "off" }
+    }
+
+    /** The language of the audio track last picked (an IETF tag such as "en"), or null. */
+    val audioLanguage: Flow<String?> = dataStore.data.map { it[audioLanguageKey] }
+
+    suspend fun setAudioLanguage(language: String) {
+        dataStore.edit { it[audioLanguageKey] = language }
+    }
+
+    suspend fun setSubtitleSize(size: SubtitleSize) {
+        dataStore.edit { it[subtitleSizeKey] = size.name }
+    }
+
+    /** The last live channel watched and when, for Continue watching; null when none or removed. */
+    fun lastChannel(accountId: String): Flow<Pair<Long, Long>?> = dataStore.data.map { prefs ->
+        prefs[lastChannelKey(accountId)]?.split(':')?.takeIf { it.size == 2 }?.let { (id, at) ->
+            id.toLongOrNull()?.let { channelId -> at.toLongOrNull()?.let { channelId to it } }
+        }
+    }
+
+    suspend fun setLastChannel(accountId: String, channelId: Long?, atMs: Long = System.currentTimeMillis()) {
+        dataStore.edit {
+            if (channelId == null) {
+                it.remove(lastChannelKey(accountId))
+            } else {
+                it[lastChannelKey(accountId)] = "$channelId:$atMs"
+                // Also the newest of the recent channels.
+                val recent = listOf(channelId) + parseRecent(it[recentChannelsKey(accountId)]).filter { id -> id != channelId }
+                it[recentChannelsKey(accountId)] = recent.take(RECENT_CHANNELS).joinToString(",")
+            }
+        }
+    }
+
+    /** The last [RECENT_CHANNELS] live channels watched, newest first (the first is the last channel). */
+    fun recentChannels(accountId: String): Flow<List<Long>> =
+        dataStore.data.map { parseRecent(it[recentChannelsKey(accountId)]) }.distinctUntilChanged()
+
+    /** Takes [channelId] off the recent channels (null: all of them). */
+    suspend fun removeRecentChannel(accountId: String, channelId: Long?) {
+        dataStore.edit {
+            if (channelId == null) it.remove(recentChannelsKey(accountId))
+            else it[recentChannelsKey(accountId)] = parseRecent(it[recentChannelsKey(accountId)]).filter { id -> id != channelId }.joinToString(",")
+        }
+    }
+
+    private fun parseRecent(value: String?): List<Long> = value.orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+
+    suspend fun pictureMode(scope: String): PictureMode =
+        dataStore.data.first()[pictureModeKey(scope)]?.let { runCatching { PictureMode.valueOf(it) }.getOrNull() } ?: PictureMode.FIT
+
+    suspend fun setPictureMode(scope: String, mode: PictureMode) {
+        dataStore.edit { if (mode == PictureMode.FIT) it.remove(pictureModeKey(scope)) else it[pictureModeKey(scope)] = mode.name }
+    }
+
+    /** What has been learned about a show's intro and credits (see EpisodeMarkers). */
+    suspend fun showMarkers(accountId: String, seriesId: Long): ShowMarkers =
+        ShowMarkers.decode(dataStore.data.first()[showMarkersKey(accountId, seriesId)])
+
+    suspend fun setShowMarkers(accountId: String, seriesId: Long, markers: ShowMarkers) {
+        dataStore.edit { it[showMarkersKey(accountId, seriesId)] = markers.encode() }
+    }
+
     fun lastSyncEpochMs(accountId: String): Flow<Long?> = dataStore.data.map { it[lastSyncKey(accountId)] }
 
     suspend fun setLastSync(accountId: String, epochMs: Long) {
         dataStore.edit { it[lastSyncKey(accountId)] = epochMs }
     }
+
+    // ---- Catalog clean-up (per account; hidden categories also per content type) ----
+
+    private fun hiddenIdsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_ids:${type.name}:$accountId")
+    private fun hiddenGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_groups:${type.name}:$accountId")
+    private fun onlyGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("only_groups:${type.name}:$accountId")
+    private fun stripPrefixesKey(accountId: String) = booleanPreferencesKey("strip_prefixes:$accountId")
+    private fun hiddenFormatsKey(accountId: String) = stringSetPreferencesKey("hidden_formats:$accountId")
+    private fun showSeparatorsKey(accountId: String) = booleanPreferencesKey("show_separators:$accountId")
+    // Ordered, so a comma-separated string rather than a set. Category ids are numeric.
+    private fun pinnedKey(accountId: String, type: ContentType) = stringPreferencesKey("pinned:${type.name}:$accountId")
+    private fun hideDeadChannelsKey(accountId: String) = booleanPreferencesKey("hide_dead_channels:$accountId")
+    private fun versionPicksKey(accountId: String) = stringSetPreferencesKey("movie_version_picks:$accountId")
+    private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
+    private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
+    private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
+
+    /** The user's clean-up rules for one content type. */
+    fun catalogRules(accountId: String, type: ContentType): Flow<CatalogRules> = dataStore.data.map { prefs ->
+        CatalogRules(
+            hiddenCategoryIds = prefs[hiddenIdsKey(accountId, type)].orEmpty(),
+            hiddenGroups = prefs[hiddenGroupsKey(accountId, type)].orEmpty(),
+            onlyGroups = prefs[onlyGroupsKey(accountId, type)].orEmpty(),
+            renameRules = if (prefs[stripPrefixesKey(accountId)] == true) listOf(CatalogRules.COUNTRY_PREFIX) else emptyList(),
+            hiddenFormats = prefs[hiddenFormatsKey(accountId)].orEmpty()
+                .mapNotNull { runCatching { CategoryFormat.valueOf(it) }.getOrNull() }.toSet(),
+            pinnedCategoryIds = prefs[pinnedKey(accountId, type)].toIdList(),
+            hideSeparators = prefs[showSeparatorsKey(accountId)] != true,
+            sortOrder = prefs[sortOrderKey(accountId, type)]
+                ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.PROVIDER,
+        )
+    }.distinctUntilChanged()
+
+    /** How a section's categories are sorted (Movies or TV Shows); provider order is the default and is not stored. */
+    suspend fun setSortOrder(accountId: String, type: ContentType, order: SortOrder) {
+        dataStore.edit { prefs ->
+            if (order == SortOrder.PROVIDER) prefs.remove(sortOrderKey(accountId, type))
+            else prefs[sortOrderKey(accountId, type)] = order.name
+        }
+    }
+
+    /** Whether the guide hides channels that failed to play recently (otherwise they are greyed out). */
+    fun hideDeadChannels(accountId: String): Flow<Boolean> = dataStore.data.map { it[hideDeadChannelsKey(accountId)] == true }.distinctUntilChanged()
+
+    suspend fun setHideDeadChannels(accountId: String, hide: Boolean) {
+        dataStore.edit { if (hide) it[hideDeadChannelsKey(accountId)] = true else it.remove(hideDeadChannelsKey(accountId)) }
+    }
+
+    /** Stream ids of the movie copies the user picked on a detail page: they stand for their title in the grid. */
+    fun movieVersionPicks(accountId: String): Flow<Set<Long>> = dataStore.data
+        .map { prefs -> prefs[versionPicksKey(accountId)].orEmpty().mapNotNull { it.toLongOrNull() }.toSet() }
+        .distinctUntilChanged()
+
+    /** Remembers [picked] as the copy to show for its title, forgetting [others] (the same title's other copies). */
+    suspend fun pickMovieVersion(accountId: String, picked: Long, others: Collection<Long>) {
+        dataStore.edit { prefs ->
+            val drop = others.mapTo(HashSet()) { it.toString() }
+            prefs[versionPicksKey(accountId)] = prefs[versionPicksKey(accountId)].orEmpty() - drop + picked.toString()
+        }
+    }
+
+    fun stripPrefixes(accountId: String): Flow<Boolean> = dataStore.data.map { it[stripPrefixesKey(accountId)] == true }
+
+    suspend fun setStripPrefixes(accountId: String, enabled: Boolean) {
+        dataStore.edit { it[stripPrefixesKey(accountId)] = enabled }
+    }
+
+    suspend fun setCategoriesHidden(accountId: String, type: ContentType, categoryIds: Collection<String>, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val key = hiddenIdsKey(accountId, type)
+            val current = prefs[key].orEmpty()
+            prefs[key] = if (hidden) current + categoryIds else current - categoryIds.toSet()
+        }
+    }
+
+    /**
+     * Changes which groups are hidden: [change] gets the current rules and returns new ones, from
+     * which hidden groups and "show only" groups are saved (in one atomic edit).
+     */
+    suspend fun updateGroups(accountId: String, type: ContentType, change: (CatalogRules) -> CatalogRules) {
+        dataStore.edit { prefs ->
+            val hiddenKey = hiddenGroupsKey(accountId, type)
+            val onlyKey = onlyGroupsKey(accountId, type)
+            val updated = change(CatalogRules(hiddenGroups = prefs[hiddenKey].orEmpty(), onlyGroups = prefs[onlyKey].orEmpty()))
+            prefs[hiddenKey] = updated.hiddenGroups
+            prefs[onlyKey] = updated.onlyGroups
+        }
+    }
+
+    fun hiddenFormats(accountId: String): Flow<Set<CategoryFormat>> = dataStore.data.map { prefs ->
+        prefs[hiddenFormatsKey(accountId)].orEmpty().mapNotNull { runCatching { CategoryFormat.valueOf(it) }.getOrNull() }.toSet()
+    }
+
+    suspend fun setFormatHidden(accountId: String, format: CategoryFormat, hidden: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[hiddenFormatsKey(accountId)].orEmpty()
+            prefs[hiddenFormatsKey(accountId)] = if (hidden) current + format.name else current - format.name
+        }
+    }
+
+    fun hideSeparators(accountId: String): Flow<Boolean> = dataStore.data.map { it[showSeparatorsKey(accountId)] != true }
+
+    suspend fun setHideSeparators(accountId: String, hide: Boolean) {
+        dataStore.edit { it[showSeparatorsKey(accountId)] = !hide }
+    }
+
+    /** Pins [categoryId] to the top (after earlier pins), or unpins it. */
+    suspend fun setPinned(accountId: String, type: ContentType, categoryId: String, pinned: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[pinnedKey(accountId, type)].toIdList()
+            val updated = if (pinned) (current - categoryId) + categoryId else current - categoryId
+            prefs[pinnedKey(accountId, type)] = updated.joinToString(",")
+        }
+    }
+
+    // ---- Search and TV guide ----
+
+    fun recentSearches(accountId: String): Flow<List<String>> = dataStore.data.map { prefs ->
+        prefs[recentSearchesKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+    }
+
+    /** Remembers [query] as the most recent search (newest first, at most [MAX_RECENT]). */
+    suspend fun addRecentSearch(accountId: String, query: String) {
+        val q = query.trim().replace('\n', ' ')
+        if (q.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = prefs[recentSearchesKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            val updated = (listOf(q) + current.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT)
+            prefs[recentSearchesKey(accountId)] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentSearches(accountId: String) {
+        dataStore.edit { it.remove(recentSearchesKey(accountId)) }
+    }
+
+    fun epgImportedAt(accountId: String): Flow<Long?> = dataStore.data.map { it[epgImportedKey(accountId)] }
+
+    suspend fun setEpgImportedAt(accountId: String, epochMs: Long) {
+        dataStore.edit { it[epgImportedKey(accountId)] = epochMs }
+    }
+
+    /** Shows every category of [type] again. */
+    suspend fun showAllCategories(accountId: String, type: ContentType) {
+        dataStore.edit { prefs ->
+            prefs.remove(hiddenIdsKey(accountId, type))
+            prefs.remove(hiddenGroupsKey(accountId, type))
+            prefs.remove(onlyGroupsKey(accountId, type))
+        }
+    }
 }
+
+private const val MAX_RECENT = 8
+
+/** How many live channels the recent channels keep (item 18). */
+const val RECENT_CHANNELS = 5
+
+private fun String?.toIdList(): List<String> = this?.split(',')?.filter { it.isNotBlank() }.orEmpty()

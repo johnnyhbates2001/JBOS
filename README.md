@@ -7,9 +7,11 @@ plays them.
 
 JBOS ships with **no content and no credentials**. Everything comes from the account you enter.
 
-| Live TV | Movies | Movie detail |
-|---|---|---|
-| ![Live](docs/screenshots/02_live_channel_focused.png) | ![Movies](docs/screenshots/03_movies_grid.png) | ![Detail](docs/screenshots/06_movie_detail.png) |
+| Home page | TV guide |
+|---|---|
+| ![Home page with Continue watching](docs/screenshots/home.png) | ![TV guide](docs/screenshots/guide.png) |
+| **Movies** | **Live TV: More info** |
+| ![Movies poster grid](docs/screenshots/movies.png) | ![Programme details while watching live TV](docs/screenshots/live_more_info.png) |
 
 *(The screenshots come from the automated UI tests and use fake data.)*
 
@@ -33,22 +35,120 @@ Inside `android/`:
 
 More detail is in [docs/architecture.md](docs/architecture.md).
 
-## Phase 1 features
+## Features
 
 - **Onboarding.** Enter server URL, username and password. JBOS checks them with the
   provider (`player_api.php`) and shows account status, expiry date and max connections.
-- **Sync.** Live and movie categories and streams are downloaded into a local database,
-  with progress. If a sync fails, the previous catalog is kept.
-- **Home** with a top tab bar: Live · Movies · Series (coming later) · Settings. Dark theme,
-  and the focused item scales up.
-- **Live TV.** Categories on the left, channels on the right. OK plays full screen.
-  While watching, **Up/Down** (or CH+/CH−) changes channel within the category.
-- **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
-  opened. If details fail to load, you can still press Play.
-- **Player.** Errors become readable messages with a Retry button, so a bad stream never
-  crashes the app. **Menu** (☰) opens audio track selection. For movies, Left/Right seek
-  10 s and Play/Pause works.
+- **Sync.** Live, movie and series categories and streams are downloaded into a local
+  database, with progress. If a sync fails, the previous catalog is kept. (If only the
+  series step fails, Live TV and Movies still update.)
+- **Home page.** The app opens on a home page with the time and date, a ⚙ for Settings
+  (top right), and four tiles: **TV Guide**, **Movies**, **TV Shows** and **Search**.
+  Below them are rows, each shown only when it has something in it:
+  - **Continue watching**: the last live channel, unfinished movies (with "47 min left")
+    and series in progress. OK starts playing straight away; for a finished episode it
+    starts the next one. Hold OK (or press ☰) to remove an item. **▶** anywhere on the
+    home page resumes the first item.
+  - **Recent channels**: the other channels you watched lately (up to five in all, with the
+    one on Continue watching), newest first. Hold OK (or press ☰) to remove one.
+  - **On now**: your favourite channels with what's on and a progress bar. OK tunes in,
+    and Up/Down in the player zaps through your favourites.
+  - **Recently added movies** and **Recently updated TV shows**.
+
+  Focusing a card fades its artwork in behind the page. A banner warns when the
+  subscription ends within 7 days, has expired or isn't active. Back does nothing on the
+  home page (it's the bottom of the app; the remote's Home button leaves).
+- **Sections.** A tile opens its section with focus already in the content. The sections
+  are also tabs along the top, so you can switch between them without going home. Back
+  inside a section goes to the tab bar, and Back again returns home. Dark theme, and the
+  focused item scales up.
+- **TV guide.** Channels against a 2-hour timeline, by category, with logos. This is the
+  channel list: there is no separate Live TV page. Up/Down changes channel, Left/Right
+  steps through programmes (the timeline slides along), **Fast-forward**/**Rewind** jump
+  2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
+  **Play/Pause** comes back to now, and OK plays the channel full screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
+  **Left** jumps back to the previous channel (press again to return, even across
+  categories), and the channel banner shows what's on now and next. OK then **ⓘ More info**
+  shows the full description, times and progress of the programme on now, and the next one. The guide
+  downloads after each sync and when it is more than 12 hours old. Channels the provider
+  didn't link to the guide are matched to it by name during each update (only when exactly
+  one guide channel fits), so more channels show programmes. It only keeps the channels in the categories you show, plus
+  your favourites, from an hour ago to about 30 hours ahead. **Settings → TV guide**
+  shows when it last updated and can update it now.
+- **Channels that don't work.** A channel that still fails after the player's retries is
+  greyed out (✕) in the guide and On now for a week, or until it plays again, and Up/Down
+  skip it while watching. **Settings → Hide channels that don't work** hides them instead.
+- **Series.** Poster grid per category, like Movies. A series opens on its seasons and
+  episodes. **Continue** picks up the episode you stopped in, or the next one when you
+  finished it. The player has a **Next episode** button. Episodes watched to the end get a
+  **✓**, each season shows "3 of 10 watched", and holding OK (or ☰) on an episode marks it
+  watched or not.
+- **Next episode pop-up.** Near the end of an episode a card counts down from 10 s, then
+  plays the next one. **OK** plays it now, **Back** keeps watching (it still moves on at the
+  end). It appears 45 s before the end until JBOS learns the show's credits: pressing
+  Next episode during the credits records their length for that show, and dismissing the
+  pop-up while the episode is still going moves it later.
+- **Skip intro.** Providers don't mark intros, so JBOS learns them per show: the first time
+  you skip an intro with Left/Right (a 30 s to 3 min jump in the first 10 minutes), later
+  episodes show **Skip intro** around that point, and OK jumps past it. The ☰ menu can
+  set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
+- **Search.** Type in Search: matching channels, movies and series appear as you
+  type, in one row each. Recent searches are kept. Hidden categories aren't searched.
+  An **On TV** row lists guide programmes whose title matches, on now or in the next 30
+  hours, with the channel and time. OK on one that's on now plays it; on a later one, it says
+  when it starts.
+- **Movies.** Poster grid per category, with one poster per film even when the provider lists
+  it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). The detail
+  screen loads plot, cast and so on when opened (if that fails, you can still press Play)
+  and lists the film's **Versions**. Picking one opens it, and the grid shows that copy from
+  then on. Favourites and resume points stay with the copy you used.
+- **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
+  A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
+  to Favourites too (Continue watching keeps most recent first).
+- **Offline.** Without an internet connection, a red strip along the bottom says so. You
+  can still browse the downloaded catalog and guide; the guide update and account check
+  wait for the connection, and a stream that stopped for it starts again by itself.
+- **Pause screen.** After 5 minutes paused, the picture dims slowly behind the title, the
+  time left and the clock. Any key wakes it; ▶ also carries on playing.
+- **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
+  "Reconnecting…") before showing an error. Errors become readable messages with a Retry
+  button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
+  Off) and a text size; the choice carries over to the next movie or episode. The audio
+  language you pick is remembered too, for files with several dubs.
+  **⛶ Picture** in the controls cycles Fit / Zoom / Stretch for letterboxed or 4:3
+  channels; it is remembered per channel, and once for all movies and episodes.
+- **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses
+  (within 1.5 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts
+  again at 10 s. A bar shows where you'll land; the video jumps once, 1.5 s after the last
+  press, which also ends the run. **Rewind/Fast-forward** pause the picture and move a marker at ×10, press
+  again for ×30 and ×120; the other key slows down, then reverses. **OK** or **Play**
+  jumps there, **Back** cancels.
 - **Back** always goes one step back. Focus returns to the channel or movie you came from.
+- **Favourites.** Hold OK, or press **Menu** (☰), on a channel in the guide or a movie to
+  add or remove it; favourite channels show a ★. In the player, live TV has a ★ button.
+  Favourites appear as the first category in the guide and Movies, and favourite channels
+  in the home page's On now row. If you start a channel from Favourites, Up/Down in the player zaps
+  through your favourites.
+  Favourites stay in the order you add them. Inside Favourites, hold OK (or press ☰) for
+  **Move**, then use the arrows and press OK to place it, or **Remove**. The order applies to
+  the guide, On now and zapping.
+- **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
+  watched. They appear on the home page and in a "Continue watching" category, with a
+  progress bar and the time left. The detail screen offers **Resume** and **Play from
+  start**.
+- **Category manager.** **Settings → Categories** hides whole countries (for example every
+  `AR|` or `DE - ` category at once) or single categories, separately for Live and Movies.
+  Hold OK (or press ☰) on a country to **show only that country**: other countries are
+  hidden, including ones the provider adds later, while themes (`4K|`, Christmas,
+  Tennis…) and untagged categories (NETFLIX, DISNEY+…) stay. **Show all** undoes
+  everything. Settings can also remove country tags from names, so `UK| SPORTS ᴴᴰ` shows
+  as `SPORTS ᴴᴰ` and `UK: Sky News` as `Sky News`.
+- **Duplicate categories.** Many providers repeat categories in other formats
+  (`GENERAL ʰᵉᵛᶜ`, `SPORT SD`). **Settings → Categories** can hide all HEVC copies or all
+  SD copies at once. Copies are hidden rather than merged, because they often carry
+  different channels. Heading rows such as `##### NEWS #####` are hidden by default
+  (also a setting). In the category manager, hold OK (or press ☰) on a category to
+  **pin** it to the top of the list.
 
 ## Building
 
@@ -85,10 +185,25 @@ cd android
   They press real D-pad keys on a simulated 1080p TV and check which element has focus.
   They also save screenshots to `android/app/build/screenshots/`.
 
-The **debug** build installs as "JBOS Debug" (`dev.jbos.tv.debug`). It can sit next to a
-**release** build ("JBOS", `dev.jbos.tv`). To build a signed release APK, see
+The **debug** build installs as "JBOS Test" (`dev.jbos.tv.debug`), with an orange banner
+marked TEST so it is easy to tell apart. It keeps its own data and sits next to the
+**release** build ("JBOS", `dev.jbos.tv`), so try new versions on it first
+(`./gradlew installDebug`) before installing them on the real one. To build a signed release APK, see
 [docs/signing.md](docs/signing.md). Without a keystore, `assembleRelease` produces an
 unsigned APK, which Android will refuse to install.
+
+Once signing is set up, one command builds the release, installs it on the connected
+device and pre-compiles it, so it's smooth from the first launch:
+
+```bash
+cd android
+adb connect <tv-ip>:5555
+./gradlew deployRelease
+```
+
+**Version numbers.** `versionCode` is the number of git commits (`git rev-list --count HEAD`),
+so every committed build is newer than the last and installs over the top. `versionName`
+is set by hand in `app/build.gradle.kts`. **Settings → About** shows both.
 
 ## Installing on a Fire TV Stick (sideloading)
 
@@ -183,7 +298,6 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 
 ## Roadmap
 
-- **Phase 2+:** series, EPG/TV guide, favourites, continue watching, search, user-defined
-  category rules (regex rename, hide, dedupe, sort), a home "OS" layer, and sync with the
-  Pi server and PWA.
+- **Next:** more category rules (custom regex renames, sort), catch-up TV for channels
+  with an archive, a home "OS" layer, and sync with the Pi server and PWA.
 - The database and rules engine already have hooks for these; see the architecture doc.

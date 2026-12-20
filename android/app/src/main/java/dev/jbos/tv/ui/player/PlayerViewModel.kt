@@ -1,6 +1,7 @@
 package dev.jbos.tv.ui.player
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -14,36 +15,68 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
-import dev.jbos.domain.Channel
-import dev.jbos.domain.Programme
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
-import kotlinx.coroutines.CoroutineScope
-import dev.jbos.tv.ui.components.GuideProgramme
+import dev.jbos.data.store.SettingsStore
+import dev.jbos.data.store.PictureMode
+import dev.jbos.data.store.SubtitlePrefs
+import dev.jbos.data.store.SubtitleSize
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.Channel
+import dev.jbos.domain.Episode
+import dev.jbos.domain.NowNext
+import dev.jbos.domain.SeriesDetails
+import dev.jbos.domain.rules.EpisodeMarkers
+import dev.jbos.domain.rules.ShowMarkers
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
 
-data class AudioTrackOption(
+/** One selectable audio or subtitle track of the current stream. */
+data class TrackOption(
     val group: Tracks.Group,
     val trackIndex: Int,
     val label: String,
     val selected: Boolean,
+    /** IETF language tag, or null when the stream doesn't say. */
+    val language: String?,
+)
+
+/** The skip/scan marker, while the viewer is moving it. */
+data class ScrubUi(
+    val mode: Scrubber.Mode,
+    val originMs: Long,
+    val targetMs: Long,
+    /** null when the stream's length is unknown. */
+    val durationMs: Long?,
+    /** Scan speed (times real time, negative = rewind); 0 when still. */
+    val speed: Int,
 )
 
 data class PlayerUiState(
@@ -56,33 +89,75 @@ data class PlayerUiState(
     val channelChangeCount: Int = 0,
     val isBuffering: Boolean = true,
     val isPlaying: Boolean = false,
+    /** False once the user paused (as opposed to waiting for data). */
+    val playWhenReady: Boolean = true,
     val error: PlayerError? = null,
-    val audioTracks: List<AudioTrackOption> = emptyList(),
-    /** Live: programme on now and the one after it (from the EPG), when known. */
-    val now: GuideProgramme? = null,
-    val next: GuideProgramme? = null,
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+    /** The remembered subtitle choice and text size. */
+    val subtitlePrefs: SubtitlePrefs = SubtitlePrefs(),
     /** Live: whether the current channel is a favourite. */
-    val favourite: Boolean = false,
+    val isFavorite: Boolean = false,
+    /** Live: what's on the current channel now and next, from the TV guide. */
+    val nowNext: NowNext? = null,
+    /** Episodes: the title of the next episode, when there is one. */
+    val nextEpisodeTitle: String? = null,
+    /** Movies and episodes: the skip/scan marker, while it is in use. */
+    val scrub: ScrubUi? = null,
+    val isEpisode: Boolean = false,
+    /** Episodes: show "Skip intro" (OK skips) now. */
+    val skipIntro: Boolean = false,
+    /** Episodes: where the show's intro is known to end, or null. */
+    val introEndMs: Long? = null,
+    /** Episodes: the "Next episode" pop-up near the end, or null. */
+    val nextUp: NextUpUi? = null,
+    /** Reconnecting quietly after the stream dropped (see [ReconnectPolicy]). */
+    val reconnecting: Boolean = false,
+    /** Live: the channel Left jumps back to, if any. */
+    val previousChannelName: String? = null,
+    /** Fit / Zoom / Stretch: per live channel, and one for movies and episodes. */
+    val pictureMode: PictureMode = PictureMode.FIT,
 )
+
+/** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
+data class NextUpUi(val title: String, val secondsLeft: Long)
 
 /**
  * Owns the ExoPlayer instance. It lives in the ViewModel so it survives recomposition and is
  * released exactly once, in [onCleared], when the player screen leaves the back stack.
  */
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalCoroutinesApi::class)
 class PlayerViewModel(
     context: Context,
     private val route: PlayerRoute,
     private val repo: CatalogRepository,
+    private val library: LibraryRepository,
+    private val epg: EpgRepository,
+    private val settings: SettingsStore,
     httpClient: OkHttpClient,
-    private val epg: EpgRepository? = null,
-    private val library: LibraryRepository? = null,
-    /** Outlives this ViewModel, so the last resume point is saved after the screen closes. */
-    private val saveScope: CoroutineScope? = null,
+    /** Outlives this ViewModel: the final resume point is saved after the player screen closes. */
+    private val appScope: CoroutineScope,
+    /** Whether there is an internet connection. Offline errors wait for it, then retry by themselves. */
+    private val online: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
 
+    /** Set when playback stopped because the connection was down: retried when it comes back. */
+    private var waitingForNetwork = false
+
+    /** Live channels that failed recently: zapping skips them, and playing one clears it. */
+    private val failedChannels: StateFlow<Set<Long>> = library.failedChannelIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    private fun showOffline() {
+        JbosLog.i(TAG, "Playback stopped: no internet connection; will retry when it's back")
+        reconnectJob?.cancel()
+        waitingForNetwork = true
+        _state.update { it.copy(reconnecting = false, isBuffering = false, error = PlaybackErrors.OFFLINE) }
+    }
+
     private val _state = MutableStateFlow(
-        PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE),
+        PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE, isEpisode = route.kind == PlayerKind.EPISODE),
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
@@ -100,32 +175,109 @@ class PlayerViewModel(
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
+    /** Episodes: the episode playing, and the series details (loaded in the background) for "next". */
+    private var episode: Episode? = if (route.kind == PlayerKind.EPISODE) {
+        Episode(
+            id = route.streamId,
+            seriesId = route.seriesId,
+            season = route.season,
+            number = route.episodeNumber.takeIf { it >= 0 },
+            title = route.title.orEmpty(),
+            containerExtension = route.containerExtension,
+            durationSecs = null,
+            plot = null,
+            imageUrl = null,
+        )
+    } else {
+        null
+    }
+    private var seriesDetails: SeriesDetails? = null
+
+    /** Episodes: the show's learned intro and credits, and whether the pop-up was dismissed for this episode. */
+    private var markers = ShowMarkers()
+    private var nextUpDismissed = false
+
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
+
+    /** A channel within the list it zaps through. */
+    private data class ZapPosition(val list: List<Channel>, val index: Int) {
+        val channel: Channel? get() = list.getOrNull(index)
+    }
+    /** Live: the channel actually tuned (not just shown while zapping), and the one before it. */
+    private var tuned: ZapPosition? = null
+    private var previous: ZapPosition? = null
     private var tuneJob: Job? = null
-    private var epgJob: Job? = null
-    private var favouriteIds: Set<Long> = emptySet()
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
     private var loggedVideoFormat: String? = null
 
+    // Skip/scan marker state (declared before init: setMedia resets it).
+    private val scrubber = Scrubber()
+    private var commitJob: Job? = null
+    private var scanJob: Job? = null
+    private var playAfterScanCancel = false
+
+    // Quiet reconnects after a dropped stream.
+    private var reconnectAttempts = 0
+    /** The remembered audio language (see [selectAudioTrack]). */
+    private var preferredAudioLanguage: String? = null
+    private var reconnectJob: Job? = null
+    private var stableJob: Job? = null
+
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
             _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
             when (playbackState) {
-                Player.STATE_READY -> if (mediaSetAt != 0L) {
-                    JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
-                    mediaSetAt = 0L
+                Player.STATE_READY -> {
+                    if (mediaSetAt != 0L) {
+                        JbosLog.i(TAG, "Ready to play after ${JbosLog.msSince(mediaSetAt)} ms")
+                        mediaSetAt = 0L
+                    }
+                    // A channel marked as not working plays again: unmark it.
+                    _state.value.channel?.id?.takeIf { _state.value.isLive && it in failedChannels.value }?.let { id ->
+                        JbosLog.i(TAG, "Channel $id plays again")
+                        appScope.launch { library.clearChannelFailure(id) }
+                    }
+                    if (_state.value.reconnecting) {
+                        JbosLog.i(TAG, "Reconnected")
+                        _state.update { it.copy(reconnecting = false) }
+                    }
+                    // Playing smoothly for a while earns the stream its reconnect attempts back.
+                    if (reconnectAttempts > 0 && stableJob?.isActive != true) {
+                        stableJob = viewModelScope.launch {
+                            delay(ReconnectPolicy.STABLE_MS)
+                            reconnectAttempts = 0
+                        }
+                    }
                 }
                 Player.STATE_BUFFERING -> if (mediaSetAt == 0L) JbosLog.i(TAG, "Rebuffering")
-                Player.STATE_ENDED -> JbosLog.i(TAG, "Playback ended")
+                Player.STATE_ENDED -> {
+                    JbosLog.i(TAG, "Playback ended")
+                    // Watched to the end: nothing left to resume.
+                    when (route.kind) {
+                        PlayerKind.MOVIE -> viewModelScope.launch { library.clearPosition(route.streamId) }
+                        PlayerKind.EPISODE -> episode?.let { ep ->
+                            val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
+                            viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
+                            playNextEpisode()
+                        }
+                        PlayerKind.LIVE -> Unit
+                    }
+                }
                 else -> Unit
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.update { it.copy(playWhenReady = playWhenReady) }
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
+            // Pausing (or the app going to the background) is a natural point to save.
+            if (!isPlaying) saveResumePoint(viewModelScope)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -137,52 +289,235 @@ class PlayerViewModel(
                 player.prepare()
                 return
             }
+            if (!online.value) return showOffline()
+            val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val pause = if (ReconnectPolicy.isRecoverable(error.errorCode, httpCode, _state.value.isLive)) {
+                ReconnectPolicy.delayBefore(reconnectAttempts)
+            } else {
+                null
+            }
+            if (pause != null) {
+                reconnectAttempts++
+                stableJob?.cancel()
+                JbosLog.i(TAG, "Reconnecting (attempt $reconnectAttempts of ${ReconnectPolicy.DELAYS_MS.size}) in $pause ms")
+                _state.update { it.copy(reconnecting = true, isBuffering = true) }
+                reconnectJob?.cancel()
+                reconnectJob = viewModelScope.launch {
+                    delay(pause)
+                    if (!online.value) return@launch showOffline()
+                    // Live picks up at the live edge; movies and episodes where they stopped.
+                    if (_state.value.isLive) player.seekToDefaultPosition()
+                    player.prepare()
+                    player.play()
+                }
+                return
+            }
+            _state.update { it.copy(reconnecting = false) }
             _state.update { it.copy(error = PlaybackErrors.describe(error, it.isLive), isBuffering = false) }
+            // Retries didn't help: grey the channel out in the guide until it plays again.
+            _state.value.channel?.id?.takeIf { _state.value.isLive }?.let { id ->
+                JbosLog.i(TAG, "Channel $id failed to play: marking it as not working")
+                appScope.launch { library.recordChannelFailure(id) }
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
-            _state.update { it.copy(audioTracks = audioOptions(tracks)) }
+            val subtitles = trackOptions(tracks, C.TRACK_TYPE_TEXT)
+            _state.update { it.copy(audioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO), subtitleTracks = subtitles) }
+            logSubtitles(subtitles)
             logVideoFormat(tracks)
         }
     }
 
     init {
+        viewModelScope.launch {
+            online.collect { isOnline ->
+                if (isOnline && waitingForNetwork) {
+                    waitingForNetwork = false
+                    JbosLog.i(TAG, "Internet connection is back: retrying")
+                    retry()
+                }
+            }
+        }
         player.addListener(listener)
         player.playWhenReady = true
-        viewModelScope.launch { start() }
-        if (route.kind == PlayerKind.MOVIE) {
-            // Resume point every 10 s while playing (plus on pause, background and exit).
+        viewModelScope.launch {
+            // The subtitle choice must be known before the first stream opens.
+            _state.update { it.copy(subtitlePrefs = settings.subtitles.first()) }
+            preferredAudioLanguage = runCatching { settings.audioLanguage.first() }.getOrNull()
+            start()
+        }
+        viewModelScope.launch {
+            settings.subtitles.collect { prefs -> _state.update { it.copy(subtitlePrefs = prefs) } }
+        }
+        if (route.kind != PlayerKind.LIVE) {
+            viewModelScope.launch {
+                val mode = runCatching { repo.pictureMode(null) }.getOrDefault(PictureMode.FIT)
+                _state.update { it.copy(pictureMode = mode) }
+            }
+            // Save the resume point regularly too, in case the app is killed mid-movie.
             viewModelScope.launch {
                 while (true) {
-                    delay(10_000)
-                    if (player.isPlaying) saveProgress()
+                    delay(SAVE_INTERVAL_MS)
+                    if (player.isPlaying) saveResumePoint(viewModelScope)
                 }
             }
         }
-        if (route.kind == PlayerKind.LIVE && library != null) {
+        if (route.kind == PlayerKind.EPISODE) {
             viewModelScope.launch {
-                library.favouriteChannelIds().collect { ids ->
-                    favouriteIds = ids
-                    _state.update { it.copy(favourite = it.channel?.id in ids) }
+                seriesDetails = runCatching { repo.seriesDetails(route.seriesId) }
+                    .onFailure { JbosLog.w(TAG, "Couldn't load series ${route.seriesId} for next episode", it) }
+                    .getOrNull()
+                updateNextEpisode()
+            }
+            viewModelScope.launch {
+                markers = runCatching { repo.showMarkers(route.seriesId) }.getOrDefault(ShowMarkers())
+                _state.update { it.copy(introEndMs = markers.introEndMs) }
+                // Follow playback for "Skip intro" and the "Next episode" pop-up.
+                while (true) {
+                    updateEpisodeMarkers()
+                    delay(MARKER_TICK_MS)
                 }
+            }
+        }
+        if (route.kind == PlayerKind.LIVE) {
+            // Keep the favourite star and the guide in step with the channel on screen.
+            viewModelScope.launch {
+                library.favoriteIds(ContentType.LIVE)
+                    .combine(_state.map { it.channel?.id }.distinctUntilChanged()) { favs, id -> id != null && id in favs }
+                    .collect { fav -> _state.update { it.copy(isFavorite = fav) } }
+            }
+            viewModelScope.launch {
+                _state.map { it.channel?.epgChannelId }.distinctUntilChanged()
+                    .flatMapLatest { id -> if (id.isNullOrBlank()) flowOf(null) else epg.nowNext(listOf(id)).map { it[id] } }
+                    .collect { nn -> _state.update { it.copy(nowNext = nn) } }
             }
         }
     }
 
-    /** Stores the film's resume point (no-op for live TV or before the duration is known). */
-    fun saveProgress() {
-        if (route.kind != PlayerKind.MOVIE || library == null || saveScope == null) return
-        if (player.currentMediaItem == null || _state.value.error != null) return
+    /** Live: adds or removes the current channel from Favourites; returns whether it is now one. */
+    fun toggleFavorite(): Boolean? {
+        val channel = _state.value.channel ?: return null
+        val nowFavorite = !_state.value.isFavorite
+        viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, nowFavorite) }
+        return nowFavorite
+    }
+
+    /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
+    private fun saveResumePoint(scope: CoroutineScope) {
+        if (route.kind == PlayerKind.LIVE || player.currentMediaItem == null) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val position = player.currentPosition
-        saveScope.launch { runCatching { library.savePosition(route.streamId, position, duration) } }
+        if (player.playbackState == Player.STATE_ENDED) return // handled as "watched"
+        when (route.kind) {
+            PlayerKind.MOVIE -> scope.launch { library.savePosition(route.streamId, position, duration) }
+            PlayerKind.EPISODE -> episode?.let { ep -> scope.launch { library.saveEpisodePosition(ep, position, duration) } }
+            PlayerKind.LIVE -> Unit
+        }
     }
 
-    fun toggleFavourite() {
-        val channel = _state.value.channel ?: return
-        val lib = library ?: return
-        viewModelScope.launch { runCatching { lib.toggleFavouriteChannel(channel.id) } }
+    // ---------- Episodes ----------
+
+    /**
+     * Plays the episode after the current one, if the series has one. [fromCredits]: moving on
+     * from the end credits (the pop-up), so the current episode counts as watched.
+     */
+    fun playNextEpisode(fromCredits: Boolean = false) {
+        val current = episode ?: return
+        val next = seriesDetails?.nextAfter(current) ?: return
+        val duration = durationOrNull()
+        val remaining = duration?.let { it - player.currentPosition }
+        val inCredits = fromCredits || (remaining != null && remaining <= EpisodeMarkers.MAX_CREDITS_MS)
+        when {
+            player.playbackState == Player.STATE_ENDED -> Unit // already marked watched
+            inCredits && duration != null -> {
+                // Pressed "Next episode" before the pop-up appeared: that's how long this show's credits are.
+                if (!fromCredits && remaining != null && remaining > EpisodeMarkers.creditsLength(markers, duration)) {
+                    EpisodeMarkers.learnCredits(markers, remaining)?.let {
+                        JbosLog.i(TAG, "Credits learned: ${Format.clock(remaining)} before the end")
+                        saveMarkers(it)
+                    }
+                }
+                appScope.launch { library.markEpisodeWatched(current, duration) }
+            }
+            // Leaving the current episode before its end: remember how far it got.
+            else -> saveResumePoint(viewModelScope)
+        }
+        episode = next
+        val title = episodeTitle(next)
+        _state.update { it.copy(title = title) }
+        updateNextEpisode()
+        viewModelScope.launch {
+            try {
+                val url = repo.episodeStreamUrl(next.id, next.containerExtension)
+                setMedia(url, title, "episode ${next.id}")
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Can't start episode ${next.id}", e)
+                _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
+            }
+        }
     }
+
+    private fun saveMarkers(updated: ShowMarkers) {
+        markers = updated
+        _state.update { it.copy(introEndMs = updated.introEndMs) }
+        appScope.launch { runCatching { repo.setShowMarkers(route.seriesId, updated) } }
+    }
+
+    private fun updateEpisodeMarkers() {
+        val duration = durationOrNull()
+        val usable = duration != null && player.currentMediaItem != null && _state.value.error == null &&
+            player.playbackState != Player.STATE_ENDED && !scrubber.isActive
+        val position = player.currentPosition
+        val skipIntro = usable && EpisodeMarkers.showSkipIntro(markers, position)
+        val nextTitle = _state.value.nextEpisodeTitle
+        val countdown = if (usable && nextTitle != null && !nextUpDismissed) EpisodeMarkers.nextUpCountdown(markers, position, duration!!) else null
+        _state.update { it.copy(skipIntro = skipIntro, nextUp = countdown?.let { s -> NextUpUi(nextTitle!!, s) }) }
+        if (countdown == 0L && player.isPlaying) {
+            JbosLog.i(TAG, "Countdown finished: next episode")
+            playNextEpisode(fromCredits = true)
+        }
+    }
+
+    /** Episodes: OK on "Skip intro". */
+    fun skipIntro() {
+        val end = markers.introEndMs ?: return
+        JbosLog.i(TAG, "Skip intro: ${Format.clock(player.currentPosition)} to ${Format.clock(end)}")
+        player.seekTo(end)
+        _state.update { it.copy(skipIntro = false) }
+    }
+
+    /** Episodes: Back on the pop-up keeps watching. The episode was still going, so later episodes show it later. */
+    fun dismissNextUp() {
+        nextUpDismissed = true
+        _state.update { it.copy(nextUp = null) }
+        val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
+        saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))
+        JbosLog.i(TAG, "Next episode pop-up dismissed with ${Format.clock(remaining)} left")
+    }
+
+    /** Episodes, from the menu: the intro ends at the current position. */
+    fun markIntroEnd(): Long? {
+        if (route.kind != PlayerKind.EPISODE) return null
+        val position = player.currentPosition
+        if (position < MIN_INTRO_MARK_MS) return null // nothing has played yet
+        saveMarkers(EpisodeMarkers.markIntroEnd(markers, position))
+        JbosLog.i(TAG, "Intro end marked at ${Format.clock(position)}")
+        return position
+    }
+
+    fun forgetIntro() {
+        saveMarkers(EpisodeMarkers.forgetIntro(markers))
+        JbosLog.i(TAG, "Intro forgotten")
+    }
+
+    private fun updateNextEpisode() {
+        val next = episode?.let { seriesDetails?.nextAfter(it) }
+        _state.update { it.copy(nextEpisodeTitle = next?.let { n -> "${n.code} · ${n.title}" }) }
+    }
+
+    private fun episodeTitle(ep: Episode): String =
+        listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
     private suspend fun start() {
         try {
@@ -197,12 +532,22 @@ class PlayerViewModel(
                         zapIndex = 0
                     }
                     val channel = zapList.getOrNull(zapIndex)
+                    // The channel watched before this one (maybe in another category) is "previous".
+                    previous = runCatching { previousFromHistory(channel?.id ?: route.streamId) }.getOrNull()
+                    tuned = ZapPosition(zapList, zapIndex)
                     showChannel(channel)
                     tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", route.startPositionMs)
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = route.startPositionMs)
+                }
+                PlayerKind.EPISODE -> {
+                    val ep = episode ?: return
+                    val title = episodeTitle(ep)
+                    _state.update { it.copy(title = title) }
+                    val url = repo.episodeStreamUrl(ep.id, ep.containerExtension)
+                    setMedia(url, title, "episode ${ep.id}", startPositionMs = route.startPositionMs)
                 }
             }
         } catch (e: Exception) {
@@ -216,15 +561,52 @@ class PlayerViewModel(
     /** +1 = channel up (next in list), -1 = channel down. Wraps around the category. */
     fun zap(delta: Int) {
         if (zapList.size < 2) return
-        zapIndex = Math.floorMod(zapIndex + delta, zapList.size)
+        // Skip channels that didn't play recently, unless every channel here failed.
+        val failed = failedChannels.value
+        val target = (1 until zapList.size)
+            .map { step -> Math.floorMod(zapIndex + delta * step, zapList.size) }
+            .firstOrNull { zapList[it].id !in failed }
+        zapIndex = target ?: Math.floorMod(zapIndex + delta, zapList.size)
         val channel = zapList[zapIndex]
         showChannel(channel)
         // Debounce: pressing Up five times quickly tunes once, to the final channel.
         tuneJob?.cancel()
         tuneJob = viewModelScope.launch {
             delay(350)
+            rememberTuned(ZapPosition(zapList, zapIndex))
             tune(channel.id, channel.name)
         }
+    }
+
+    /** Live, Left: back to the previous channel; pressing again returns. */
+    fun previousChannel() {
+        val target = previous?.takeIf { it.channel != null } ?: return
+        tuneJob?.cancel()
+        zapList = target.list
+        zapIndex = target.index
+        val channel = target.channel!!
+        JbosLog.i(TAG, "Previous channel")
+        rememberTuned(target)
+        showChannel(channel)
+        tuneJob = viewModelScope.launch { tune(channel.id, channel.name) }
+    }
+
+    private fun rememberTuned(position: ZapPosition) {
+        val current = tuned
+        if (current?.channel?.id != position.channel?.id) previous = current
+        tuned = position
+        _state.update { it.copy(previousChannelName = previous?.channel?.takeIf { p -> p.id != position.channel?.id }?.name) }
+    }
+
+    /** The last channel watched before [currentId], positioned in its own category. */
+    private suspend fun previousFromHistory(currentId: Long): ZapPosition? {
+        val lastId = repo.lastChannelId()?.takeIf { it != currentId } ?: return null
+        val inList = zapList.indexOfFirst { it.id == lastId }
+        if (inList >= 0) return ZapPosition(zapList, inList)
+        val channel = repo.channel(lastId) ?: return null
+        val list = channel.categoryId?.let { repo.channelsInCategory(it) }.orEmpty()
+        val index = list.indexOfFirst { it.id == lastId }
+        return if (index >= 0) ZapPosition(list, index) else ZapPosition(listOf(channel), 0)
     }
 
     private fun showChannel(channel: Channel?) {
@@ -233,41 +615,20 @@ class PlayerViewModel(
                 channel = channel,
                 title = channel?.name ?: it.title,
                 channelPosition = if (zapList.size > 1) "${zapIndex + 1} / ${zapList.size}" else null,
+                previousChannelName = previous?.channel?.takeIf { p -> p.id != channel?.id }?.name,
                 channelChangeCount = it.channelChangeCount + 1,
                 error = null,
-                now = null,
-                next = null,
-                favourite = channel?.id in favouriteIds,
             )
         }
-        loadNowNext(channel)
     }
-
-    /** Now / next for the live bar; re-read whenever the current programme ends. */
-    private fun loadNowNext(channel: Channel?) {
-        epgJob?.cancel()
-        val epg = epg ?: return
-        channel ?: return
-        epgJob = viewModelScope.launch {
-            delay(300) // zapping quickly fetches only the channel you stop on
-            while (true) {
-                val (now, next) = runCatching { epg.nowAndNext(channel.id) }.getOrDefault(null to null)
-                _state.update {
-                    if (it.channel?.id != channel.id) it
-                    else it.copy(now = now?.toGuide(), next = next?.toGuide())
-                }
-                val endsIn = (now?.stopEpochMs ?: return@launch) - System.currentTimeMillis()
-                delay(endsIn.coerceAtLeast(5_000) + 1_000)
-            }
-        }
-    }
-
-    private fun Programme.toGuide() = GuideProgramme(title, startEpochMs, stopEpochMs, description)
 
     private suspend fun tune(streamId: Long, title: String) {
         try {
             setMedia(repo.liveStreamUrl(streamId), title, "channel $streamId")
-            library?.let { lib -> saveScope?.launch { runCatching { lib.recordChannelWatched(streamId) } } }
+            val mode = runCatching { repo.pictureMode(streamId) }.getOrDefault(PictureMode.FIT)
+            _state.update { it.copy(pictureMode = mode) }
+            // For Continue watching on the home page.
+            appScope.launch { runCatching { repo.setLastChannel(streamId) } }
         } catch (e: Exception) {
             JbosLog.w(TAG, "Can't tune channel $streamId", e)
             _state.update { it.copy(error = PlayerError("Can't start playback", Format.error(e)), isBuffering = false) }
@@ -279,20 +640,35 @@ class PlayerViewModel(
     /** [logLabel] identifies the item in the log, e.g. "channel 123". Never log [url]: it holds the credentials. */
     private fun setMedia(url: String, title: String, logLabel: String, startPositionMs: Long = 0) {
         val format = url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "unknown")
-        JbosLog.i(TAG, "Opening $logLabel ($format)")
+        JbosLog.i(TAG, "Opening $logLabel ($format)" + if (startPositionMs > 0) " from ${Format.clock(startPositionMs)}" else "")
         mediaSetAt = System.nanoTime()
         loggedVideoFormat = null
-        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList()) }
-        // Clear any manual audio choice from the previous item.
+        resetScrub()
+        nextUpDismissed = false
+        reconnectJob?.cancel()
+        stableJob?.cancel()
+        reconnectAttempts = 0
+        _state.update { it.copy(reconnecting = false) }
+        _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList(), skipIntro = false, nextUp = null) }
+        // Clear any manual audio or subtitle pick from the previous item, then apply the remembered
+        // subtitle choice: off, or the same language as last time.
+        val subs = _state.value.subtitlePrefs
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguage(preferredAudioLanguage)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subs.enabled)
+            .setPreferredTextLanguage(subs.language)
+            // Many IPTV files don't label their subtitle languages: pick those when "on".
+            .setSelectUndeterminedTextLanguage(subs.enabled)
             .build()
+        loggedSubtitles = null
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
                 .build(),
-            startPositionMs.coerceAtLeast(0),
+            /* startPositionMs = */ startPositionMs,
         )
         player.prepare()
         player.play()
@@ -300,6 +676,8 @@ class PlayerViewModel(
 
     fun retry() {
         JbosLog.i(TAG, "Retry")
+        reconnectJob?.cancel()
+        reconnectAttempts = 0
         mediaSetAt = System.nanoTime()
         _state.update { it.copy(error = null, isBuffering = true) }
         if (player.currentMediaItem == null) {
@@ -311,8 +689,110 @@ class PlayerViewModel(
         }
     }
 
+    /** Cycles Fit → Zoom → Stretch, remembered for this channel (live) or for all movies and episodes. */
+    fun cyclePictureMode(): PictureMode {
+        val mode = _state.value.pictureMode.next()
+        _state.update { it.copy(pictureMode = mode) }
+        val channelId = if (_state.value.isLive) _state.value.channel?.id ?: route.streamId else null
+        appScope.launch { runCatching { repo.setPictureMode(channelId, mode) } }
+        JbosLog.i(TAG, "Picture: ${mode.label}")
+        return mode
+    }
+
     fun togglePlayPause() {
         if (player.isPlaying) player.pause() else player.play()
+    }
+
+    // ---------- Skipping and scanning (movies and episodes) ----------
+
+    private fun durationOrNull(): Long? = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+
+    private fun canScrub(): Boolean =
+        !_state.value.isLive && _state.value.error == null && player.currentMediaItem != null && player.isCurrentMediaItemSeekable
+
+    private fun publishScrub() {
+        _state.update {
+            it.copy(
+                scrub = if (!scrubber.isActive) null
+                else ScrubUi(scrubber.mode, scrubber.originMs, scrubber.targetMs, durationOrNull(), scrubber.speed),
+            )
+        }
+    }
+
+    /** Left (-1) / Right (+1). Steps grow with quick repeated presses; one seek after the last press. */
+    fun skip(direction: Int, repeat: Boolean = false) {
+        if (!canScrub()) return
+        if (!scrubber.skip(direction, player.currentPosition, durationOrNull(), SystemClock.elapsedRealtime(), repeat)) return
+        publishScrub()
+        if (scrubber.mode == Scrubber.Mode.SKIP) {
+            commitJob?.cancel()
+            commitJob = viewModelScope.launch {
+                delay(Scrubber.COMMIT_DELAY_MS)
+                commitScrub(play = false)
+            }
+        }
+    }
+
+    /** Rewind (-1) / Fast-forward (+1): pauses and moves the marker at speed until OK or Back. */
+    fun scan(direction: Int) {
+        if (!canScrub()) return
+        if (scrubber.mode != Scrubber.Mode.SCAN) {
+            commitJob?.cancel()
+            playAfterScanCancel = player.playWhenReady
+            player.pause()
+        }
+        scrubber.scan(direction, player.currentPosition)
+        publishScrub()
+        if (scanJob?.isActive != true) {
+            scanJob = viewModelScope.launch {
+                while (true) {
+                    delay(Scrubber.TICK_MS)
+                    scrubber.tick(Scrubber.TICK_MS, durationOrNull())
+                    publishScrub()
+                }
+            }
+        }
+    }
+
+    val isScrubbing: Boolean get() = scrubber.isActive
+
+    /** Jumps to the marker. After a scan (or with [play]) playback resumes. */
+    fun commitScrub(play: Boolean) {
+        if (!scrubber.isActive) return
+        val wasScan = scrubber.mode == Scrubber.Mode.SCAN
+        commitJob?.cancel()
+        scanJob?.cancel()
+        val from = scrubber.originMs
+        val target = scrubber.finish()
+        JbosLog.i(TAG, "${if (wasScan) "Scanned" else "Skipped"} from ${Format.clock(from)} to ${Format.clock(target)}")
+        player.seekTo(target)
+        if (route.kind == PlayerKind.EPISODE) {
+            // A forward skip early on is probably the intro: offer "Skip intro" there next time.
+            EpisodeMarkers.learnIntro(markers, from, target)?.let {
+                JbosLog.i(TAG, "Intro learned: ${Format.clock(from)} to ${Format.clock(target)}")
+                saveMarkers(it)
+            }
+        }
+        if (play || wasScan) player.play()
+        publishScrub()
+    }
+
+    /** Back while scrubbing: stay where playback was. */
+    fun cancelScrub() {
+        if (!scrubber.isActive) return
+        val wasScan = scrubber.mode == Scrubber.Mode.SCAN
+        commitJob?.cancel()
+        scanJob?.cancel()
+        scrubber.cancel()
+        if (wasScan && playAfterScanCancel) player.play()
+        publishScrub()
+    }
+
+    private fun resetScrub() {
+        commitJob?.cancel()
+        scanJob?.cancel()
+        if (scrubber.isActive) scrubber.cancel()
+        _state.update { it.copy(scrub = null) }
     }
 
     fun seekBy(ms: Long) {
@@ -321,29 +801,86 @@ class PlayerViewModel(
         player.seekTo((player.currentPosition + ms).coerceIn(0, duration))
     }
 
-    fun selectAudioTrack(option: AudioTrackOption) {
+    /**
+     * Plays [option]'s audio. Its language is remembered, so later movies, episodes and channels
+     * start in the same language when they have it. Unlabelled tracks change nothing.
+     */
+    fun selectAudioTrack(option: TrackOption) {
+        val language = option.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
+        if (language != null && language != preferredAudioLanguage) {
+            preferredAudioLanguage = language
+            appScope.launch { runCatching { settings.setAudioLanguage(language) } }
+            JbosLog.i(TAG, "Audio language remembered: $language")
+        }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
             .build()
     }
 
-    private fun audioOptions(tracks: Tracks): List<AudioTrackOption> {
-        val options = mutableListOf<AudioTrackOption>()
-        tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.forEach { group ->
+    /**
+     * Shows [option]'s subtitles, or none when null. The choice is remembered: later movies and
+     * episodes start with subtitles in the same language (or off).
+     */
+    fun selectSubtitles(option: TrackOption?) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
+            clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            setTrackTypeDisabled(C.TRACK_TYPE_TEXT, option == null)
+            if (option != null) {
+                setOverrideForType(TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex))
+                setPreferredTextLanguage(option.language)
+                setSelectUndeterminedTextLanguage(true)
+            }
+        }.build()
+        JbosLog.i(TAG, if (option == null) "Subtitles off" else "Subtitles on: ${option.language ?: "unlabelled"} track")
+        appScope.launch { settings.setSubtitles(option != null, option?.language) }
+    }
+
+    fun setSubtitleSize(size: SubtitleSize) {
+        appScope.launch { settings.setSubtitleSize(size) }
+    }
+
+    private fun trackOptions(tracks: Tracks, type: Int): List<TrackOption> {
+        val options = mutableListOf<TrackOption>()
+        tracks.groups.filter { it.type == type }.forEach { group ->
             for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
-                options += AudioTrackOption(group, i, audioLabel(group, i, options.size + 1), group.isTrackSelected(i))
+                val language = group.getTrackFormat(i).language?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
+                val label = if (type == C.TRACK_TYPE_AUDIO) audioLabel(group, i, options.size + 1) else subtitleLabel(group, i, options.size + 1)
+                options += TrackOption(group, i, label, group.isTrackSelected(i), language)
             }
         }
         return options
     }
 
+    private fun languageName(f: MediaFormat): String? = f.language
+        ?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
+        ?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
+
+    private fun subtitleLabel(group: Tracks.Group, index: Int, ordinal: Int): String {
+        val f = group.getTrackFormat(index)
+        val name = listOfNotNull(languageName(f), f.label?.takeIf { it != languageName(f) }).joinToString(" · ").ifBlank { "Subtitles $ordinal" }
+        val notes = listOfNotNull(
+            "Forced".takeIf { f.selectionFlags and C.SELECTION_FLAG_FORCED != 0 },
+            "SDH".takeIf { f.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0 },
+        )
+        return (listOf(name) + notes).joinToString(" · ")
+    }
+
+    private var loggedSubtitles: String? = null
+
+    /** Logs which subtitle tracks the stream has (languages only), once per item. */
+    private fun logSubtitles(options: List<TrackOption>) {
+        if (options.isEmpty()) return
+        val summary = options.joinToString { (it.language ?: "unlabelled") + if (it.selected) " (on)" else "" }
+        if (summary != loggedSubtitles) {
+            loggedSubtitles = summary
+            JbosLog.i(TAG, "Subtitle tracks: $summary")
+        }
+    }
+
     private fun audioLabel(group: Tracks.Group, index: Int, ordinal: Int): String {
         val f = group.getTrackFormat(index)
-        val language = f.language
-            ?.takeUnless { it == C.LANGUAGE_UNDETERMINED || it.isBlank() }
-            ?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
-        val name = f.label ?: language ?: "Track $ordinal"
+        val name = f.label ?: languageName(f) ?: "Track $ordinal"
         val channels = when (f.channelCount) {
             1 -> "Mono"; 2 -> "Stereo"; 6 -> "5.1"; 8 -> "7.1"; MediaFormat.NO_VALUE -> null; else -> "${f.channelCount} ch"
         }
@@ -375,12 +912,17 @@ class PlayerViewModel(
 
     override fun onCleared() {
         JbosLog.i(TAG, "Player closed")
-        saveProgress()
+        // viewModelScope is already cancelled here, so the last save runs in the app scope.
+        saveResumePoint(appScope)
         player.removeListener(listener)
         player.release()
     }
 
     private companion object {
         const val TAG = "Player"
+        const val SAVE_INTERVAL_MS = 15_000L
+        /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
+        const val MARKER_TICK_MS = 250L
+        const val MIN_INTRO_MARK_MS = 5_000L
     }
 }

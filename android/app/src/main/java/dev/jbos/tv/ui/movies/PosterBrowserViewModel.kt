@@ -1,0 +1,121 @@
+package dev.jbos.tv.ui.movies
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.domain.Category
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.PosterItem
+import dev.jbos.domain.rules.SortOrder
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class PosterList(val categoryId: String, val items: List<PosterItem>)
+
+/**
+ * Movies or series: categories, and the posters of the selected category. Same shape as
+ * LiveViewModel.
+ */
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+class PosterBrowserViewModel(
+    val type: ContentType,
+    private val repo: CatalogRepository,
+    private val library: LibraryRepository,
+) : ViewModel() {
+
+    val categories: StateFlow<List<Category>?> = repo.categories(type)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** How far through each movie (or the current episode of each series) the user is, for progress bars. */
+    val progress: StateFlow<Map<Long, Float>> = progressFlow()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private fun progressFlow(): Flow<Map<Long, Float>> = when (type) {
+        ContentType.SERIES -> library.seriesProgress().map { all ->
+            // A finished episode means "next one is up", not a full bar.
+            all.mapValues { (_, p) -> p.resumePoint.fraction }.filterValues { it < 0.95f }
+        }
+        else -> library.resumePoints().map { all -> all.mapValues { (_, p) -> p.fraction } }
+    }
+
+    /** How every category in this section is sorted; remembered per section. */
+    val sortOrder: StateFlow<SortOrder> = repo.catalogRules(type).map { it.sortOrder }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.PROVIDER)
+
+    /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
+    var scrollToTop by mutableStateOf(false)
+
+    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year. */
+    fun cycleSort(): SortOrder {
+        val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
+        lastFocusedId = null
+        scrollToTop = true
+        viewModelScope.launch { repo.setSortOrder(type, next) }
+        return next
+    }
+
+    private val requestedCategory = MutableStateFlow<String?>(null)
+
+    /** The focused category, else the first one, skipping an empty Favourites. */
+    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, favoriteIds) { cats, requested, favs ->
+        if (cats.isNullOrEmpty()) null
+        else requested?.takeIf { r -> cats.any { it.id == r } }
+            ?: cats.firstOrNull { !(it.id == Category.FAVORITES_ID && favs.isEmpty()) }?.id
+            ?: cats.first().id
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val items: StateFlow<PosterList?> = selectedCategoryId
+        .debounce(150)
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flow { emit(null) }
+            else flow {
+                emit(null)
+                emitAll(repo.posters(type, id).map { PosterList(id, it) })
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Last item that had focus: restored after returning from the player/details, and the tab's
+     * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */
+    var lastFocusedId by mutableStateOf<Long?>(null)
+
+    /** Whether focus was last in the poster grid (true) or the category list (false). */
+    var focusInGrid by mutableStateOf(false)
+
+    fun selectCategory(id: String) {
+        requestedCategory.value = id
+    }
+
+    /** Moves [item] by [delta] places in Favourites, as shown in [shown]. */
+    fun moveFavorite(item: PosterItem, delta: Int, shown: List<PosterItem>) {
+        viewModelScope.launch { library.moveFavorite(type, shown.map { it.id }, item.id, delta) }
+    }
+
+    /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
+    fun toggleFavorite(item: PosterItem): Boolean {
+        val nowFavorite = item.id !in favoriteIds.value
+        viewModelScope.launch { library.setFavorite(type, item.id, nowFavorite) }
+        return nowFavorite
+    }
+}

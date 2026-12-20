@@ -12,6 +12,12 @@ data class PlayerError(val title: String, val message: String)
  * every error ends up here and is shown with Retry / Back.
  */
 object PlaybackErrors {
+    /** Shown instead of the provider's error while there is no internet connection. */
+    val OFFLINE = PlayerError(
+        "No internet connection",
+        "Playback will start again by itself when the connection is back.",
+    )
+
     @OptIn(UnstableApi::class)
     fun describe(e: PlaybackException, isLive: Boolean): PlayerError = when (e.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
@@ -62,4 +68,36 @@ object PlaybackErrors {
 
         else -> PlayerError("Playback error", "${e.errorCodeName}. ${e.message ?: ""}".trim())
     }
+}
+
+/**
+ * IPTV streams often drop for a moment. Before showing an error, the player reconnects quietly
+ * a few times, with growing pauses, for errors that can clear up by themselves.
+ */
+object ReconnectPolicy {
+    /** Pauses before each attempt; their count is the number of attempts. */
+    val DELAYS_MS = listOf(1_000L, 2_000L, 4_000L)
+    /** After this long playing smoothly, a stream gets its attempts back. */
+    const val STABLE_MS = 30_000L
+
+    /**
+     * Whether an error can clear up by itself. "Not found", "forbidden" and unsupported
+     * formats won't, so they show at once. [httpCode] is set for bad HTTP statuses.
+     */
+    fun isRecoverable(errorCode: Int, httpCode: Int?, isLive: Boolean): Boolean = when (errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        PlaybackException.ERROR_CODE_TIMEOUT,
+        PlaybackException.ERROR_CODE_UNSPECIFIED,
+        -> true
+        // Overloaded or briefly failing servers.
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> httpCode != null && (httpCode in 500..599 || httpCode == 429)
+        // A live TS stream cut mid-packet looks malformed; a fresh connection usually fixes it.
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> isLive
+        else -> false
+    }
+
+    /** The pause before attempt number [attempt] (0-based), or null when attempts are used up. */
+    fun delayBefore(attempt: Int): Long? = DELAYS_MS.getOrNull(attempt)
 }

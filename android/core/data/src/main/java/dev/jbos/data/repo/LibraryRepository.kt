@@ -3,99 +3,207 @@ package dev.jbos.data.repo
 import dev.jbos.data.db.FavoriteEntity
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.PlaybackPositionEntity
+import androidx.room.withTransaction
+import dev.jbos.data.db.SeriesProgressEntity
+import dev.jbos.data.db.WatchedEpisodeEntity
+import dev.jbos.data.db.ChannelFailureEntity
 import dev.jbos.data.db.toDomain
-import dev.jbos.domain.Channel
+import dev.jbos.data.log.JbosLog
 import dev.jbos.domain.ContentType
-import dev.jbos.domain.Movie
+import dev.jbos.domain.Episode
+import dev.jbos.domain.ResumePoint
+import dev.jbos.domain.SeriesProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
-/** A film part-way through. */
-data class InProgress(val movie: Movie, val positionMs: Long, val durationMs: Long) {
-    val progress: Float get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-    val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
-}
-
 /**
- * What the user has done, as opposed to what the provider offers: resume points, recently
- * watched channels and favourites. All per account.
+ * The user's own data: favourites and movie resume points. Both live in Room next to the catalog,
+ * keyed by account, and survive syncs (a sync only replaces catalog rows).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryRepository(
     private val db: JbosDatabase,
     private val accounts: AccountRepository,
-    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private fun <T> perAccount(empty: T, block: (String) -> Flow<T>): Flow<T> =
-        accounts.credentials.map { it?.accountId }.flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
+        accounts.credentials.map { it?.accountId }.distinctUntilChanged()
+            .flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
 
     private suspend fun accountId() = accounts.currentCredentials().accountId
 
-    // ---------- Resume points ----------
+    // ---- Favourites ----
 
-    /** Films with a resume point, most recent first. */
-    fun continueWatching(limit: Int = 12): Flow<List<InProgress>> = perAccount(emptyList()) { id ->
-        db.playbackDao().observeContinueMovies(id, limit).map { rows ->
-            rows.map { InProgress(it.vod.toDomain(), it.positionMs, it.durationMs) }
-        }
+    /** Ids of favourite channels or movies, for drawing stars in lists. */
+    fun favoriteIds(type: ContentType): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+        db.favoriteDao().observeIds(id, type.name).map { it.toSet() }
     }
 
-    fun resumePoint(movieId: Long): Flow<InProgress?> = perAccount(null) { id ->
-        db.playbackDao().observe(id, ContentType.MOVIE.name, movieId).map { p ->
-            p?.let { InProgress(Movie(movieId, "", null, null, null, null, null, null, 0), it.positionMs, it.durationMs) }
+    suspend fun setFavorite(type: ContentType, contentId: Long, favorite: Boolean) {
+        val id = accountId()
+        if (favorite) {
+            val dao = db.favoriteDao()
+            if (dao.exists(id, type.name, contentId)) return
+            dao.insert(FavoriteEntity(id, type.name, contentId, System.currentTimeMillis(), dao.nextSortIndex(id, type.name)))
+        } else {
+            db.favoriteDao().delete(id, type.name, contentId)
         }
+        JbosLog.i(TAG, "${if (favorite) "Added" else "Removed"} favourite ${type.name.lowercase()} $contentId")
     }
 
     /**
-     * Saves where a film was stopped. Near the start (under a minute) nothing is kept; near the
-     * end (the last 5%, or under 2 minutes left) it counts as finished and the point is removed.
+     * Moves [contentId] by [delta] places (−1 = up / earlier) within [order], the favourites as
+     * shown, and saves that order. Returns false when it is already at that end.
+     */
+    suspend fun moveFavorite(type: ContentType, order: List<Long>, contentId: Long, delta: Int): Boolean {
+        val from = order.indexOf(contentId)
+        if (from < 0) return false
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (to == from) return false
+        val updated = order.toMutableList().apply { add(to, removeAt(from)) }
+        val id = accountId()
+        db.withTransaction {
+            updated.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
+        }
+        return true
+    }
+
+    // ---- Resume points (movies) ----
+
+    /** Saved resume points for movies, by movie id. */
+    fun resumePoints(): Flow<Map<Long, ResumePoint>> = perAccount(emptyMap()) { id ->
+        db.playbackPositionDao().observeAll(id, ContentType.MOVIE.name)
+            .map { rows -> rows.associate { it.contentId to ResumePoint(it.positionMs, it.durationMs) } }
+    }
+
+    suspend fun resumePoint(movieId: Long): ResumePoint? =
+        db.playbackPositionDao().get(accountId(), ContentType.MOVIE.name, movieId)
+            ?.let { ResumePoint(it.positionMs, it.durationMs) }
+
+    /**
+     * Saves where playback of [movieId] got to. Near the start there is nothing worth resuming,
+     * and near the end the movie counts as watched: both clear the resume point instead.
      */
     suspend fun savePosition(movieId: Long, positionMs: Long, durationMs: Long) {
         val id = accountId()
-        val dao = db.playbackDao()
-        val finished = durationMs > 0 && (positionMs >= durationMs * 0.95 || durationMs - positionMs < 120_000)
-        when {
-            finished -> dao.delete(id, ContentType.MOVIE.name, movieId)
-            positionMs < 60_000 -> Unit
-            else -> dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, clock()))
+        val dao = db.playbackPositionDao()
+        if (!isResumable(positionMs, durationMs)) {
+            dao.delete(id, ContentType.MOVIE.name, movieId)
+            return
         }
+        dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, System.currentTimeMillis()))
     }
 
-    suspend fun clearPosition(movieId: Long) = db.playbackDao().delete(accountId(), ContentType.MOVIE.name, movieId)
-
-    // ---------- Recently watched channels ----------
-
-    suspend fun recordChannelWatched(channelId: Long) {
-        db.playbackDao().upsert(PlaybackPositionEntity(accountId(), ContentType.LIVE.name, channelId, 0, 0, clock()))
+    suspend fun clearPosition(movieId: Long) {
+        db.playbackPositionDao().delete(accountId(), ContentType.MOVIE.name, movieId)
     }
 
-    fun recentChannels(limit: Int = 10): Flow<List<Channel>> = perAccount(emptyList()) { id ->
-        db.playbackDao().observeRecentChannels(id, limit).map { rows -> rows.map { it.toDomain() } }
+    // ---- Series: per-episode resume points, and where the user is in each series ----
+
+    /** Resume points for episodes, by episode id. */
+    fun episodeResumePoints(): Flow<Map<Long, ResumePoint>> = perAccount(emptyMap()) { id ->
+        db.playbackPositionDao().observeAll(id, EPISODE)
+            .map { rows -> rows.associate { it.contentId to ResumePoint(it.positionMs, it.durationMs) } }
     }
 
-    // ---------- Favourites ----------
-
-    fun favouriteChannels(): Flow<List<Channel>> = perAccount(emptyList()) { id ->
-        db.favoriteDao().observeChannels(id).map { rows -> rows.map { it.toDomain() } }
+    /** The last episode played in each series, by series id. */
+    fun seriesProgress(): Flow<Map<Long, SeriesProgress>> = perAccount(emptyMap()) { id ->
+        db.seriesProgressDao().observeAll(id).map { rows -> rows.associate { it.seriesId to it.toDomain() } }
     }
 
-    fun favouriteChannelIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
-        db.favoriteDao().observeIds(id, ContentType.LIVE.name).map { it.toSet() }
+    fun seriesProgress(seriesId: Long): Flow<SeriesProgress?> = perAccount(null) { id ->
+        db.seriesProgressDao().observe(id, seriesId).map { it?.toDomain() }
     }
 
-    /** Adds or removes a favourite channel; returns whether it is a favourite now. */
-    suspend fun toggleFavouriteChannel(channelId: Long): Boolean {
+    /**
+     * Saves where playback of [episode] got to. The series remembers this episode even when it was
+     * watched to the end, so "Continue" can offer the next one.
+     */
+    suspend fun saveEpisodePosition(episode: Episode, positionMs: Long, durationMs: Long) {
         val id = accountId()
-        val dao = db.favoriteDao()
-        return if (dao.isFavorite(id, ContentType.LIVE.name, channelId)) {
-            dao.remove(id, ContentType.LIVE.name, channelId)
-            false
+        val positions = db.playbackPositionDao()
+        if (isResumable(positionMs, durationMs)) {
+            positions.upsert(PlaybackPositionEntity(id, EPISODE, episode.id, positionMs, durationMs, System.currentTimeMillis()))
         } else {
-            dao.add(FavoriteEntity(id, ContentType.LIVE.name, channelId, clock()))
-            true
+            positions.delete(id, EPISODE, episode.id)
         }
+        // Watched to the end (or into the credits): tick it.
+        if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION) {
+            db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
+        }
+        // Barely started: don't move the series' "Continue" to this episode yet.
+        if (positionMs < MIN_RESUME_MS && durationMs > 0 && positionMs < durationMs * WATCHED_FRACTION) return
+        db.seriesProgressDao().upsert(
+            SeriesProgressEntity(
+                accountId = id,
+                seriesId = episode.seriesId,
+                episodeId = episode.id,
+                season = episode.season,
+                episodeNum = episode.number,
+                episodeTitle = episode.title,
+                containerExtension = episode.containerExtension,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** Marks [episode] as watched to the end. */
+    suspend fun markEpisodeWatched(episode: Episode, durationMs: Long) =
+        saveEpisodePosition(episode, durationMs.coerceAtLeast(1), durationMs.coerceAtLeast(1))
+
+    /** Live channels that failed to play in the last week (and haven't played since). */
+    fun failedChannelIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+        db.channelFailureDao().observeIdsSince(id, System.currentTimeMillis() - DEAD_CHANNEL_MS).map { it.toSet() }
+    }
+
+    /** [streamId] failed to play, even after the player's retries. */
+    suspend fun recordChannelFailure(streamId: Long) {
+        val id = accountId()
+        val now = System.currentTimeMillis()
+        db.channelFailureDao().deleteOlderThan(id, now - DEAD_CHANNEL_MS)
+        db.channelFailureDao().upsert(ChannelFailureEntity(id, streamId, now))
+    }
+
+    /** [streamId] played: it works again. */
+    suspend fun clearChannelFailure(streamId: Long) = db.channelFailureDao().delete(accountId(), streamId)
+
+    /** Ids of the episodes the user has watched, for the ✓ in episode lists. */
+    fun watchedEpisodeIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+        db.watchedEpisodeDao().observeIds(id).map { it.toSet() }
+    }
+
+    /** Ticks or unticks [episode] by hand. Either way its resume point goes, so it starts from the beginning. */
+    suspend fun setEpisodeWatched(episode: Episode, watched: Boolean) {
+        val id = accountId()
+        db.playbackPositionDao().delete(id, EPISODE, episode.id)
+        if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
+        else db.watchedEpisodeDao().delete(id, episode.id)
+    }
+
+    /** Removes a series from "Continue watching". */
+    suspend fun clearSeriesProgress(seriesId: Long) {
+        db.seriesProgressDao().delete(accountId(), seriesId)
+    }
+
+    companion object {
+        private const val TAG = "Library"
+        private const val EPISODE = "EPISODE"
+
+        /** Less than this into a movie, there is nothing worth resuming. */
+        const val MIN_RESUME_MS = 60_000L
+
+        /** Past this fraction, the movie counts as watched (credits). */
+        const val WATCHED_FRACTION = 0.95
+
+        /** How long a channel that failed stays greyed out, unless it plays again. */
+        const val DEAD_CHANNEL_MS = 7 * 24 * 60 * 60 * 1000L
+
+        fun isResumable(positionMs: Long, durationMs: Long): Boolean =
+            durationMs > 0 && positionMs >= MIN_RESUME_MS && positionMs < durationMs * WATCHED_FRACTION
     }
 }

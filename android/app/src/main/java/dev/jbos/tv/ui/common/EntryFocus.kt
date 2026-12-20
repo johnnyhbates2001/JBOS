@@ -15,7 +15,7 @@ import androidx.compose.ui.focus.focusRequester
  *
  * Lazy lists only compose visible items, and requesting focus on a requester whose item scrolled
  * away throws. [orDefault] returns [FocusRequester.Default] ("let Compose decide") in that case,
- * which is what `focusRestorer { ... }` fallbacks need.
+ * which is what `restoreFocus(memory) { ... }` fallbacks need.
  */
 class EntryFocus {
     val requester = FocusRequester()

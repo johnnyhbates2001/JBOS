@@ -1,0 +1,72 @@
+package dev.jbos.tv
+
+import dev.jbos.tv.di.AppContainer
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** Channels the provider didn't link to the guide get linked by name during the guide import. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class GuideMatchImportTest {
+    private lateinit var container: AppContainer
+
+    @Before fun setUp() { container = seededContainer() }
+    @After fun tearDown() { container.database.close() }
+
+    private val fmt = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC)
+    private fun t(ms: Long) = fmt.format(Instant.ofEpochMilli(ms)) + " +0000"
+
+    private fun feed(): String {
+        val now = System.currentTimeMillis()
+        return """
+            <tv>
+              <channel id="news1.uk"><display-name>News 1</display-name></channel>
+              <channel id="newsthree.uk"><display-name>UK: News 3 HD</display-name></channel>
+              <channel id="sportA.uk"><display-name>Sport 1</display-name></channel>
+              <channel id="sportB.uk"><display-name>Sport 1</display-name></channel>
+              <programme channel="news1.uk" start="${t(now - MIN * 10)}" stop="${t(now + MIN * 20)}"><title>Morning Bulletin</title></programme>
+              <programme channel="newsthree.uk" start="${t(now - MIN * 5)}" stop="${t(now + MIN * 25)}"><title>Three O'Clock News</title></programme>
+              <programme channel="sportA.uk" start="${t(now - MIN * 5)}" stop="${t(now + MIN * 25)}"><title>Football</title></programme>
+            </tv>
+        """.trimIndent()
+    }
+
+    private fun import() = runBlocking {
+        container.epgRepository.importFeedForTest(TEST_CREDS.accountId, feed().byteInputStream())
+    }
+
+    private fun epgIdOf(streamId: Long) = runBlocking { container.catalogRepository.channel(streamId)?.epgChannelId }
+
+    @Test
+    fun matchesByName_keepsProgrammes_andSurvivesASync() = runBlocking {
+        import()
+        // "News 3" had no guide id; the feed calls it "UK: News 3 HD".
+        assertEquals("newsthree.uk", epgIdOf(1003))
+        val nowNext = container.epgRepository.nowNext(listOf("newsthree.uk")).first()
+        assertEquals("Three O'Clock News", nowNext["newsthree.uk"]?.now?.title)
+        // Two feed channels called "Sport 1": no guess.
+        assertNull(epgIdOf(2001))
+        // The provider's own ids are untouched.
+        assertEquals("news1.uk", epgIdOf(1001))
+
+        // A sync rewrites the channel without the match; the next import puts it back.
+        val db = container.database
+        val synced = db.liveStreamDao().get(TEST_CREDS.accountId, 1003)!!.copy(epgChannelId = null)
+        db.liveStreamDao().upsertAll(listOf(synced))
+        assertNull(epgIdOf(1003))
+        import()
+        assertEquals("newsthree.uk", epgIdOf(1003))
+        assertEquals(1, db.guideMatchDao().getAll(TEST_CREDS.accountId).size)
+    }
+}

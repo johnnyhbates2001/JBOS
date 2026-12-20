@@ -53,6 +53,7 @@ private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 
 @Composable
 private fun ArtCard(
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     interaction: MutableInteractionSource,
     progress: Float,
     modifier: Modifier,
@@ -60,6 +61,7 @@ private fun ArtCard(
 ) {
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.Card),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
@@ -101,6 +103,8 @@ fun PosterCard(
     title: String,
     imageUrl: String?,
     onClick: () -> Unit,
+    /** Holding Select. */
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     width: Dp? = null,
     progress: Float? = null,
@@ -109,7 +113,7 @@ fun PosterCard(
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     Column(modifier.zIndex(if (focused) 1f else 0f).then(if (width != null) Modifier.width(width) else Modifier)) {
-        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             PlaceholderTitle(title, Modifier.align(Alignment.Center))
             if (imageUrl != null) {
                 AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -133,6 +137,8 @@ fun LandscapeCard(
     title: String,
     imageUrl: String?,
     onClick: () -> Unit,
+    /** Holding Select. */
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     width: Dp = 208.dp,
     subtitle: String? = null,
@@ -142,7 +148,7 @@ fun LandscapeCard(
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             PlaceholderTitle(title, Modifier.align(Alignment.Center))
             if (imageUrl != null) {
                 AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -191,6 +197,8 @@ fun ChannelTile(
     name: String,
     logoUrl: String?,
     onClick: () -> Unit,
+    /** Holding Select. */
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     number: Int? = null,
     nowTitle: String? = null,
@@ -201,7 +209,7 @@ fun ChannelTile(
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             Column(Modifier.fillMaxSize().padding(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChannelLogo(name, logoUrl, Modifier.size(width = 48.dp, height = 30.dp))
@@ -231,6 +239,8 @@ fun ChannelTile(
 fun LivePreviewTile(
     channelName: String,
     onClick: () -> Unit,
+    /** Holding Select. */
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     nowTitle: String? = null,
     nowProgress: Float? = null,
@@ -243,7 +253,7 @@ fun LivePreviewTile(
     androidx.compose.runtime.LaunchedEffect(focused) { onFocusChanged(focused) }
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             preview()
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
             LiveBadge(Modifier.align(Alignment.TopStart).padding(10.dp))
@@ -271,7 +281,7 @@ fun AppTile(
     val p = focusProgress(focused)
     val bitmap = remember(banner) { banner?.let { runCatching { it.toBitmap(320, 180).asImageBitmap() }.getOrNull() } }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, null, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             if (bitmap != null) {
                 Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {

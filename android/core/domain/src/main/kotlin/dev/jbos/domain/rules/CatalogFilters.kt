@@ -21,16 +21,65 @@ object NameCleaner {
 }
 
 object CategoryFilter {
-    /** Hides categories by id or raw-name pattern, then applies rename rules to the display name. */
+    /**
+     * Hides categories by id, group, format or raw-name pattern, applies rename rules to the
+     * display name, and moves pinned categories to the top (in the order they were pinned).
+     */
     fun apply(categories: List<Category>, rules: CatalogRules): List<Category> {
         val hidePatterns = rules.hiddenCategoryPatterns.mapNotNull {
             runCatching { Regex(it, RegexOption.IGNORE_CASE) }.getOrNull()
         }
-        return categories
-            .filterNot { it.id in rules.hiddenCategoryIds }
+        val visible = categories
+            .filterNot { isHidden(it, rules) }
             .filterNot { cat -> hidePatterns.any { it.containsMatchIn(cat.rawName) } }
             .map { it.copy(name = NameCleaner.clean(it.rawName, rules.renameRules)) }
+        return pinnedFirst(visible, rules.pinnedCategoryIds)
     }
+
+    /** Hidden by its own id, its format ("ʰᵉᵛᶜ" copies), or its whole group (directly or by "show only"). */
+    fun isHidden(category: Category, rules: CatalogRules): Boolean {
+        if (category.id in rules.hiddenCategoryIds) return true
+        if (rules.hiddenFormats.isNotEmpty() && CategoryFormats.of(category.rawName).any { it in rules.hiddenFormats }) return true
+        if (rules.hiddenGroups.isEmpty() && rules.onlyGroups.isEmpty()) return false
+        val group = CategoryGroups.groupOf(category.rawName) ?: return false
+        return rules.isGroupHidden(group)
+    }
+
+    /** Pinned categories first, in pin order; the rest keep their order. */
+    fun pinnedFirst(categories: List<Category>, pinnedIds: List<String>): List<Category> {
+        if (pinnedIds.isEmpty()) return categories
+        val byId = categories.associateBy { it.id }
+        val pinned = pinnedIds.mapNotNull { byId[it] }
+        val pinnedSet = pinned.mapTo(HashSet()) { it.id }
+        return pinned + categories.filterNot { it.id in pinnedSet }
+    }
+}
+
+/** Formats a category can be a copy in, which the user may hide in one go. */
+enum class CategoryFormat(val label: String) { HEVC("HEVC"), SD("SD") }
+
+/**
+ * Detects format tags in category names: "UK| GENERAL ʰᵉᵛᶜ" is an HEVC copy and "UK| SPORT SD ⱽᴵᴾ"
+ * an SD copy of other categories. Providers write tags as plain words or in superscript letters.
+ */
+object CategoryFormats {
+    private val hevc = Regex("""ʰᵉᵛᶜ|ᴴᴱⱽᶜ|(?<![A-Za-z0-9])(HEVC|H\.?265)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+    private val sd = Regex("""ˢᴰ|(?<![A-Za-z0-9])SD(?![A-Za-z0-9])""")
+
+    fun of(rawName: String): Set<CategoryFormat> = buildSet {
+        if (hevc.containsMatchIn(rawName)) add(CategoryFormat.HEVC)
+        if (sd.containsMatchIn(rawName)) add(CategoryFormat.SD)
+    }
+}
+
+/**
+ * Providers put fake "channels" in lists as headings, e.g. "####### NEWS #######" or
+ * "===== SPORTS =====". They can't be played, so they are hidden.
+ */
+object SeparatorRows {
+    private val separator = Regex("""^\s*[#=*~_\-–—•▬■◆●]{3,}""")
+
+    fun isSeparator(name: String): Boolean = separator.containsMatchIn(name)
 }
 
 object QualityDedupe {
@@ -78,9 +127,10 @@ object Sorting {
     }
 }
 
-/** Applies the item-level rules (dedupe, then sort). */
+/** Applies the item-level rules (heading rows, dedupe, then sort). */
 fun <T : CatalogItem> applyItemRules(items: List<T>, rules: CatalogRules): List<T> {
-    val deduped = if (rules.dedupeQualities) QualityDedupe.dedupe(items, rules.qualityPreference) else items
+    val real = if (rules.hideSeparators) items.filterNot { SeparatorRows.isSeparator(it.name) } else items
+    val deduped = if (rules.dedupeQualities) QualityDedupe.dedupe(real, rules.qualityPreference) else real
     return Sorting.sort(deduped, rules.sortOrder)
 }
 
@@ -104,4 +154,57 @@ object TitleNormalizer {
     /** "Some Movie (2019)" → 2019. Takes the last year-like number, as titles can contain years. */
     fun extractYear(title: String): Int? =
         yearRegex.findAll(title).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+}
+
+/**
+ * Spots the same title listed several times: providers repeat a film per language, country
+ * or quality ("IN - Udta Teer (2026)", "AR-IN-S - Udta Teer (2026)", "Udta Teer (2026) 4K").
+ */
+object TitleDedupe {
+    // Leading provider tags: "UK|", "4K | ", "IN - ", "AR-IN-S - ", "IN-CAM - ", "NF: ".
+    // Dash and colon tags must be upper case, so titles like "Mission: Impossible" survive.
+    private val leadingTags = listOf(
+        Regex("""^\s*[A-Za-z0-9+&]{1,6}(?:[-/][A-Za-z0-9]{1,6})*\s*\|\s*"""),
+        Regex("""^\s*[A-Z0-9]{1,6}(?:[-/][A-Z0-9]{1,6})*\s+[-–]\s+"""),
+        Regex("""^\s*[A-Z0-9]{2,4}\s*:\s+"""),
+    )
+
+    /** The title without provider and quality tags, normalised: equal keys mean the same title. */
+    fun key(name: String): String {
+        var s = name
+        repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
+        return QualityDedupe.baseKey(s).ifBlank { TitleNormalizer.normalize(name) }
+    }
+
+    /**
+     * What tells this copy apart from the others: its provider tags and quality, e.g. "IN-CAM",
+     * "AR-IN-S" or "UK · UHD". Null for an untagged copy.
+     */
+    fun versionLabel(name: String): String? {
+        val tags = mutableListOf<String>()
+        var s = name
+        repeat(2) {
+            leadingTags.forEach { tag ->
+                tag.find(s)?.let { m ->
+                    tags += m.value.trim().trimEnd('|', '-', '–', ':').trim()
+                    s = s.substring(m.range.last + 1)
+                }
+            }
+        }
+        QualityDedupe.detectQuality(s)?.let { tags += it.name }
+        return tags.filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { null }
+    }
+
+    /**
+     * One item per title, at the position of the title's first copy; [pick] chooses which copy
+     * stands for the group.
+     */
+    fun <T : CatalogItem> group(items: List<T>, pick: (List<T>) -> T): List<T> {
+        val groups = LinkedHashMap<String, MutableList<T>>()
+        items.forEach { groups.getOrPut(key(it.name)) { mutableListOf() }.add(it) }
+        return groups.values.map { if (it.size == 1) it[0] else pick(it) }
+    }
+
+    /** Keeps the first item of each title (so the newest, when [items] are newest first). */
+    fun <T : CatalogItem> distinct(items: Sequence<T>): Sequence<T> = items.distinctBy { key(it.name) }
 }

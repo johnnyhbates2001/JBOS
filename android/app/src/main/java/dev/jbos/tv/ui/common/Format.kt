@@ -18,6 +18,29 @@ object Format {
     fun dateTime(epochMs: Long): String =
         dateTimeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
 
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** Clock time of day: "21:30". */
+    fun time(epochMs: Long): String = timeFormatter.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()))
+
+    private val weekdayFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
+
+    /** The day of [epochMs] relative to [nowMs]: null for today, else "Tomorrow", "Yesterday" or "Tue 22 Dec". */
+    fun relativeDay(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String? {
+        val zone = ZoneId.systemDefault()
+        val day = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        return when (day) {
+            today -> null
+            today.plusDays(1) -> "Tomorrow"
+            today.minusDays(1) -> "Yesterday"
+            else -> weekdayFormatter.format(day)
+        }
+    }
+
+    /** "21:30 – 22:15" */
+    fun timeRange(startMs: Long, stopMs: Long): String = "${time(startMs)} – ${time(stopMs)}"
+
     fun duration(secs: Int): String {
         val h = secs / 3600
         val m = (secs % 3600) / 60
@@ -25,6 +48,26 @@ object Format {
     }
 
     fun count(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
+
+    /** Playback position: "4:05" or "1:02:15". */
+    /** "77 min left", "1 h 17 min left", "Less than a minute left". */
+    fun timeLeft(positionMs: Long, durationMs: Long): String {
+        val minutes = ((durationMs - positionMs).coerceAtLeast(0) + 59_999) / 60_000
+        return when {
+            minutes <= 1 && durationMs - positionMs < 60_000 -> "Less than a minute left"
+            minutes < 60 -> "$minutes min left"
+            minutes % 60 == 0L -> "${minutes / 60} h left"
+            else -> "${minutes / 60} h ${minutes % 60} min left"
+        }
+    }
+
+    fun clock(ms: Long): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
 
     /** Turns any failure into a sentence a person on a sofa can act on. */
     fun error(t: Throwable): String = when (t) {

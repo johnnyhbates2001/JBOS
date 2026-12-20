@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * The SQLite database. Bump [version] and add a Migration whenever an entity changes; the exported
@@ -17,8 +19,13 @@ import androidx.room.RoomDatabase
         FavoriteEntity::class,
         PlaybackPositionEntity::class,
         EpgProgrammeEntity::class,
+        SeriesEntity::class,
+        SeriesProgressEntity::class,
+        GuideMatchEntity::class,
+        WatchedEpisodeEntity::class,
+        ChannelFailureEntity::class,
     ],
-    version = 1,
+    version = 6,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -26,15 +33,90 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun liveStreamDao(): LiveStreamDao
     abstract fun vodStreamDao(): VodStreamDao
     abstract fun epgDao(): EpgDao
-    abstract fun playbackDao(): PlaybackDao
     abstract fun favoriteDao(): FavoriteDao
+    abstract fun playbackPositionDao(): PlaybackPositionDao
+    abstract fun seriesDao(): SeriesDao
+    abstract fun seriesProgressDao(): SeriesProgressDao
+    abstract fun searchDao(): SearchDao
+    abstract fun guideMatchDao(): GuideMatchDao
+    abstract fun watchedEpisodeDao(): WatchedEpisodeDao
+    abstract fun channelFailureDao(): ChannelFailureDao
 
     companion object {
+        /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Copied from schemas/…/2.json so Room's schema check matches exactly.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, `normalizedName` TEXT NOT NULL, `coverUrl` TEXT, `categoryId` TEXT, " +
+                        "`rating` REAL, `lastModifiedEpochSec` INTEGER, `year` INTEGER, `plot` TEXT, `genre` TEXT, " +
+                        "`sortIndex` INTEGER NOT NULL, `syncGen` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_series_accountId_categoryId_sortIndex` " +
+                        "ON `series` (`accountId`, `categoryId`, `sortIndex`)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_progress` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, " +
+                        "`episodeId` INTEGER NOT NULL, `season` INTEGER NOT NULL, `episodeNum` INTEGER, " +
+                        "`episodeTitle` TEXT NOT NULL, `containerExtension` TEXT, `positionMs` INTEGER NOT NULL, " +
+                        "`durationMs` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+            }
+        }
+
+        /** 2 → 3: channels linked to the TV guide by name (new table only). */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `guide_matches` (`accountId` TEXT NOT NULL, `streamId` INTEGER NOT NULL, " +
+                        "`guideId` TEXT NOT NULL, `manual` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `streamId`))",
+                )
+            }
+        }
+
+        /** 3 → 4: watched episodes (new table only). */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `watched_episodes` (`accountId` TEXT NOT NULL, `episodeId` INTEGER NOT NULL, " +
+                        "`seriesId` INTEGER NOT NULL, `watchedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `episodeId`))",
+                )
+            }
+        }
+
+        /** 4 → 5: live channels that failed to play (new table only). */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channel_failures` (`accountId` TEXT NOT NULL, `streamId` INTEGER NOT NULL, " +
+                        "`failedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `streamId`))",
+                )
+            }
+        }
+
+        /** 5 → 6: favourites get an order the user can change; existing ones keep newest first. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `favorites` ADD COLUMN `sortIndex` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE favorites SET sortIndex = (SELECT COUNT(*) FROM favorites f2 WHERE f2.accountId = favorites.accountId " +
+                        "AND f2.contentType = favorites.contentType AND (f2.addedAtEpochMs > favorites.addedAtEpochMs " +
+                        "OR (f2.addedAtEpochMs = favorites.addedAtEpochMs AND f2.contentId < favorites.contentId)))",
+                )
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")
-                // The catalog is a cache of provider data, but favourites and resume points are
-                // user data now: the next schema change needs a real Migration, or they are lost.
-                .fallbackToDestructiveMigration()
+                // The database holds user data (favourites, resume points), so a schema change must
+                // come with a Migration: Room then throws at startup rather than silently wiping it.
+                // Only a downgrade (installing an older build) may rebuild it.
+                .addMigrations(*MIGRATIONS)
+                .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }
 }

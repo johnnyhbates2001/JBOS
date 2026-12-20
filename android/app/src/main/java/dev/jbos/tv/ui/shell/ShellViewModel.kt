@@ -18,8 +18,8 @@ enum class Section(val entry: RailEntry) {
 }
 
 /** Shell-level UI state that must survive trips to the player or detail screens. */
-class ShellViewModel : ViewModel() {
-    var selected by mutableStateOf(Section.HOME)
+class ShellViewModel(initialSection: Section = Section.HOME) : ViewModel() {
+    var selected by mutableStateOf(initialSection)
 
     /** Artwork behind the current section (blurred). Sections set it as focus moves. */
     var backdropUrl by mutableStateOf<String?>(null)

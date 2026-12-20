@@ -1,6 +1,12 @@
 package dev.jbos.tv.ui.nav
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import dev.jbos.tv.ui.common.OfflineBanner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.navigation.NavHostController
@@ -8,12 +14,15 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import dev.jbos.domain.ContentType
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
+import dev.jbos.tv.ui.categories.CategoryManagerScreen
 import dev.jbos.tv.ui.player.PlayerScreen
+import dev.jbos.tv.ui.series.SeriesDetailScreen
 import dev.jbos.tv.ui.sync.SyncScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
@@ -26,6 +35,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object SyncRoute
 @Serializable data object HomeRoute
 @Serializable data class MovieDetailRoute(val streamId: Long)
+@Serializable data class SeriesDetailRoute(val seriesId: Long)
+
+/** [type] is a [ContentType] name: LIVE, MOVIE or SERIES. */
+@Serializable data class CategoryManagerRoute(val type: String)
 
 @Serializable
 data class PlayerRoute(
@@ -35,14 +48,29 @@ data class PlayerRoute(
     val categoryId: String? = null,
     val title: String? = null,
     val containerExtension: String? = null,
-    /** Movies: where to start (a resume point), in ms. */
+    /** Movies and episodes: where to start, for resuming. */
     val startPositionMs: Long = 0,
+    /** Episodes: the series, season and episode number (-1 when unknown). */
+    val seriesId: Long = 0,
+    val season: Int = 0,
+    val episodeNumber: Int = -1,
+    /** Episodes: the series name, for the title line. */
+    val seriesName: String? = null,
 )
 
-@Serializable enum class PlayerKind { LIVE, MOVIE }
+@Serializable enum class PlayerKind { LIVE, MOVIE, EPISODE }
 
 @Composable
 fun JbosNavHost(container: AppContainer) {
+    val online by container.networkMonitor.online.collectAsState()
+    Box(Modifier.fillMaxSize()) {
+        JbosNavGraph(container)
+        OfflineBanner(offline = !online, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun JbosNavGraph(container: AppContainer) {
     // Pick the first screen: no account -> onboarding; account but empty cache -> sync; else home.
     val start by produceState<Any?>(initialValue = null) {
         val creds = container.accountRepository.credentials.first()
@@ -71,25 +99,53 @@ fun JbosNavHost(container: AppContainer) {
             )
         }
         composable<HomeRoute> {
+            // Home, Live, Movies, Series, Search and Settings, behind the side rail.
             AppShell(
-                onPlayChannel = { channel ->
-                    nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name))
-                },
+                onPlay = { route -> nav.navigate(route) },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
-                onPlayMovie = { movie, startMs ->
-                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startMs))
-                },
+                onOpenSeries = { seriesId -> nav.navigate(SeriesDetailRoute(seriesId)) },
                 onChangeAccount = { nav.navigate(OnboardingRoute(editing = true)) },
                 onResync = { nav.resetTo(SyncRoute) },
+                onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },
                 onSignedOut = { nav.resetTo(OnboardingRoute()) },
             )
         }
         composable<MovieDetailRoute> { entry ->
             MovieDetailScreen(
                 streamId = entry.toRoute<MovieDetailRoute>().streamId,
-                onPlay = { movie, startMs ->
-                    nav.navigate(PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startMs))
+                onPlay = { movie, startPositionMs ->
+                    nav.navigate(
+                        PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startPositionMs),
+                    )
                 },
+                onBack = { nav.popBackStack() },
+                onOpenVersion = { id -> nav.navigate(MovieDetailRoute(id)) { popUpTo<MovieDetailRoute> { inclusive = true } } },
+            )
+        }
+        composable<SeriesDetailRoute> { entry ->
+            SeriesDetailScreen(
+                seriesId = entry.toRoute<SeriesDetailRoute>().seriesId,
+                onPlay = { episode, startPositionMs, series ->
+                    nav.navigate(
+                        PlayerRoute(
+                            kind = PlayerKind.EPISODE,
+                            streamId = episode.id,
+                            title = episode.title,
+                            containerExtension = episode.containerExtension,
+                            startPositionMs = startPositionMs,
+                            seriesId = series.id,
+                            season = episode.season,
+                            episodeNumber = episode.number ?: -1,
+                            seriesName = series.name,
+                        ),
+                    )
+                },
+                onBack = { nav.popBackStack() },
+            )
+        }
+        composable<CategoryManagerRoute> { entry ->
+            CategoryManagerScreen(
+                type = ContentType.valueOf(entry.toRoute<CategoryManagerRoute>().type),
                 onBack = { nav.popBackStack() },
             )
         }

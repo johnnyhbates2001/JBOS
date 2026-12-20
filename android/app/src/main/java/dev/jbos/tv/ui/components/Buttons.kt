@@ -16,7 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -175,7 +175,8 @@ fun <T> PillRow(
     val selectedEntry = rememberEntryFocus()
     LazyRow(
         state = rememberLazyListState(),
-        modifier = modifier.focusRestorer { selectedEntry.orDefault() },
+        // Entering the row lands on the selected pill. (Not focusRestorer: see FocusMemory.)
+        modifier = modifier.focusProperties { enter = { selectedEntry.orDefault() } },
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

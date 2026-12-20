@@ -3,6 +3,8 @@ package dev.jbos.tv.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.AccountStatus
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.Format
@@ -36,19 +41,27 @@ import dev.jbos.xtream.LiveFormat
  * Settings section. It takes no initial focus of its own: focus stays on the rail until the
  * user presses Right, which lands on the first button ("Refresh").
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     entry: EntryFocus,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
+    onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
-    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore) }
+    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore, catalogRepository, epgRepository) }
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
     val livePreviews by vm.livePreviews.collectAsStateWithLifecycle()
+    val stripPrefixes by vm.stripPrefixes.collectAsStateWithLifecycle()
+    val hiddenFormats by vm.hiddenFormats.collectAsStateWithLifecycle()
+    val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
+    val hideDeadChannels by vm.hideDeadChannels.collectAsStateWithLifecycle()
+    val guideState by vm.guideState.collectAsStateWithLifecycle()
+    val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
 
     Column(
         Modifier
@@ -86,12 +99,62 @@ fun SettingsScreen(
             Row { JbosButton("Sync now", onClick = onResync) }
         }
 
-        SettingsPanel("Live stream format") {
+        SettingsPanel("TV guide") {
             Text(
-                "MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.",
+                when (val s = guideState) {
+                    is GuideState.Updating -> "Updating the guide…"
+                    is GuideState.Failed -> "The last update failed: " + Format.error(s.error)
+                    is GuideState.Ready -> "Updated " + (s.updatedAtMs ?: guideUpdatedAt)?.let(Format::dateTime).orEmpty() +
+                        " · ${s.programmes} programmes"
+                    GuideState.Idle -> "Last updated: " + (guideUpdatedAt?.let(Format::dateTime) ?: "never")
+                },
                 style = JbosType.Body,
                 color = JbosPalette.Secondary,
             )
+            Hint("The guide covers the channels in the categories you show, plus your favourites. It updates after each sync and every 12 hours.")
+            Row { JbosButton("Update guide now", onClick = vm::updateGuide, enabled = guideState !is GuideState.Updating) }
+        }
+
+        SettingsPanel("Categories") {
+            Hint("Hide the countries and categories you never watch. Hidden ones stay hidden after a sync.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Live categories", onClick = { onManageCategories(ContentType.LIVE) })
+                JbosButton("Movie categories", onClick = { onManageCategories(ContentType.MOVIE) })
+                JbosButton("Series categories", onClick = { onManageCategories(ContentType.SERIES) })
+            }
+            Hint("Many providers repeat categories in other formats. Hide the copies you don't need:")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (format in CategoryFormat.entries) {
+                    val hidden = format in hiddenFormats
+                    JbosButton(
+                        (if (hidden) "✓ " else "") + "Hide ${format.label} copies",
+                        onClick = { vm.setFormatHidden(format, !hidden) },
+                        selected = hidden,
+                    )
+                }
+                JbosButton(
+                    (if (hideSeparators) "✓ " else "") + "Hide heading rows",
+                    onClick = { vm.setHideSeparators(!hideSeparators) },
+                    selected = hideSeparators,
+                )
+            }
+            Hint("Channels that didn't play are greyed out in the guide for a week, or until they play again:")
+            Row {
+                JbosButton(
+                    (if (hideDeadChannels) "✓ " else "") + "Hide channels that don't work",
+                    onClick = { vm.setHideDeadChannels(!hideDeadChannels) },
+                    selected = hideDeadChannels,
+                )
+            }
+            Hint("Country tags at the start of names, such as \"UK| NEWS\", \"UK: BBC ONE\" or \"EN - Film (2020)\":")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Show them", onClick = { vm.setStripPrefixes(false) }, selected = !stripPrefixes)
+                JbosButton("Remove them", onClick = { vm.setStripPrefixes(true) }, selected = stripPrefixes)
+            }
+        }
+
+        SettingsPanel("Live stream format") {
+            Hint("MPEG-TS works with most providers. Try HLS if live channels fail to start or keep buffering.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("MPEG-TS (.ts)", onClick = { vm.setLiveFormat(LiveFormat.TS) }, selected = liveFormat == LiveFormat.TS)
                 JbosButton("HLS (.m3u8)", onClick = { vm.setLiveFormat(LiveFormat.HLS) }, selected = liveFormat == LiveFormat.HLS)
@@ -99,11 +162,9 @@ fun SettingsScreen(
         }
 
         SettingsPanel("Live previews") {
-            Text(
+            Hint(
                 "A small muted picture of the focused channel in the guide and on Home. " +
                     "Turn it off if your provider allows only one connection at a time.",
-                style = JbosType.Body,
-                color = JbosPalette.Secondary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
@@ -112,10 +173,15 @@ fun SettingsScreen(
         }
 
         SettingsPanel("About") {
-            Text("JBOS ${BuildConfig.VERSION_NAME}", style = JbosType.Body, color = JbosPalette.Secondary)
+            Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
             Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
         }
     }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = JbosType.Body, color = JbosPalette.Secondary)
 }
 
 @Composable

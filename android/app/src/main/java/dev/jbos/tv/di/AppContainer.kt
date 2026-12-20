@@ -11,6 +11,7 @@ import dev.jbos.data.store.CredentialStore
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.data.store.StringCipher
 import dev.jbos.data.sync.SyncManager
+import dev.jbos.tv.net.NetworkMonitor
 import dev.jbos.tv.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,9 +61,13 @@ class AppContainer(
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore) }
-    val epgRepository: EpgRepository by lazy { EpgRepository(database, accountRepository) }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
-    val syncManager: SyncManager by lazy { SyncManager(database, accountRepository, settingsStore, appScope) }
+    val syncManager: SyncManager by lazy {
+        SyncManager(database, accountRepository, settingsStore, appScope, onFinished = { epgRepository.refresh() })
+    }
+    /** Whether there is an internet connection: drives the offline banner, and holds back network work. */
+    val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(app) }
+    val epgRepository: EpgRepository by lazy { EpgRepository(database, accountRepository, settingsStore, catalogRepository, appScope) }
 
     companion object {
         val USER_AGENT = "JBOS/${BuildConfig.VERSION_NAME} (Android TV)"

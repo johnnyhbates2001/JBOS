@@ -3,17 +3,19 @@ package dev.jbos.tv.ui.movies
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.MovieVersion
+import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
+import dev.jbos.domain.ResumePoint
 import dev.jbos.tv.ui.common.Format
-import dev.jbos.data.repo.InProgress
-import dev.jbos.data.repo.LibraryRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -24,23 +26,26 @@ data class MovieDetailState(
     val details: MovieDetails? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    /** Every copy of this title (language, country, quality), this one included. */
+    val versions: List<MovieVersion> = emptyList(),
 )
 
 class MovieDetailViewModel(
     private val streamId: Long,
     private val repo: CatalogRepository,
-    private val library: LibraryRepository? = null,
+    private val library: LibraryRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MovieDetailState())
     val state: StateFlow<MovieDetailState> = _state.asStateFlow()
 
-    /** Where the film was stopped last time, if anywhere. */
-    val resume: StateFlow<InProgress?> = (library?.resumePoint(streamId) ?: flowOf(null))
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val isFavorite: StateFlow<Boolean> = library.favoriteIds(ContentType.MOVIE)
+        .map { streamId in it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    fun startOver() {
-        viewModelScope.launch { runCatching { library?.clearPosition(streamId) } }
-    }
+    /** Where the user stopped last time, if anywhere worth resuming. Updates on return from the player. */
+    val resumePoint: StateFlow<ResumePoint?> = library.resumePoints()
+        .map { it[streamId] }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init { load() }
 
@@ -48,7 +53,8 @@ class MovieDetailViewModel(
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             val cached = runCatching { repo.movie(streamId) }.getOrNull()
-            _state.update { it.copy(movie = cached) }
+            val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())
+            _state.update { it.copy(movie = cached, versions = versions) }
             try {
                 val details = repo.movieDetails(streamId)
                 _state.update { it.copy(details = details, movie = details.movie, loading = false) }
@@ -56,5 +62,18 @@ class MovieDetailViewModel(
                 _state.update { it.copy(loading = false, error = Format.error(e)) }
             }
         }
+    }
+
+    /** The user chose another copy: the Movies grid shows it for this title from now on. */
+    fun pickVersion(version: MovieVersion) {
+        val versions = _state.value.versions
+        viewModelScope.launch { repo.pickMovieVersion(version.movie.id, versions) }
+    }
+
+    /** Returns whether the movie is now a favourite. */
+    fun toggleFavorite(): Boolean {
+        val nowFavorite = !isFavorite.value
+        viewModelScope.launch { library.setFavorite(ContentType.MOVIE, streamId, nowFavorite) }
+        return nowFavorite
     }
 }

@@ -1,0 +1,816 @@
+# JBOS to-do list
+
+This is the shared to-do list for JBOS, the Fire TV IPTV app in `android/`. The owner and
+Claude Code both use it. It records what has been agreed to build, enough context to start
+each item cold, and the decisions made along the way.
+
+## How to use this file
+
+**If you are Claude Code starting a session:**
+
+1. Read this file, then `README.md` (features) and `docs/architecture.md` (modules, focus
+   rules, testing). Most items touch focus handling on a TV remote, and the rules there
+   matter.
+2. Work on an item only when the owner asks for it (by number or name). This list says what
+   has been agreed, not what to do next on your own.
+3. When you start an item, change its box to `[~]`. When it's finished (built, tested and
+   committed), change it to `[x]` and add the date and commit hash under the item. Update
+   this file in the same commit as the work.
+4. If you find something worth doing that isn't asked for, add it under **Ideas** rather than
+   doing it. When the owner decides something, write it down under the item's **Decisions**
+   so the next session doesn't ask again.
+5. Keep each item self-contained: why it's wanted, what to build, how to tell it's done, and
+   open questions. Remove context that has gone stale.
+
+**Status:** `[ ]` to do · `[~]` in progress · `[x]` done · `[-]` dropped (say why)
+
+## Working rules
+
+These come from the owner and apply to every item.
+
+- **Never install on the TV, push, merge or release without asking first.** Installing
+  restarts the app and interrupts whoever is watching, so ask even if the owner said yes for
+  an earlier build.
+- Work on a feature branch. Commit when the work is done and tested. Commit messages end
+  with the `Co-Authored-By` line Claude Code is given.
+- **Never log or print stream URLs**: Xtream URLs contain the username and password. Use
+  `JbosLog` with labels like "channel 123". Never commit or print `android/keystore/` or
+  `android/keystore.properties`.
+- Provider data copied off the TV for debugging stays on this machine.
+- Run the full suite before committing (from `android/`):
+  `./gradlew :core:xtream:test :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest assembleDebug`
+- Pure rules go in `core:domain` with JUnit 5 tests (see `EpisodeMarkers`, `TitleDedupe`).
+  Remote-control behaviour gets a Robolectric test in `app/src/test` (see `TestSupport.kt`).
+- The device is a Fire TV Stick 4K (2018): Android 7.1 (API 25), 1.5 GB RAM. Keep work off the
+  main thread and memory modest. Blur isn't available.
+
+---
+
+## 1. Catch-up TV `[ ]`
+
+**Why:** start a programme from the beginning, or watch one that already aired, on channels
+whose provider keeps recordings.
+
+**What we know:**
+- Xtream marks catch-up channels with `tv_archive` (0/1) and `tv_archive_duration` (days).
+  The parser reads both (`XtreamParser`, `archiveDurationDays`), but `LiveStreamEntity`
+  only stores `hasArchive`. The duration needs a new column, which means a Room migration
+  (see `DatabaseMigrationTest`).
+- The owner's provider flags 982 of about 58,000 channels (checked December 2026).
+- The usual timeshift URL is
+  `{base}/timeshift/{user}/{pass}/{durationMinutes}/{YYYY-MM-DD:HH-MM}/{streamId}.ts`
+  (some panels use `streaming/timeshift.php?...`). Times are usually in the server's
+  timezone (`serverTimezone` in `AccountStatus`). Check this against the real provider
+  before building the UI. Never log the URL.
+- The guide currently keeps programmes from an hour ago to about 30 hours ahead
+  (`EpgRepository`). Catch-up channels need their past days kept, up to their archive
+  duration.
+
+**Plan:**
+1. Store the archive duration. Write a `timeshiftUrl(...)` builder in `core:xtream` with unit
+   tests. Try one real catch-up programme on the TV.
+2. Guide: on catch-up channels, Left can move into past programmes (marked with a ↺ badge),
+   and OK on a past programme plays it from its start.
+3. Player: a new `PlayerKind.CATCHUP` that can seek within the programme (skipping and
+   scanning as for movies). It shows the programme title and time, and a "Live" button that
+   jumps to the channel's live stream.
+4. Optional: "Start over" in the live player when the current programme is on a catch-up
+   channel.
+
+**Done when:** a past programme on a catch-up channel plays from its start on the TV and can
+be skipped through. Channels without catch-up behave as today.
+
+**Open questions:** how far back the guide should show (archive duration vs. guide storage
+on a 1.5 GB device).
+
+## 2. Auto-reconnect when a stream drops `[x]`
+
+**Done:** 2026-12-20. Commit "Reconnect quietly when a stream drops". `ReconnectPolicy` (in `PlaybackErrors.kt`) decides; network/IO errors, 5xx/429 and (live only) malformed TS are retried after 1, 2 and 4 s with a "Reconnecting…" label. Not yet tried on the TV with a real dropout.
+
+**Why:** IPTV streams often stall briefly. At the moment that shows an error panel with Retry
+(`PlayerViewModel.onPlayerError` → `PlaybackErrors`).
+
+**Plan:**
+- For network and IO errors (not "not found" or "forbidden", which won't recover), retry
+  quietly up to 3 times with growing delays (about 1 s, 2 s, 4 s). Show the spinner and a
+  small "Reconnecting…" label, then the error panel if every retry fails.
+- Live TV reconnects at the live edge; movies and episodes resume where they stopped.
+- Reset the retry count once playback has run smoothly for a while (e.g. 30 s), so a stream
+  that drops once an hour always gets its retries.
+- Log each attempt with the error code name. Never log the URL.
+
+**Done when:** pulling the network briefly during live TV recovers by itself. A dead channel
+still shows the error panel after the retries. Unit-test the retry and backoff decision as a
+pure function.
+
+## 3. Previous channel `[x]`
+
+**Done:** 2026-12-20. Commit "Left jumps back to the previous channel". Decision: Right on live TV still does nothing. The previous channel is the one actually tuned (not ones skipped past while zapping), and at start it's the last channel from history, so going guide → channel → guide → channel works.
+
+**Why:** flipping between two channels (e.g. two matches) currently means zapping through
+the list. Left and Right do nothing on live TV (`PlayerScreen` key handling).
+
+**Plan:**
+- The player remembers the previous channel during the session, including across a channel
+  picked from the guide and back.
+- **Left** on live TV jumps to the previous channel, and Left again jumps back. The channel
+  banner shows it (e.g. "◀ Previous: Sky Sports Main Event").
+- It can reach outside the current zapping category. If the previous channel is in another
+  category, Up/Down then zap through that channel's category.
+
+**Open questions:** what Right does on live TV (nothing for now, or maybe open the guide).
+
+**Done when:** a Robolectric test shows Left toggling between two channels and the banner
+naming the previous one.
+
+## 4. Picture size: Fit / Fill / Zoom `[x]`
+
+**Done:** 2026-12-20. Commit "Picture size: Fit, Zoom or Stretch". The ⛶ button sits in the player controls; the controls row now scrolls sideways if it overflows. Fit is the default and isn't stored.
+
+**Why:** many IPTV channels are letterboxed or 4:3, which leaves black bars.
+
+**Plan:**
+- Add a button in the player controls that cycles **Fit** (today's default) → **Zoom**
+  (crop to fill) → **Stretch**. The `PlayerView` setting is `resizeMode`
+  (`AspectRatioFrameLayout.RESIZE_MODE_*`).
+- Remember the choice per live channel, and globally for movies and episodes, in
+  `SettingsStore`. A toast confirms the mode.
+
+**Done when:** the mode survives leaving and reopening the channel or the app.
+
+## 5. Remember the audio language `[x]`
+
+**Done:** 2026-12-20. Commit "Remember the audio language". Key `audio_language` in `SettingsStore`, applied with `setPreferredAudioLanguage` in `setMedia`, for live TV too. Tracks without a language (or "und") don't change it.
+
+**Why:** subtitles already carry over between movies and episodes (`SubtitlePrefs`); audio
+should too, for files with several dubs.
+
+**Plan:**
+- When the user picks an audio track, store its language (key `audio_language`, as with
+  `subtitles`). In `PlayerViewModel.setMedia`, call `setPreferredAudioLanguage(...)`.
+- Many IPTV files don't label languages. When the picked track has no language, store
+  nothing and keep the default.
+- Live TV uses the same preference.
+
+**Done when:** after picking e.g. English audio in one movie, the next movie with an English
+track starts in English. Write a unit test like `SubtitlePrefsTest`.
+
+## 8. Watched ticks in episode lists `[x]`
+
+**Done:** 2026-12-20. New table watched_episodes (Room v4, MIGRATION_3_4, checked against the exported 4.json). saveEpisodePosition ticks an episode at 95% or more, which covers markEpisodeWatched from the Next episode pop-up and Next during the credits. LibraryRepository.watchedEpisodeIds / setEpisodeWatched; ticking or unticking by hand also clears the resume point. SeriesDetailScreen: ✓ column, "Watched" in the subtitle, "N of M watched · Hold OK (or press ☰) to mark watched" above the list, and hold OK / ☰ toggles with a toast. Tests: WatchedEpisodesTest (repository) and DatabaseMigrationTest (v1-3 to 4). Not screenshot-tested: the series screen needs get_series_info from a real server. Still to do: check on the TV. Item 27's Hide watched could now use watchedEpisodeIds for series, but movies have no watched record yet.
+
+**Why:** in a series, it's hard to see which episodes you've watched.
+
+**What we know:** `LibraryRepository.saveEpisodePosition` keeps a position only while it can
+be resumed, and deletes it when the episode is nearly finished. So the app currently doesn't
+remember which episodes were watched, only the series' latest episode (`series_progress`).
+Check what `SeriesDetailScreen` shows today before designing.
+
+**Plan:**
+- Record watched episodes, e.g. a `watched` flag on `playback_positions` instead of deleting,
+  or a small `watched_episodes` table. Either needs a Room migration.
+- Show a ✓ on watched episodes, a progress bar on a part-watched one, and maybe "3 of 10
+  watched" per season.
+- Hold OK (or ☰) on an episode toggles watched or unwatched.
+
+**Done when:** watching an episode to the end (or moving on from the Next episode pop-up)
+ticks it, and the tick survives a restart.
+
+## 10. Profiles (people + a household profile) `[ ]`
+
+**Why:** several people use the TV, and their favourites and Continue watching get mixed up.
+
+**Design:**
+- **Profiles:** each person gets their own favourites, Continue watching, resume points,
+  series progress and watched ticks (item 8).
+- **Household profile:** a built-in profile for shared viewing (family movie night, guests).
+  It's the default, so the app works as today until someone makes a personal profile, and
+  watching in it doesn't clutter anyone's personal Continue watching.
+- **Shared by everyone:** the catalog, hidden categories, the account, the TV guide, picture
+  and subtitle defaults, and learned intros and credits (`ShowMarkers`), because a show's
+  intro is the same for everyone.
+- **Switching:** the app opens on the last-used profile (no picker on every launch). A
+  profile chip next to the ⚙ on the home page opens a picker, and Settings has profile
+  management (add, rename, pick a colour or emoji, delete). A setting could ask "Who's
+  watching?" on launch, for households that want it.
+- **Storage:** library tables (`favorites`, `playback_positions`, `series_progress`) are
+  keyed by `accountId`. Either add a `profileId` column (Room migration), or scope them by a
+  combined key such as `"$accountId#$profileId"`, which avoids touching the catalog tables.
+  Decide when starting. Existing data moves into the household profile.
+
+**Decisions (owner, December 2026):**
+- Profiles are **completely separate**: a personal profile never shows the household
+  profile's favourites or Continue watching, and vice versa.
+- **No PINs** on profiles (and no PIN lock anywhere; see Ideas).
+
+**Done when:** two profiles keep separate favourites and Continue watching, switching takes
+two presses from the home page, and an upgrade keeps all existing favourites (in the
+household profile).
+
+---
+
+## 13. One poster per movie, versions on the detail page `[x]`
+
+**Done:** 2026-12-20. Movies categories group copies by TitleDedupe.key (TitleDedupe.group). The copy shown is the one picked on a detail page (SettingsStore movie_version_picks), else one with a poster, else the first. Favourites and Continue watching are not grouped (they are per stream). The detail page has a Versions row (CatalogRepository.movieVersions: LIKE on normalizedName, then an exact key check, in visible categories only, ordered by category order). Labels come from TitleDedupe.versionLabel ("IN-CAM", "IN · FHD", "UHD", or "Standard") plus the category name. Picking a version replaces the detail page with that copy's. Decisions: group within a category only, as the open question allowed; series are not grouped. Tests: TitleDedupeTest (labels, group) and MovieVersionsTest.
+
+**Why:** providers list a film once per language, country or quality ("IN - Udta Teer",
+"AR-IN-S - Udta Teer", "IN-CAM - Udta Teer", "... 4K"), so the Movies grid repeats posters.
+
+**What we know:** `TitleDedupe.key(name)` (core:domain) already groups copies. It drops
+provider tags and quality tags and keeps the year. The home page's recent rows use it. The
+Movies section still lists every copy. Copies may sit in different categories.
+
+**Plan:**
+- The Movies grid shows one poster per title within a category. Pick a representative copy
+  (e.g. one with a poster, newest otherwise).
+- The detail page lists the versions, labelled by their tag ("IN", "IN-CAM", "4K"…) and
+  category, with Play/Resume per version. Remember the last version picked for a title.
+- Resume points and favourites stay per stream id. Continue watching shows the copy that was
+  actually watched.
+- Do the same for series if their copies turn out to be a problem.
+
+**Open questions:** whether to group across categories too (e.g. in Search).
+
+**Done when:** a category with three copies of a film shows one poster, and its detail page
+plays any of the three.
+
+## 14. Mark dead channels `[x]`
+
+**Done:** 2026-12-20. New table channel_failures (Room v5, MIGRATION_4_5, checked against 5.json). PlayerViewModel records a failure when a live error is finally shown (after item 2's retries; offline errors don't count) and clears it on READY. LibraryRepository.failedChannelIds() covers the last 7 days (DEAD_CHANNEL_MS); older rows are pruned on the next failure. The guide fades the row and adds a red ✕; On now fades the card and says "Didn't play last time". Zapping skips failed channels unless every other channel in the list failed. Setting: Settings → Hide channels that don't work (SettingsStore hide_dead_channels, off by default) filters them out of the guide. Decision: one 7-day window for both greying and hiding. Tests: DeadChannelsTest and DatabaseMigrationTest.
+
+**Why:** IPTV lists contain many channels that never play.
+
+**Plan:**
+- When a live channel fails to play (after the retries in item 2), record the failure time
+  per account and channel. When it plays, clear the record.
+- The guide and On now grey out channels that failed in the last few days, with a "Hide
+  channels that don't work" option in Settings. Hidden ones come back after a week, or when
+  the user shows them again.
+- Zapping skips greyed-out channels by default.
+
+**Done when:** a channel that fails is shown greyed out the next time, and one that works
+again goes back to normal.
+
+## 15. Reorder favourites `[x]`
+
+**Done:** 2026-12-20. favorites.sortIndex (Room v6; MIGRATION_5_6 adds the column and numbers existing favourites newest first, so the order doesn't change on upgrade). All favourite queries order by sortIndex; new favourites go to the end. LibraryRepository.moveFavorite(type, shownOrder, id, delta) rewrites the order in a transaction. In the guide's and in Movies/TV Shows' Favourites, hold OK or ☰ opens FavouriteMenu (Move / Remove / Cancel). Move shows ↕ and the hint; Up/Down (guide) or the arrows with Up/Down a row (posters) move it, and OK or Back places it. Focus follows the moved item and the guide scrolls to keep it visible. Also fixed an item 27 regression: Right from the top category went to the Sort button; it now always enters the posters. Tests: FavouriteOrderTest (repository, guide, movies), plus updated LibraryFocusTest and FocusRestoreCrashTest.
+
+**Why:** favourites are ordered by when they were added (newest first), which decides the
+order in On now, the guide's Favourites and zapping.
+
+**Plan:** in the guide's Favourites (and Movies' Favourites), hold OK or ☰ opens a small menu:
+**Move**, which enters a mode where Up/Down moves the item and OK places it, or **Remove**.
+Store an explicit position, which needs a `sortIndex` on `favorites` and a Room migration.
+New favourites go to the end.
+
+**Done when:** a moved favourite keeps its place in the guide, On now and the player's zap
+order, also after a restart.
+
+## 16. Nightly background sync `[ ]`
+
+**Why:** new movies and an up-to-date guide should be there without opening Settings.
+
+**Plan:** schedule a nightly WorkManager job (e.g. around 4 am, only when the device is
+idle) that runs the catalog sync and the guide refresh, using the same code as "Sync now".
+If the sync fails, keep the old catalog, as today. Settings shows the last background sync,
+with an on/off switch. Check that Fire OS lets the job run while the TV is in standby.
+
+**Done when:** the log shows a nightly sync, and new content appears without user action.
+
+## 17. Stream info overlay `[ ]`
+
+**Why:** to tell which copy of a channel (HD, FHD, 4K, HEVC) actually looks best, and to help
+diagnose stuttering.
+
+**Plan:** an "Info" button in the player controls toggles a small corner panel: resolution,
+frame rate, video codec, audio codec and channels, bitrate if known, and dropped frames.
+The source is ExoPlayer's `videoFormat`/`audioFormat` and `DecoderCounters`.
+`logVideoFormat` already reads some of this. Update it every second while shown.
+
+**Done when:** the panel shows correct values for a live channel and a movie on the TV.
+
+## 18. Recently watched channels `[x]`
+
+**Done:** 2026-12-20. SettingsStore recent_channels:<account> keeps the last 5 channel ids, newest first; setLastChannel prepends to it. CatalogRepository.recentChannels() drops the one on Continue watching. forgetLastChannel also removes it from the recents, so removing it from Continue watching doesn't just move it into the row. Home: a "Recent channels" row below Continue watching (OnNowCard with now/next and progress); OK plays the channel in its own category; hold OK or ☰ removes it. Item 3's previous-channel jump still uses the last channel only (enough for toggling). Per-profile history waits for item 10. Tests: RecentChannelsTest.
+
+**Why:** the home page and the previous-channel jump (item 3) remember only one channel.
+
+**Plan:** keep the last 5 live channels per account, and per profile once item 10 exists.
+Today it's the `last_channel` key in `SettingsStore`. On the home page, Continue watching
+keeps the latest channel, and a "Recent channels" row shows the others. Hold OK removes one.
+Item 3 can use the same history.
+
+**Done when:** watching three channels shows them, newest first, on the home page.
+
+## 19. Measure and trim startup time `[ ]`
+
+**Why:** the app now opens on the home page, which loads several things at once: Continue
+watching, On now with guide data, recent movies and shows, and the account status check.
+On the Stick, cold start and the first scroll should feel instant.
+
+**What we know:** the baseline profile (`app/src/main/baseline-prof.txt`) is hand-written
+with wildcards covering all of `dev.jbos.*`, so new screens are already included. There's
+nothing to regenerate (see `docs/architecture.md`, "Startup performance"). Debug builds
+are never precompiled, so measure on a **release** build (`./gradlew deployRelease` installs
+and compiles it; ask the owner first).
+
+**Plan:**
+1. Measure cold start on the TV: `ActivityManager: Displayed` in logcat, and the time
+   until the home rows appear (add a JbosLog line when the first row is ready).
+2. Look for main-thread work and slow queries at launch (`continueWatching`,
+   `recentMovies` overfetch, guide lookups). Fix the slow parts: e.g. show the tiles at
+   once and fill the rows as they load, or cache the last home page state.
+3. Record before and after timings here.
+
+**Done when:** timings are recorded and nothing at launch blocks the first frame.
+
+## 20. Channel list over live TV `[ ]`
+
+**Why:** to change channel without leaving the picture and going back to the guide.
+
+**Plan:**
+- During live TV, **OK** opens a slim panel on the left over the video, listing the current
+  zapping category's channels: logo, number, name, what's on and progress (`epg.nowNext`).
+  Focus starts on the playing channel. Up/Down moves, OK tunes and closes, Back closes,
+  Left switches category (a second column).
+- OK today opens the controls (Audio, Subtitles, Favourite). Move those to Down, or to a
+  row at the bottom of the panel. Decide when building and update the key map in the
+  `PlayerScreen` doc comment and the README.
+- Use `FocusMemory`/`restoreFocus` for the list (never `focusRestorer` on lazy lists; see
+  `docs/architecture.md`).
+
+**Done when:** a Robolectric test opens the panel, moves down two channels, tunes one, and
+the panel closes with the new channel playing.
+
+## 21. New episodes badge `[ ]`
+
+**Why:** to notice when a series you're watching gets new episodes.
+
+**Plan:**
+- Series details (episodes) are fetched on demand, not during sync. For series in
+  `series_progress` (and favourite series), store the known episode count when details are
+  loaded. After each sync (and in the nightly sync, item 16), refetch details for those
+  series only and compare. Keep the number of requests small; there may be dozens.
+- Mark series with new episodes with a "New episodes" badge on their poster, and show a
+  "New episodes" row on the home page. Opening the series clears the badge.
+- The series list's `lastModifiedEpochSec` can decide which series need refetching.
+
+**Done when:** a series whose episode count grows after a sync shows the badge and the home
+row, and opening it clears both.
+
+## 22. Guide paging `[x]`
+
+**Done:** 2026-12-20. In the guide grid, Fast-forward/Rewind page the window 2 hours (GuideViewModel.pageAhead/pageBack, PAGE_MS); Rewind stops at now and Play/Pause calls resetToNow. Paging is capped at the guide's ~28 hours ahead. The ruler's first label (and midnight) shows the day when it isn't today: Format.relativeDay gives Tomorrow / Yesterday / "Tue 22 Dec". Going back before now waits for item 1 (catch-up). Tests: GuidePagingTest.
+
+**Why:** in the guide, Left/Right step one programme at a time, which is slow for looking
+ahead to tonight.
+
+**Plan:** in the guide grid, **Fast-forward** jumps the time window 2 hours ahead, and
+**Rewind** 2 hours back (not before now, unless catch-up from item 1 applies).
+**Play/Pause** jumps back to now. The focused channel stays the same. Show the window's day
+when it isn't today ("Tomorrow 20:00"). `GuideViewModel` already has the window
+(`windowStart`) and the cursor logic.
+
+**Done when:** a Robolectric test pages ahead and back and returns to now with Play.
+
+## 23. Switch between the provider's server URLs `[ ]`
+
+**Why:** the owner's provider gave three server URLs that accept the same username and
+password. When one is slow or down, switching should take a couple of presses, without
+re-syncing or losing anything.
+
+**What we know (important):** `XtreamCredentials.accountId` is
+`"host:port/username"`, and every table and setting is keyed by it. Changing the URL through
+"Change account" today creates a **new** account: a full sync, with favourites, resume
+points, series progress and learned markers left behind under the old id.
+
+**Plan:**
+- Store an account's id separately from its URL. When an account is first saved, its id is
+  fixed (the current formula, so existing data keeps working). The account then holds a list
+  of server URLs and which one is active. Requests use the active URL, and the id never
+  changes. This touches `CredentialStore`/`AccountRepository` (encrypted storage) and
+  needs a careful migration of the saved credentials.
+- Settings → Account: list the URLs with the active one marked. **Add URL** checks it with
+  `player_api.php` before saving. **Use this one** switches. **Remove** removes it. A
+  **Test all** button shows each URL's response time.
+- In the player's error panel (and after item 2's retries fail), offer **Try another
+  server**, which switches to the next URL and retries.
+- Check first that the URLs really are mirrors of the same panel: the same stream ids, so
+  the cached catalog stays valid. If they aren't, switching needs a sync and this plan
+  changes.
+
+**Done when:** switching URL keeps favourites, Continue watching and the catalog without a
+sync, and playback uses the new URL. Unit-test the credential migration.
+
+## 24. Pause screen `[x]`
+
+**Done:** 2026-12-20. After PAUSE_SCREEN_AFTER_MS (5 min) with playWhenReady false (new PlayerUiState.playWhenReady, from onPlayWhenReadyChanged) and no error, PlayerScreen shows PauseScreen: the picture dimmed to 80 % black with a 1.5 s fade-in, "Paused", the title, the time left (not on live), the clock (updated every 10 s) and "Press ▶ to continue". Any key wakes it and is swallowed, key-up included, so Back doesn't also leave; ▶ wakes it and plays. Every key press restarts the 5-minute timer. Tests: PauseScreenTest (the screen only: test streams never play, so the timer and waking need checking on the TV).
+
+**Why:** a frozen frame for a long time is ugly and harder on the screen.
+
+**Plan:** after 5 minutes paused (movies and episodes; live too if paused), dim the picture
+and show the title, the episode, the time left ("47 min left"), the clock and "Press ▶ to
+continue". Any key wakes it. Fade in slowly.
+
+**Done when:** pausing for 5 minutes shows the screen, and any key brings back the normal
+paused player.
+
+## 25. Programme details in the live player `[x]`
+
+**Done:** 2026-12-20. OK on live shows the controls; the first button is now ⓘ More info (Audio moved second). It opens ProgrammeInfoPanel at the bottom: channel, now title, time range, progress bar, time left, description (5 lines), then Next with its time and 2 lines of description. Back or OK closes it; Up/Down still zap and the panel follows the new channel. Data is the player's existing nowNext (it already carries descriptions). Decision: a button in the controls, not Down, since Down zaps on live. Tests: PlayerLiveTest.moreInfo_showsTheProgrammeDescription.
+
+**Why:** the channel banner shows only the titles of what's on now and next.
+
+**Plan:** add **More info** to the live controls (or Down while the banner is showing). It
+opens a panel with the full description, times and progress of the programme on now, and
+the next one. The data comes from `EpgRepository`, as in the guide's `InfoPanel`. Back
+closes it.
+
+**Done when:** the panel shows the guide's description for the current programme.
+
+## 26. Trakt sync `[ ]`
+
+**Why:** track watched movies and episodes with Trakt (trakt.tv), a free service many TV apps
+use. It brings in history from other apps, makes watched ticks (item 8) and Continue
+watching smarter, and keeps history if the app is reinstalled.
+
+**Privacy:** this sends the owner's viewing history to Trakt. The owner agreed to the idea;
+confirm again before sending anything, and make it opt-in in Settings.
+
+**Plan:**
+- Sign in with Trakt's device-code flow (show a code, enter it on a phone). That needs a
+  Trakt API app (client id and secret). Ask the owner to create one, and keep the secret
+  out of the repo, like the signing key.
+- Matching: IPTV titles need mapping to Trakt items. Use TMDB/IMDb ids when the provider
+  supplies them (`get_vod_info`/`get_series_info` often include `tmdb_id`), else a title
+  and year search. Keep unmatched items local.
+- Scrobble start, pause and stop for movies and episodes. Optionally import watched history
+  and Trakt progress into watched ticks and Continue watching.
+- Per profile (item 10): each profile connects its own Trakt account, or none.
+
+**Open questions:** whether to import Trakt progress for things watched elsewhere into
+Continue watching (it only helps if the provider has the same title).
+
+**Done when:** watching a movie to the end marks it watched on Trakt, and an episode watched
+elsewhere shows as watched in JBOS.
+
+## 27. Sort and filter in Movies and TV Shows `[x]`
+
+**Done:** 2026-12-20. ⇅ Sort button above the poster grid (Up from the top row) cycles Provider order · A–Z · Recently added · Rating · Year; stored per section in SettingsStore (sort_order:<type>:<account>) through CatalogRules.sortOrder, so the existing applyItemRules sorting does the work. Favourites follow the chosen sort; Continue watching does not. Focus stays on the button and the grid scrolls back to the top. Decision: the button sits above the grid, not in the category list, because moving up through categories selects them. Still to do: Hide watched, after item 8. Tests: PosterSortTest.
+
+**Why:** categories show in the provider's order only.
+
+**What we know:** `Sorting.sort(items, SortOrder)` in `core:domain` (`CatalogFilters.kt`)
+already sorts by provider order, name (ignoring "The"), newest added, rating and year.
+Nothing in the app uses it yet. Check how `PosterBrowserScreen` loads a category: if large
+categories are paged from Room, sorting belongs in the DAO query (`ORDER BY`), not in memory.
+
+**Plan:**
+- A **Sort** button at the top of the poster grid (or ☰ on a category) cycles or picks
+  Provider order · A–Z · Recently added · Rating · Year. Remember it per section (Movies,
+  TV Shows) in `SettingsStore`.
+- A **Hide watched** toggle once item 8 (watched ticks) exists.
+- Keep focus sensible after re-sorting: back to the first item, not lost.
+
+**Done when:** each order sorts correctly (unit-test the DAO ordering or `Sorting`), and the
+choice survives a restart.
+
+## 28. Search the TV guide `[x]`
+
+**Done:** 2026-12-20. Search has an "On TV" row: EpgDao.searchTitles (LIKE on title, ignoring ASCII case, on now or within 30 h, soonest first) and CatalogRepository.searchProgrammes. Each airing gets one channel: a favourite if there is one, else the first in a visible category; copies are collapsed. The card shows "● Now, until 21:30" or the day and time, the title and the channel. OK plays it when it's on now; for a later programme it shows a toast with when and where. Not measured on the Stick yet (LIKE, no index). Still to do: OK on a future programme should open the guide at it. Tests: ProgrammeSearchTest.
+
+**Why:** to find a programme ("Arsenal", "F1", a film's title) on any channel in the next day
+or so. Search today covers channel, movie and series names only.
+
+**Plan:**
+- Add a **Programmes** row to Search: upcoming and on-now programmes whose title (and maybe
+  description) matches, with channel, day and time. OK on one that's on now plays the
+  channel. OK on a future one opens the guide at it, and can offer a reminder later (idea 7
+  in Ideas).
+- Query `epg_programmes` by title within the stored window, limited to visible channels
+  plus favourites. Add a normalized-title column or index if a LIKE query is too slow on the
+  Stick (about 10,000 programmes today; measure first).
+
+**Done when:** searching a programme title lists its airings, and OK on a current one plays
+it. Write a DAO/repository test with the seeded guide.
+
+## 29. "Coming up for you" on the home page `[ ]`
+
+**Why:** to see at a glance when your teams or shows are on, without searching.
+
+**Plan:**
+- Settings → **Things I follow**: add and remove keywords (e.g. "Arsenal", "Formula 1").
+  Adding one could also be offered from a guide search result (item 28).
+- The home page gets a "Coming up for you" row: matching programmes in the next 24 hours,
+  soonest first, live ones first with a "Live" badge. OK plays if it's on now, otherwise it
+  opens the guide at it. Hidden when there are none.
+- Reuse item 28's search. Keywords are stored per profile once item 10 exists.
+
+**Done when:** a keyword matching a programme in the seeded guide shows it on the home page.
+
+## 30. Your own channel lists `[ ]`
+
+**Why:** group channels your way ("Football", "Kids", "News") beyond the single Favourites
+list.
+
+**Plan:**
+- In the guide, hold OK or ☰ on a channel opens a small menu: ★ Favourites, then
+  **Add to list…** (pick or create a list), alongside the reorder option from item 15.
+- Lists show as categories at the top of the guide (under ★ Favourites), and work as zap
+  lists in the player. Manage them in Settings: rename, delete, reorder.
+- Storage: new `channel_lists` and `channel_list_items` tables (Room migration), per
+  account, and per profile once item 10 exists. Share the ordering code with item 15.
+
+**Done when:** a channel added to a new list appears in that list in the guide, and Up/Down
+in the player zap within the list.
+
+## 31. Customise the home page `[ ]`
+
+**Why:** different households want different rows on the home page.
+
+**Plan:**
+- Settings → **Home page**: turn rows on or off and reorder them (Continue watching, On now,
+  Recent channels, Coming up for you, Recently added movies, Recently updated TV shows, New
+  episodes…).
+- **Pin a category as a row:** from a category in Movies or TV Shows, hold OK or ☰ →
+  "Show on home page". It appears as a poster row using that category's sort order (item 27).
+- Stored in `SettingsStore`, per profile once item 10 exists. `HomeScreen` builds its
+  `LazyColumn` from that configuration.
+
+**Done when:** hiding a row and pinning a category both show on the home page and survive a
+restart.
+
+## 32. Quick resume `[x]`
+
+**Done:** 2026-12-20. Commit "Quick resume: ▶ on the home page". The key is caught at the home page root, so it works wherever focus is.
+
+**Why:** the most common action on the home page is carrying on with what you were watching.
+
+**Plan:** on the home page, the remote's **▶/❚❚** key starts the first Continue watching item
+(live channel, movie or episode) straight away, using the same `HomeViewModel.target()` as
+OK on its card. It does nothing when Continue watching is empty. A small hint near the row
+title: "▶ to resume".
+
+**Done when:** a Robolectric test presses Play on the home page and the first item's route is
+played.
+
+## 33. Skip recap `[ ]`
+
+**Why:** many shows open with "Previously on…". It's the same idea as Skip intro, and it's
+learned the same way.
+
+**Plan:**
+- Extend `ShowMarkers` with a recap window (`recapStartMs`, `recapEndMs`). Keep the
+  encoding backward-compatible: append fields, so old strings still decode.
+- Learning in `EpisodeMarkers`: a forward skip of 20 s to 2 min that starts in the first
+  ~2 minutes, before a known intro, is a recap. Without a known intro, treat the first such
+  skip as the intro (as now). A second, later skip that matches the intro rules then makes
+  the first one the recap. Unit-test these cases.
+- The player shows **Skip recap** like Skip intro (OK skips). The ☰ menu gets
+  **Recap ends here** and **Forget recap**.
+
+**Done when:** after skipping a recap and then an intro in one episode, the next episode
+offers both at the right times.
+
+## 34. Offline mode `[x]`
+
+**Done:** 2026-12-20. NetworkMonitor (app/net) watches the default network (registerDefaultNetworkCallback, INTERNET capability; fails open, and does not require VALIDATED, because some networks block the system check). JbosNavHost shows OfflineBanner along the bottom of every screen. HomeScreen waits for a connection before refreshIfStale/syncSeriesIfMissing, and HomeViewModel before the account check. PlayerViewModel: an error while offline shows PlaybackErrors.OFFLINE instead of the provider's error, skips the reconnect attempts, and retries by itself when the connection returns. Tests: OfflineModeTest. Still to do: check on the TV with the network really off.
+
+**Why:** when the internet is down, the app today shows separate errors for each stream or
+request.
+
+**Plan:**
+- Watch connectivity (`ConnectivityManager` network callback; API 25 is fine). When
+  offline, show one clear banner at the top ("No internet connection. You can still browse;
+  playback will work again when it's back"). Hide it when the connection returns.
+- Browsing the downloaded catalog and guide keeps working. Opening a stream while offline
+  shows a short "no internet" message instead of a provider error. Skip account checks and
+  guide refreshes while offline, and run them when the connection returns.
+- When the connection returns during playback, item 2's reconnect should take over.
+
+**Done when:** with the network off, the home page and guide work with the banner showing,
+and playback works again once the network returns (check on the TV).
+
+## 35. Refresh the README screenshots `[x]`
+
+**Done:** 2026-12-20. The README table is now 2×2: home page with Continue watching (21_home_continue_watching), TV guide (01_guide_opened), movies grid (03_movies_grid) and the live More info panel (25_live_more_info), copied to docs/screenshots/ under plain names (home, guide, movies, live_more_info). The old images are deleted. Movie detail was left out because, in tests, it shows the "Details unavailable" message (the server is fake). All images show only the tests' fake data.
+
+**Why:** the screenshot table at the top of `README.md` still shows the old Live TV page,
+which no longer exists.
+
+**Plan:** the UI tests write screenshots to `android/app/build/screenshots`. Copy the
+current ones (home page `20_home`, `21_home_continue_watching`, guide
+`01_guide_opened`, movies grid `03_movies_grid`, movie detail `06_movie_detail`)
+into `docs/screenshots/`. Delete the ones no longer used, and update the table and its
+captions. Check that the images contain only the tests' fake data.
+
+**Done when:** the README shows the current app.
+
+## 36. Fill in missing guide data by matching channel names `[x]`
+
+**Done:** 2026-12-20. Commit "Match channels to the TV guide by name" (8c99e27). `GuideMatcher` (core:domain) plus a `guide_matches` table (database version 3, `MIGRATION_2_3`). Matching runs inside the guide import (no extra download) and re-applies stored links after a sync. The manual picker (plan step 4) moved to item 42. **Still to do:** record before/after coverage on the TV (the log line "Guide: matched N of M channels…").
+
+**Why:** many channels show "No guide information" because the provider doesn't link them to
+a guide entry. In the owner's catalog, 49,448 of 57,852 channels (85%) have no
+`epg_channel_id` (checked December 2026; many sit in hidden categories, so count the visible
+ones first). Better coverage helps the guide, On now, the channel banner, guide search
+(item 28) and "Coming up for you" (item 29).
+
+**What we know:**
+- `EpgRepository.import` streams the provider's XMLTV feed and keeps programmes only for
+  `wantedChannelIds`: the guide ids of visible channels and favourites. Channels without
+  an id are never considered.
+- `XmltvParser` already reads each feed channel's id, first `display-name` and icon
+  (`XmltvChannel`).
+
+**Plan:**
+1. During import, also collect the feed's channel list (id, display name). It's small next
+   to the programmes.
+2. Match visible channels that have no guide id (or an id missing from the feed) by name: a
+   pure `core:domain` rule that normalises both sides. Drop country tags ("UK:", "UK |"),
+   quality tags (HD/FHD/4K/ᴴᴰ, reusing `QualityDedupe`), "RAW" and punctuation, then
+   compare exactly, with a token-based fallback. Match only when exactly one feed channel
+   fits; never guess between two.
+3. Store matches in a new table (`guide_matches`: account, stream id → guide id, source
+   auto/manual; Room migration), and treat them like provider ids when importing and in
+   `nowNext`/`programmes`.
+4. In the guide, hold OK or ☰ on a channel → **Guide data…** shows the current match, lets the
+   user pick another feed channel from a search list, or turn it off. Manual choices always
+   win and survive syncs.
+5. Log the result: "Guide: matched N of M channels without guide ids".
+
+**Done when:** unit tests cover the name normalisation and the ambiguity rules, and on the TV
+noticeably more visible channels show programmes. Record the before and after counts here.
+
+## 37. Faster channel changes `[ ]`
+
+**Why:** how quickly a channel starts is what makes live TV feel good or sluggish.
+
+**What we know:** the player uses ExoPlayer's default `LoadControl` (no custom buffer
+settings in `PlayerViewModel`). By default it waits for a few seconds of buffered video
+before starting. The log records each start: "Ready to play after N ms" (`JbosLog`, tag
+Player).
+
+**Plan:**
+1. Measure first: collect "Ready to play" times for 20 or so channel changes on the TV
+   (ask before installing a build).
+2. For live TV, use a `DefaultLoadControl` that starts sooner, e.g.
+   `bufferForPlaybackMs` ≈ 500–1000 ms, and a moderate rebuffer threshold so a stall
+   doesn't restart too eagerly. Keep the defaults for movies and episodes, where a larger
+   buffer avoids stutter. The player is built once per screen, so either pick the control
+   by `route.kind` or use settings that suit both.
+3. Look at other delays on the way: the 350 ms zap debounce in `zap()` (fine for rapid
+   presses, but a single press could tune at once), and `.ts` vs `.m3u8` (the Settings
+   live format) for start time.
+4. Measure again, and record the before and after medians here.
+
+**Done when:** the median channel start time is measurably lower on the TV, with no increase
+in rebuffering during normal viewing.
+
+## 38. Live preview in the guide `[ ]`
+
+**Why:** to see what's on before committing, like a cable box guide.
+
+**Plan:**
+- After focus rests on a guide row for about 1 s, play that channel muted (or with sound,
+  decide when building) in a small 16:9 window in the guide's top-right, where the info
+  panel's empty space is. Moving on cancels it, and a new rest starts the next one.
+- The 2018 Stick can only decode one video at a time. Use **one** player, owned somewhere
+  that outlives the guide→player navigation (e.g. a shared app-level holder), so OK hands
+  the playing stream over to full screen without restarting. Release it when leaving the
+  guide without playing.
+- Respect the provider's connection limit: the preview counts as a stream. Never run two at
+  once.
+- A setting can turn previews off. It depends on item 37 to feel quick.
+
+**Open questions:** sound on or off in the preview. How the hand-over works with
+`PlayerViewModel` owning its `ExoPlayer` (that needs a refactor).
+
+**Done when:** resting on a channel previews it within about 2 s, and OK goes full screen
+without a visible restart.
+
+## 39. Clear "too many devices" message `[ ]`
+
+**Why:** when the account's connection limit is reached, the provider refuses the stream, and
+the app shows a generic error.
+
+**What we know:** `AccountStatus` has `activeConnections` and `maxConnections` (from
+`player_api.php`). `PlaybackErrors.describe` turns playback errors into messages.
+
+**Plan:**
+- When a stream fails with an HTTP error typical of the limit (often 403, 458, 509 or a
+  closed connection; check what this provider actually returns), refresh the account
+  status. If active ≥ max, show: "Your account is already streaming on another device
+  (1 of 1). Stop it there, then press Retry."
+- Settings → Account shows "Streams in use: 1 of 2".
+- Make the message decision a pure function and unit-test it.
+
+**Done when:** a refused stream with a full connection count shows the clear message.
+Reproduce it on the TV by playing on a second device, with the owner's OK.
+
+## 40. Navigation sounds and polish `[ ]`
+
+**Why:** small touches make the app feel finished, like the Fire TV's own menus.
+
+**Plan:**
+- Soft click sounds when moving focus and selecting, using the system's sound effects
+  (`View.playSoundEffect` / `AudioManager.playSoundEffect`, which respect the device's
+  own sound setting), or short bundled sounds. Settings has an on/off switch.
+- Smoother transitions between screens (fade or slide in the NavHost), and between the
+  home page and sections. Keep animations light; check frame rate on the Stick.
+- Keep this cheap: no sound while scrolling fast, and no sounds in the player.
+
+**Done when:** moving around makes subtle sounds (switchable off), and screen changes animate
+smoothly on the TV.
+
+## 41. Match the TV's refresh rate to the content `[ ]`
+
+**Why:** UK broadcasts are 50 frames per second (25 fps for some films and dramas), but the
+Fire TV usually outputs 60 Hz. Showing 50 fps on a 60 Hz display causes judder, most visible
+on sport and slow camera pans. Switching the display to 50 Hz while such content plays
+removes it.
+
+**What we know:**
+- The device is Android 7.1 (API 25). `Surface.setFrameRate` and Media3's
+  `setVideoChangeFrameRateStrategy` need API 30, so they don't apply. On API 23+, an app can
+  request a display mode with `WindowManager.LayoutParams.preferredDisplayModeId`, choosing
+  from `Display.getSupportedModes()`. Amazon's developer docs describe this for Fire TV.
+  Whether this Stick and Fire OS version honour it, and what the owner's TV supports, must be
+  tested on the device first.
+- Fire OS also has its own "Match original frame rate" display setting. Check how it
+  interacts with an app's request.
+- The content's frame rate comes from ExoPlayer's `videoFormat.frameRate` (often missing
+  for live TS streams; then estimate from decoder output timestamps, or skip switching).
+  `logVideoFormat` in `PlayerViewModel` already reads the format.
+
+**Plan:**
+1. Spike on the TV: log `getSupportedModes()`, request a 50 Hz mode at the current
+   resolution, and confirm the TV switches (the TV's info banner, or `dumpsys display`).
+   Record the findings here.
+2. In the player, once the frame rate is known, pick the supported mode with the same
+   resolution whose refresh rate is an exact multiple (25/50 → 50 Hz, 24/23.976 → 24 Hz if
+   offered, 30/60 → 60 Hz). Request it only when it differs from the current mode. A pure
+   function chooses the mode; unit-test it.
+3. Restore the original mode when leaving the player. Avoid switching back and forth when
+   zapping between channels with the same rate, since each switch blanks the TV for a
+   second or two.
+4. Settings → Playback: **Match frame rate** on/off (default on if the spike works). Log each
+   switch ("Display: 60 Hz → 50 Hz for 50 fps").
+
+**Open questions:** whether to switch for live TV at all, if the frame rate is often unknown
+for live streams (measure on real channels). How long the TV takes to switch.
+
+**Done when:** a 50 fps channel plays with the TV at 50 Hz and no judder, leaving the player
+returns to the previous mode, and zapping between 50 fps channels doesn't re-switch.
+
+## 42. Pick a channel's guide data by hand `[ ]`
+
+**Why:** automatic matching (item 36) only links unambiguous names. Some channels need a
+person to choose ("BBC One" when the feed has both "BBC One" and "BBC One HD"), and a wrong
+link needs a way to switch off.
+
+**What we know:** links live in `guide_matches` with a `manual` flag. Automatic matching
+never overrides a manual row (`EpgRepository.importFeed`). The import collects the feed's
+channels (`feedChannels`) but doesn't store them.
+
+**Plan:**
+- Store the feed's channel list (id and display name) during import: a small table, or a
+  file in the app's cache, refreshed with each guide update.
+- In the guide, hold OK or ☰ on a channel → **Guide data…**: shows the current link (the
+  provider's own, automatic or manual), a search box over the feed's channels, and **No guide
+  data**. Picking writes a manual row and sets the channel's guide id at once. "No guide
+  data" is stored as a manual row with an empty guide id that blocks matching.
+- Repeat the guide import (or load that channel's programmes) so the result shows straight
+  away.
+
+**Done when:** a manually linked channel shows the chosen channel's programmes and keeps
+them after a sync and a guide update.
+
+---
+
+## Ideas (not agreed yet)
+
+From the December 2026 reviews. Agreed items were moved above, so the gaps in the numbering
+are intentional.
+
+- **6. Sleep timer:** stop playback after 30/60/90 minutes or at the end of the episode.
+- **7. Programme reminders:** hold OK on a future programme in the guide to get a reminder
+  when it starts, with an option to switch to it.
+- ~~**9. PIN lock**~~ `[-]`: dropped. The owner doesn't want PINs.
+- **11. Self-update for the release app:** check a download location the owner controls and
+  offer "Update available" using Android's install prompt, so updates don't need adb.
+- **12. Backup and restore:** export and import favourites, hidden categories and learned
+  markers, for a reinstall or a new device.
+- **Larger text setting:** a text size option for reading from across the room.
+
+## Done
+
+Built on `feature/favourites-categories` (not merged yet), newest first:
+
+- Skip intro and a Next episode pop-up, learned per show (bfd9a0b). Not yet installed on the TV.
+- Home page recent rows show each title once (4c09321)
+- Home page; the TV guide replaces the Live TV tab; "N min left" (7136746)
+- Skipping rework: growing Left/Right skips, Rewind/Fast-forward scanning (e937b87, 933f365)
+- Subtitles for movies, episodes and live TV (45ef4ea)
+- Fix for the "Release should only be called once" crash (95d3baa)
+- TV guide, series, search, duplicate-category controls, favourites, category manager

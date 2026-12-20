@@ -24,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
+import dev.jbos.tv.ui.common.FocusMemory
+import dev.jbos.tv.ui.common.restoreFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -62,7 +64,8 @@ fun PivotScroll(pivot: Dp, fraction: Float = 0f, content: @Composable () -> Unit
 
 /**
  * A titled horizontal row of cards with pivot scrolling. Re-entering the row returns to the card
- * you left ([focusRestorer]); [fallback] is where focus lands the first time.
+ * you left: give each card `Modifier.rememberedFocus(memory, key)`. [fallback] is where focus
+ * lands the first time. (FocusMemory, not focusRestorer, which can crash lazy lists.)
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -72,6 +75,7 @@ fun JbosRow(
     state: LazyListState = rememberLazyListState(),
     startPadding: Dp = JbosSpacing.XL,
     fallback: () -> FocusRequester = { FocusRequester.Default },
+    memory: FocusMemory = rememberFocusMemory(),
     content: LazyListScope.() -> Unit,
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -81,7 +85,7 @@ fun JbosRow(
         PivotScroll(pivot = startPadding) {
             LazyRow(
                 state = state,
-                modifier = Modifier.fillMaxWidth().focusRestorer { fallback() },
+                modifier = Modifier.fillMaxWidth().restoreFocus(memory, fallback),
                 // Vertical padding leaves room for the focus lift and scale.
                 contentPadding = PaddingValues(start = startPadding, end = JbosSpacing.SafeHorizontal, top = 14.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
@@ -100,6 +104,8 @@ fun ListItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    /** Holding Select. */
+    onLongClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -107,6 +113,7 @@ fun ListItem(
     val p = focusProgress(focused)
     Surface(
         onClick = onClick,
+        onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p, JbosShapes.Row),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),

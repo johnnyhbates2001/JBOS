@@ -1,14 +1,15 @@
 package dev.jbos.tv.ui.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,21 +23,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Text
 import dev.jbos.domain.Channel
+import dev.jbos.domain.ContinueItem
 import dev.jbos.domain.Movie
-import dev.jbos.domain.Programme
+import dev.jbos.domain.NowNext
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.Format
+import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
+import dev.jbos.tv.ui.common.ToastHost
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
+import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.rememberEntryFocus
+import dev.jbos.tv.ui.common.rememberFocusMemory
+import dev.jbos.tv.ui.common.rememberToastState
+import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.components.AppTile
 import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.ChannelTile
@@ -47,14 +63,17 @@ import dev.jbos.tv.ui.components.JbosRow
 import dev.jbos.tv.ui.components.LandscapeCard
 import dev.jbos.tv.ui.components.LivePreviewTile
 import dev.jbos.tv.ui.components.PosterCard
+import dev.jbos.tv.ui.nav.PlayerRoute
 import dev.jbos.tv.ui.player.LivePreviewVideo
 import dev.jbos.tv.ui.player.PreviewWhenSettled
 import dev.jbos.tv.ui.player.rememberLivePreview
 import dev.jbos.tv.ui.shell.LocalBackdrop
 import dev.jbos.tv.ui.theme.JbosMotion
+import dev.jbos.tv.ui.theme.JbosPalette
+import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.Alignment
+import dev.jbos.tv.ui.theme.JbosType
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Columns don't scroll to the focused child: Home scrolls whole rows to the top itself. */
@@ -64,13 +83,14 @@ private object NoBringIntoView : BringIntoViewSpec {
 }
 
 /**
- * Home: films and series first. A featured film, Continue watching, Live now (a small preview of
- * the last channel, then favourites), Recently added and the apps row. Rows without data are
- * left out.
+ * Home: a featured film, Continue watching, Live now (the last channel as a small preview, then
+ * favourite channels), Recent channels, recently added movies and TV shows, and the apps row.
+ * Rows without data are left out.
  *
- * Focus: initial focus is the first Continue watching card, else the banner's Play. Up/Down
- * move between rows and the focused row scrolls to the top; each row remembers its card.
- * Returning from the player or details puts focus back on the item you left.
+ * Focus: initial focus is the first Continue watching card, else the banner's Play. Up/Down move
+ * between rows and the focused row scrolls to the top; each row remembers its card. Returning from
+ * the player or details puts focus back on the item you left. ▶ anywhere resumes the first
+ * Continue watching item; holding OK (or ☰) on a Continue watching or recent item removes it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,46 +100,71 @@ fun HomeScreen(
     restoreKey: Int,
     onFocusRestored: () -> Unit,
     beforeLeave: () -> Unit,
+    onPlay: (PlayerRoute) -> Unit,
     onOpenMovie: (Movie) -> Unit,
-    onPlayMovie: (Movie, Long) -> Unit,
-    onPlayChannel: (Channel) -> Unit,
+    onOpenSeries: (Long) -> Unit,
 ) {
-    val vm = jbosViewModel { HomeViewModel(catalogRepository, libraryRepository, epgRepository, settingsStore, InstalledApps(app)) }
+    val vm = jbosViewModel {
+        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app))
+    }
+    val loaded by vm.continueWatching.collectAsStateWithLifecycle()
     val featured by vm.featured.collectAsStateWithLifecycle()
-    val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
-    val liveNow by vm.liveNow.collectAsStateWithLifecycle()
-    val onNow by vm.onNow.collectAsStateWithLifecycle()
-    val recentlyAdded by vm.recentlyAdded.collectAsStateWithLifecycle()
+    val ready by vm.ready.collectAsStateWithLifecycle()
+    val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
+    val recentChannels by vm.recentChannels.collectAsStateWithLifecycle()
+    val failed by vm.failedChannelIds.collectAsStateWithLifecycle()
+    val nowNext by vm.nowNext.collectAsStateWithLifecycle()
+    val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
+    val recentSeries by vm.recentSeries.collectAsStateWithLifecycle()
     val apps by vm.installedApps.collectAsStateWithLifecycle()
     val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
-    val ready by vm.ready.collectAsStateWithLifecycle()
+    val warning by vm.accountWarning.collectAsStateWithLifecycle()
+    val container = LocalAppContainer.current
     val setBackdrop = LocalBackdrop.current
+    val focusManager = LocalFocusManager.current
+    val toast = rememberToastState()
+    val scope = rememberCoroutineScope()
+
+    // Keep the TV guide fresh, and fetch series for catalogs synced before series support.
+    // Offline, this waits until the connection is back.
+    LaunchedEffect(Unit) {
+        container.networkMonitor.online.first { it }
+        container.epgRepository.refreshIfStale()
+        container.syncManager.syncSeriesIfMissing()
+    }
+
+    val items = loaded.orEmpty()
+    // The last channel is Live now's preview; films and shows are Continue watching.
+    val lastChannel = items.filterIsInstance<ContinueItem.LiveChannel>().firstOrNull()?.channel
+    val continueItems = items.filterNot { it is ContinueItem.LiveChannel }
+    val liveTiles = favourites.filter { it.id != lastChannel?.id }
 
     val preview = rememberLivePreview()
     var previewFocused by remember { mutableStateOf(false) }
     var previewUrl by remember { mutableStateOf<String?>(null) }
-    val previewChannel = liveNow.preview
-    LaunchedEffect(previewChannel?.id, previewFocused, previewsOn) {
-        previewUrl = if (previewChannel != null && previewFocused && previewsOn) {
-            runCatching { vm.streamUrl(previewChannel) }.getOrNull()
+    LaunchedEffect(lastChannel?.id, previewFocused, previewsOn) {
+        previewUrl = if (lastChannel != null && previewFocused && previewsOn) {
+            runCatching { vm.streamUrl(lastChannel) }.getOrNull()
         } else null
     }
     PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
 
     // Every focusable item's key, in screen order. The first is where focus lands by default.
     val keys = buildList {
-        continueWatching.forEach { add("cw:${it.movie.id}") }
+        continueItems.forEach { add("continue:${it.key}") }
         featured?.let { add("feature:play"); add("feature:details") }
-        previewChannel?.let { add("live:preview") }
-        liveNow.tiles.forEach { add("live:${it.id}") }
-        recentlyAdded.forEach { add("new:${it.id}") }
+        lastChannel?.let { add("live:preview") }
+        liveTiles.forEach { add("fav:${it.id}") }
+        recentChannels.forEach { add("recent:${it.id}") }
+        recentMovies.forEach { add("movie:${it.id}") }
+        recentSeries.forEach { add("series:${it.id}") }
         apps.forEach { add("app:${it.packageName}") }
     }
-    if (!ready) return
+    if (loaded == null || !ready) return
     if (keys.isEmpty()) {
         return MessageState(
             title = "Welcome to JBOS",
-            message = "Films you start, channels you watch and your favourites will gather here. Pick Live TV or Movies to begin.",
+            message = "Films you start, channels you watch and your favourites will gather here. Pick Live, Movies or Series to begin.",
         )
     }
     val current = vm.lastFocusedKey?.takeIf { it in keys } ?: keys.first()
@@ -146,6 +191,15 @@ fun HomeScreen(
         preview.stop() // free the provider connection before the player opens
         previewUrl = null
     }
+    val open: (ContinueItem) -> Unit = { item ->
+        scope.launch {
+            leave()
+            when (val t = vm.target(item)) {
+                is HomeTarget.Play -> onPlay(t.route)
+                is HomeTarget.OpenSeries -> onOpenSeries(t.seriesId)
+            }
+        }
+    }
 
     LaunchedEffect(restoreFocus, restoreKey) {
         if (!restoreFocus) return@LaunchedEffect
@@ -155,13 +209,14 @@ fun HomeScreen(
     }
 
     val scroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
     val rowTops = remember { mutableStateMapOf<String, Int>() }
     // The banner and the row just below it share the first screen; later rows scroll to the top.
     val firstRow = listOfNotNull(
-        "cw".takeIf { continueWatching.isNotEmpty() },
-        "live".takeIf { !liveNow.isEmpty },
-        "new".takeIf { recentlyAdded.isNotEmpty() },
+        "continue".takeIf { continueItems.isNotEmpty() },
+        "live".takeIf { lastChannel != null || liveTiles.isNotEmpty() },
+        "recent".takeIf { recentChannels.isNotEmpty() },
+        "movies".takeIf { recentMovies.isNotEmpty() },
+        "series".takeIf { recentSeries.isNotEmpty() },
         "apps".takeIf { apps.isNotEmpty() },
     ).firstOrNull()
     fun Modifier.homeRow(id: String): Modifier = this
@@ -173,132 +228,308 @@ fun HomeScreen(
             }
         }
 
-    CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical + 120.dp),
-            verticalArrangement = Arrangement.spacedBy(JbosSpacing.RowGap),
-        ) {
-            featured?.let { f ->
-                val art = f.details?.backdropUrl ?: f.movie.posterUrl
-                val meta = listOfNotNull(
-                    (f.details?.year ?: f.movie.year)?.toString(),
-                    f.details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
-                    f.details?.genre,
-                ).joinToString("  ·  ").ifEmpty { null }
-                FeatureBanner(
-                    title = f.details?.title ?: f.movie.name,
-                    imageUrl = art,
-                    kicker = "New film",
-                    meta = meta,
-                    description = f.details?.plot,
-                    modifier = Modifier
-                        .homeRow("feature")
-                        .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
-                ) {
-                    JbosButton(
-                        text = "Play",
-                        icon = JbosIcons.Play,
-                        primary = true,
-                        onClick = { leave(); onPlayMovie(f.movie, 0) },
-                        modifier = Modifier.homeItem("feature:play") { setBackdrop(art) },
-                    )
-                    JbosButton(
-                        text = "Details",
-                        icon = JbosIcons.Info,
-                        onClick = { leave(); onOpenMovie(f.movie) },
-                        modifier = Modifier.homeItem("feature:details") { setBackdrop(art) },
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Quick resume: ▶ anywhere on Home carries on with the first Continue watching item.
+            .onPreviewKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                val isPlay = code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                if (!isPlay) return@onPreviewKeyEvent false
+                val first = items.firstOrNull() ?: return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) open(first)
+                true
+            },
+    ) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoBringIntoView) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical + 120.dp),
+                verticalArrangement = Arrangement.spacedBy(JbosSpacing.RowGap),
+            ) {
+                warning?.let { text ->
+                    Text(
+                        "⚠  $text",
+                        style = JbosType.BodyStrong,
+                        color = JbosPalette.Error,
+                        modifier = Modifier
+                            .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal)
+                            .background(JbosPalette.Error.copy(alpha = 0.12f), JbosShapes.Row)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
                 }
-            }
 
-            if (continueWatching.isNotEmpty()) {
-                val first = firstOf("cw")
-                JbosRow("Continue watching", Modifier.homeRow("cw"), fallback = { first.orDefault() }) {
-                    itemsIndexed(continueWatching, key = { _, it -> it.movie.id }) { i, item ->
-                        LandscapeCard(
-                            title = item.movie.name,
-                            imageUrl = item.movie.posterUrl,
-                            subtitle = "${Format.duration((item.remainingMs / 1000).toInt())} left",
-                            progress = item.progress,
-                            onClick = { leave(); onPlayMovie(item.movie, item.positionMs) },
-                            modifier = Modifier.homeItem("cw:${item.movie.id}", first.takeIf { i == 0 }) { setBackdrop(item.movie.posterUrl) },
+                featured?.let { f ->
+                    val art = f.details?.backdropUrl ?: f.movie.posterUrl
+                    val meta = listOfNotNull(
+                        (f.details?.year ?: f.movie.year)?.toString(),
+                        f.details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
+                        f.details?.genre,
+                    ).joinToString("  ·  ").ifEmpty { null }
+                    FeatureBanner(
+                        title = f.details?.title ?: f.movie.name,
+                        imageUrl = art,
+                        kicker = "New film",
+                        meta = meta,
+                        description = f.details?.plot,
+                        modifier = Modifier
+                            .homeRow("feature")
+                            .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
+                    ) {
+                        JbosButton(
+                            text = "Play",
+                            icon = JbosIcons.Play,
+                            primary = true,
+                            onClick = { leave(); onPlay(vm.movieRoute(f.movie)) },
+                            modifier = Modifier.homeItem("feature:play") { setBackdrop(art) },
+                        )
+                        JbosButton(
+                            text = "Details",
+                            icon = JbosIcons.Info,
+                            onClick = { leave(); onOpenMovie(f.movie) },
+                            modifier = Modifier.homeItem("feature:details") { setBackdrop(art) },
                         )
                     }
                 }
-            }
 
-            if (!liveNow.isEmpty) {
-                val first = firstOf("live")
-                JbosRow("Live now", Modifier.homeRow("live"), fallback = { first.orDefault() }) {
-                    previewChannel?.let { channel ->
-                        item(key = "preview") {
-                            val now = onNow[channel.id]
-                            LivePreviewTile(
-                                channelName = channel.name,
-                                nowTitle = now?.title,
-                                nowProgress = now?.progress(),
-                                onClick = { leave(); onPlayChannel(channel) },
-                                onFocusChanged = { previewFocused = it },
-                                width = 240.dp,
-                                modifier = Modifier.homeItem("live:preview", first) { setBackdrop(null) },
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 96.dp, height = 60.dp))
-                                    LivePreviewVideo(preview)
+                if (continueItems.isNotEmpty()) {
+                    val first = firstOf("continue")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Continue watching", Modifier.homeRow("continue"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(continueItems, key = { _, it -> it.key }) { i, item ->
+                            val remove = {
+                                // The card is about to disappear: move focus off it first.
+                                when {
+                                    i < continueItems.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                    i > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                    else -> focusManager.moveFocus(FocusDirection.Down)
+                                }
+                                vm.remove(item)
+                                toast.show("Removed ${continueTitle(item)} from Continue watching")
+                            }
+                            ContinueCard(
+                                item = item,
+                                onClick = { open(item) },
+                                onLongClick = remove,
+                                modifier = Modifier
+                                    .onMenuKey(remove)
+                                    .rememberedFocus(memory, item.key)
+                                    .homeItem("continue:${item.key}", first.takeIf { i == 0 }) { setBackdrop(continueArt(item)) },
+                            )
+                        }
+                    }
+                }
+
+                if (lastChannel != null || liveTiles.isNotEmpty()) {
+                    val first = firstOf("live")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Live now", Modifier.homeRow("live"), fallback = { first.orDefault() }, memory = memory) {
+                        lastChannel?.let { channel ->
+                            item(key = "preview") {
+                                val now = channel.epgChannelId?.let { nowNext[it] }?.now
+                                val forget = {
+                                    focusManager.moveFocus(FocusDirection.Right)
+                                    vm.remove(ContinueItem.LiveChannel(channel, 0))
+                                    toast.show("Removed ${channel.name} from Continue watching")
+                                }
+                                LivePreviewTile(
+                                    channelName = channel.name,
+                                    nowTitle = if (channel.id in failed) "✕ Didn't play last time" else now?.title,
+                                    nowProgress = now?.progressAt(System.currentTimeMillis()),
+                                    onClick = { leave(); onPlay(vm.recentRoute(channel)) },
+                                    onLongClick = forget,
+                                    onFocusChanged = { previewFocused = it },
+                                    width = 240.dp,
+                                    modifier = Modifier
+                                        .onMenuKey(forget)
+                                        .rememberedFocus(memory, "preview")
+                                        .homeItem("live:preview", first) { setBackdrop(null) },
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 96.dp, height = 60.dp))
+                                        LivePreviewVideo(preview)
+                                    }
                                 }
                             }
                         }
-                    }
-                    itemsIndexed(liveNow.tiles, key = { _, it -> it.id }) { i, channel ->
-                        val now = onNow[channel.id]
-                        ChannelTile(
-                            name = channel.name,
-                            logoUrl = channel.logoUrl,
-                            number = channel.number,
-                            nowTitle = now?.title,
-                            nowProgress = now?.progress(),
-                            onClick = { leave(); onPlayChannel(channel) },
-                            modifier = Modifier.homeItem("live:${channel.id}", first.takeIf { i == 0 && previewChannel == null }) { setBackdrop(null) },
-                        )
-                    }
-                }
-            }
-
-            if (recentlyAdded.isNotEmpty()) {
-                val first = firstOf("new")
-                JbosRow("Recently added", Modifier.homeRow("new"), fallback = { first.orDefault() }) {
-                    itemsIndexed(recentlyAdded, key = { _, it -> it.id }) { i, movie ->
-                        PosterCard(
-                            title = movie.name,
-                            imageUrl = movie.posterUrl,
-                            width = 128.dp,
-                            onClick = { leave(); onOpenMovie(movie) },
-                            modifier = Modifier.homeItem("new:${movie.id}", first.takeIf { i == 0 }) { setBackdrop(movie.posterUrl) },
-                        )
+                        itemsIndexed(liveTiles, key = { _, it -> it.id }) { i, channel ->
+                            ChannelCard(
+                                channel = channel,
+                                nowNext = channel.epgChannelId?.let { nowNext[it] },
+                                notWorking = channel.id in failed,
+                                onClick = { leave(); onPlay(vm.favouriteRoute(channel)) },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, channel.id)
+                                    .homeItem("fav:${channel.id}", first.takeIf { i == 0 && lastChannel == null }) { setBackdrop(null) },
+                            )
+                        }
                     }
                 }
-            }
 
-            if (apps.isNotEmpty()) {
-                val first = firstOf("apps")
-                JbosRow("Apps", Modifier.homeRow("apps"), fallback = { first.orDefault() }) {
-                    itemsIndexed(apps, key = { _, it -> it.packageName }) { i, app ->
-                        AppTile(
-                            label = app.label,
-                            banner = app.banner,
-                            icon = JbosIcons.Apps,
-                            onClick = { vm.launchApp(app.packageName) },
-                            modifier = Modifier.homeItem("app:${app.packageName}", first.takeIf { i == 0 }) { setBackdrop(null) },
-                        )
+                if (recentChannels.isNotEmpty()) {
+                    val first = firstOf("recent")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Recent channels", Modifier.homeRow("recent"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(recentChannels, key = { _, it -> it.id }) { i, channel ->
+                            val remove = {
+                                // The card is about to go: move focus to a neighbour first.
+                                when {
+                                    i < recentChannels.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                    i > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                    else -> focusManager.moveFocus(FocusDirection.Up)
+                                }
+                                vm.removeRecent(channel)
+                                toast.show("Removed ${channel.name} from Recent channels")
+                            }
+                            ChannelCard(
+                                channel = channel,
+                                nowNext = channel.epgChannelId?.let { nowNext[it] },
+                                notWorking = channel.id in failed,
+                                onClick = { leave(); onPlay(vm.recentRoute(channel)) },
+                                onLongClick = remove,
+                                modifier = Modifier
+                                    .onMenuKey(remove)
+                                    .rememberedFocus(memory, channel.id)
+                                    .homeItem("recent:${channel.id}", first.takeIf { i == 0 }) { setBackdrop(null) },
+                            )
+                        }
+                    }
+                }
+
+                if (recentMovies.isNotEmpty()) {
+                    val first = firstOf("movies")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Recently added movies", Modifier.homeRow("movies"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(recentMovies, key = { _, it -> it.id }) { i, movie ->
+                            PosterCard(
+                                title = movie.name,
+                                imageUrl = movie.posterUrl,
+                                width = 128.dp,
+                                onClick = { leave(); onOpenMovie(movie) },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, movie.id)
+                                    .homeItem("movie:${movie.id}", first.takeIf { i == 0 }) { setBackdrop(movie.posterUrl) },
+                            )
+                        }
+                    }
+                }
+
+                if (recentSeries.isNotEmpty()) {
+                    val first = firstOf("series")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Recently updated TV shows", Modifier.homeRow("series"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(recentSeries, key = { _, it -> it.id }) { i, series ->
+                            PosterCard(
+                                title = series.name,
+                                imageUrl = series.posterUrl,
+                                width = 128.dp,
+                                onClick = { leave(); onOpenSeries(series.id) },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, series.id)
+                                    .homeItem("series:${series.id}", first.takeIf { i == 0 }) { setBackdrop(series.posterUrl) },
+                            )
+                        }
+                    }
+                }
+
+                if (apps.isNotEmpty()) {
+                    val first = firstOf("apps")
+                    val memory = rememberFocusMemory()
+                    JbosRow("Apps", Modifier.homeRow("apps"), fallback = { first.orDefault() }, memory = memory) {
+                        itemsIndexed(apps, key = { _, it -> it.packageName }) { i, app ->
+                            AppTile(
+                                label = app.label,
+                                banner = app.banner,
+                                icon = JbosIcons.Apps,
+                                onClick = { vm.launchApp(app.packageName) },
+                                modifier = Modifier
+                                    .rememberedFocus(memory, app.packageName)
+                                    .homeItem("app:${app.packageName}", first.takeIf { i == 0 }) { setBackdrop(null) },
+                            )
+                        }
                     }
                 }
             }
         }
+        ToastHost(toast)
     }
 }
 
-private fun Programme.progress(nowMs: Long = System.currentTimeMillis()): Float =
-    if (stopEpochMs > startEpochMs) ((nowMs - startEpochMs).toFloat() / (stopEpochMs - startEpochMs)).coerceIn(0f, 1f) else 0f
+private fun continueTitle(item: ContinueItem): String = when (item) {
+    is ContinueItem.LiveChannel -> item.channel.name
+    is ContinueItem.MovieItem -> item.movie.name
+    is ContinueItem.SeriesItem -> item.series.name
+}
+
+private fun continueArt(item: ContinueItem): String? = when (item) {
+    is ContinueItem.LiveChannel -> null
+    is ContinueItem.MovieItem -> item.movie.posterUrl
+    is ContinueItem.SeriesItem -> item.series.posterUrl
+}
+
+@Composable
+private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier) {
+    when (item) {
+        is ContinueItem.LiveChannel -> LandscapeCard(
+            title = item.channel.name,
+            imageUrl = item.channel.logoUrl,
+            subtitle = "Live",
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier,
+        )
+        is ContinueItem.MovieItem -> LandscapeCard(
+            title = item.movie.name,
+            imageUrl = item.movie.posterUrl,
+            subtitle = Format.timeLeft(item.resume.positionMs, item.resume.durationMs),
+            progress = item.resume.fraction,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier,
+        )
+        is ContinueItem.SeriesItem -> {
+            val p = item.progress
+            val code = p.episodeNumber?.let { "S${p.season} E$it" } ?: "Season ${p.season}"
+            val finished = p.resumePoint.fraction >= HomeViewModel.FINISHED_FRACTION
+            LandscapeCard(
+                title = item.series.name,
+                imageUrl = item.series.posterUrl,
+                subtitle = if (finished) "Next episode after $code" else "$code  ·  " + Format.timeLeft(p.positionMs, p.durationMs),
+                progress = if (finished) null else p.resumePoint.fraction,
+                onClick = onClick,
+                onLongClick = onLongClick,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+/** A favourite or recent channel: what's on now, faded with a note when it didn't play last time. */
+@Composable
+private fun ChannelCard(
+    channel: Channel,
+    nowNext: NowNext?,
+    notWorking: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val programme = nowNext?.now
+    ChannelTile(
+        name = channel.name,
+        logoUrl = channel.logoUrl,
+        number = channel.number,
+        nowTitle = when {
+            notWorking -> "✕ Didn't play last time"
+            programme != null -> "${Format.time(programme.startMs)}  ${programme.title}"
+            channel.epgChannelId.isNullOrBlank() -> "No guide information"
+            else -> "Nothing listed now"
+        },
+        nowProgress = programme?.progressAt(System.currentTimeMillis()),
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = if (notWorking) modifier.alpha(0.5f) else modifier,
+    )
+}

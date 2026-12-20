@@ -1,5 +1,6 @@
 package dev.jbos.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -77,6 +78,8 @@ data class FavoriteEntity(
     val contentType: String,
     val contentId: Long,
     val addedAtEpochMs: Long,
+    /** The user's order (lowest first). New favourites go to the end. */
+    @ColumnInfo(defaultValue = "0") val sortIndex: Int = 0,
 )
 
 /** Resume points for "continue watching". */
@@ -88,6 +91,23 @@ data class PlaybackPositionEntity(
     val positionMs: Long,
     val durationMs: Long,
     val updatedAtEpochMs: Long,
+)
+
+/** Live channels that failed to play, and when: greyed out (or hidden) until they play again or a week passes. */
+@Entity(tableName = "channel_failures", primaryKeys = ["accountId", "streamId"])
+data class ChannelFailureEntity(
+    val accountId: String,
+    val streamId: Long,
+    val failedAtEpochMs: Long,
+)
+
+/** Episodes the user has watched (to the end, or ticked by hand). Survives re-syncs. */
+@Entity(tableName = "watched_episodes", primaryKeys = ["accountId", "episodeId"])
+data class WatchedEpisodeEntity(
+    val accountId: String,
+    val episodeId: Long,
+    val seriesId: Long,
+    val watchedAtEpochMs: Long,
 )
 
 @Entity(
@@ -102,4 +122,57 @@ data class EpgProgrammeEntity(
     val stopEpochMs: Long,
     val title: String,
     val description: String?,
+)
+
+// ---- Added in schema version 2 ----
+
+@Entity(
+    tableName = "series",
+    primaryKeys = ["accountId", "seriesId"],
+    indices = [Index("accountId", "categoryId", "sortIndex")],
+)
+data class SeriesEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val name: String,
+    val normalizedName: String,
+    val coverUrl: String?,
+    val categoryId: String?,
+    val rating: Double?,
+    val lastModifiedEpochSec: Long?,
+    val year: Int?,
+    val plot: String?,
+    val genre: String?,
+    val sortIndex: Int,
+    val syncGen: Long,
+)
+
+/**
+ * Where the user is in each series: the last episode played and how far into it. One row per
+ * series, so "Continue watching" lists series, not individual episodes.
+ */
+@Entity(tableName = "series_progress", primaryKeys = ["accountId", "seriesId"])
+data class SeriesProgressEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val episodeId: Long,
+    val season: Int,
+    val episodeNum: Int?,
+    val episodeTitle: String,
+    val containerExtension: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAtEpochMs: Long,
+)
+
+/**
+ * A live channel linked to a TV guide channel by JBOS rather than by the provider (see
+ * GuideMatcher). [manual]: chosen by the user, which automatic matching never overrides.
+ */
+@Entity(tableName = "guide_matches", primaryKeys = ["accountId", "streamId"])
+data class GuideMatchEntity(
+    val accountId: String,
+    val streamId: Long,
+    val guideId: String,
+    val manual: Boolean,
 )

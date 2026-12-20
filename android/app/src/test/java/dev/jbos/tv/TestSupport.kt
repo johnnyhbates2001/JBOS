@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import dev.jbos.data.db.CategoryEntity
 import dev.jbos.data.db.EpgProgrammeEntity
+import dev.jbos.data.db.SeriesEntity
 import dev.jbos.data.db.LiveStreamEntity
 import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.store.StringCipher
@@ -48,6 +49,7 @@ fun seededContainer(): AppContainer = runBlocking {
             CategoryEntity(acc, "LIVE", "3", "Kids", null, 2, 1),
             CategoryEntity(acc, "MOVIE", "10", "Action", null, 0, 1),
             CategoryEntity(acc, "MOVIE", "11", "Comedy", null, 1, 1),
+            CategoryEntity(acc, "SERIES", "20", "Drama", null, 0, 1),
         ),
     )
     db.liveStreamDao().upsertAll(
@@ -59,25 +61,30 @@ fun seededContainer(): AppContainer = runBlocking {
             VodStreamEntity(acc, 5000L + i, "Action Movie $i (20${10 + i})", "action movie $i", null, "10", 6.5, 1_700_000_000L + i, 2010 + i, "mp4", i, 1)
         },
     )
-    // A little guide data for the first channels (the fake server can't serve any).
-    val now = System.currentTimeMillis()
-    val half = 30 * 60_000L
-    val slot = now - Math.floorMod(now, half)
-    db.epgDao().insertAll(
-        (1001L..1004L).flatMap { id ->
-            val shift = (id - 1001) * 10 * 60_000L
-            listOf(
-                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot - half + shift, stopEpochMs = slot + half + shift, title = "Morning Report ${id - 1000}", description = "Headlines, business and sport."),
-                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot + half + shift, stopEpochMs = slot + 3 * half + shift, title = "Panel Discussion", description = null),
-                EpgProgrammeEntity(accountId = acc, channelId = "s:$id", startEpochMs = slot + 3 * half + shift, stopEpochMs = slot + 5 * half + shift, title = "World Tonight", description = null),
-            )
-        },
+    db.seriesDao().upsertAll(
+        (1..3).map { i -> SeriesEntity(acc, 7000L + i, "Drama Series $i", "drama series $i", null, "20", 7.0, null, 2020 + i, null, null, i, 1) },
     )
+    // A small guide for News 1 and News 2, around the current time.
+    val now = System.currentTimeMillis()
+    db.epgDao().insertAll(
+        listOf(
+            EpgProgrammeEntity(accountId = acc, channelId = "news1.uk", startEpochMs = now - MIN * 10, stopEpochMs = now + MIN * 20, title = "Morning Bulletin", description = "The headlines."),
+            EpgProgrammeEntity(accountId = acc, channelId = "news1.uk", startEpochMs = now + MIN * 20, stopEpochMs = now + MIN * 50, title = "Weather Watch", description = null),
+            EpgProgrammeEntity(accountId = acc, channelId = "news2.uk", startEpochMs = now - MIN * 30, stopEpochMs = now + MIN * 60, title = "Business Hour", description = null),
+        ),
+    )
+    // Marks the guide as freshly downloaded, so Home doesn't try to fetch it from the fake server.
+    container.settingsStore.setEpgImportedAt(acc, now)
+    // DataStore outlives the test database: forget the last channel an earlier test played.
+    container.settingsStore.setLastChannel(acc, null, 0)
+    container.settingsStore.removeRecentChannel(acc, null)
     container
 }
 
+const val MIN = 60_000L
+
 private fun live(acc: String, id: Long, num: Int, name: String, cat: String, idx: Int) =
-    LiveStreamEntity(acc, id, num, name, name.lowercase(), null, cat, null, null, false, idx, 1)
+    LiveStreamEntity(acc, id, num, name, name.lowercase(), null, cat, if (id in 1001L..1002L) "news${id - 1000}.uk" else null, null, false, idx, 1)
 
 /** Text of the currently focused node (merged semantics), for readable assertions. */
 fun ComposeTestRule.focusedTexts(): List<String> =
@@ -88,7 +95,7 @@ fun ComposeTestRule.focusedTexts(): List<String> =
  * through the Activity exactly like a Fire TV remote's input. Back therefore also reaches the
  * OnBackPressedDispatcher.
  */
-fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: Int = 1) {
+fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: Int = 1, settleMs: Long = 150) {
     repeat(times) {
         runOnUiThread {
             val now = SystemClock.uptimeMillis()
@@ -98,7 +105,7 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.press(keyCode: Int, times: 
                 )
             }
         }
-        waitFor(150) { false } // let focus moves, scrolling and short delays settle
+        if (settleMs > 0) waitFor(settleMs) { false } // let focus moves, scrolling and short delays settle
     }
 }
 
@@ -154,3 +161,37 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.screenshot(name: String) {
     File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
+
+/**
+ * Shows the app shell (side rail and sections) opened at [section], with focus going into its
+ * content once it has loaded, as when you pick a section and press Right. Live channels are
+ * passed to [onPlayChannel] with the category to zap through.
+ */
+fun AndroidComposeTestRule<*, out ComponentActivity>.showSection(
+    container: AppContainer,
+    section: dev.jbos.tv.ui.shell.Section,
+    onPlayChannel: (channelId: Long, categoryId: String?) -> Unit = { _, _ -> },
+    onPlay: (dev.jbos.tv.ui.nav.PlayerRoute) -> Unit = {},
+    onOpenMovie: (dev.jbos.domain.Movie) -> Unit = {},
+    onOpenSeries: (Long) -> Unit = {},
+) {
+    setContent {
+        androidx.compose.runtime.CompositionLocalProvider(dev.jbos.tv.ui.common.LocalAppContainer provides container) {
+            dev.jbos.tv.ui.theme.JbosTheme {
+                dev.jbos.tv.ui.shell.AppShell(
+                    onPlay = { route ->
+                        if (route.kind == dev.jbos.tv.ui.nav.PlayerKind.LIVE) onPlayChannel(route.streamId, route.categoryId)
+                        onPlay(route)
+                    },
+                    onOpenMovie = onOpenMovie,
+                    onOpenSeries = onOpenSeries,
+                    onChangeAccount = {},
+                    onResync = {},
+                    onManageCategories = {},
+                    onSignedOut = {},
+                    initialSection = section,
+                )
+            }
+        }
+    }
+}

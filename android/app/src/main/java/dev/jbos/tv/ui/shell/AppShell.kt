@@ -23,10 +23,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
-import dev.jbos.domain.Channel
+import dev.jbos.domain.ContentType
 import dev.jbos.domain.Movie
+import dev.jbos.domain.Series
 import dev.jbos.tv.ui.common.EntryFocus
-import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.home.HomeScreen
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
@@ -34,8 +34,11 @@ import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.components.BlurredBackdrop
 import dev.jbos.tv.ui.components.SideRail
 import dev.jbos.tv.ui.components.clockTime
-import dev.jbos.tv.ui.live.LiveScreen
-import dev.jbos.tv.ui.movies.MoviesScreen
+import dev.jbos.tv.ui.guide.GuideScreen
+import dev.jbos.tv.ui.movies.PosterBrowserScreen
+import dev.jbos.tv.ui.nav.PlayerKind
+import dev.jbos.tv.ui.nav.PlayerRoute
+import dev.jbos.tv.ui.search.SearchScreen
 import dev.jbos.tv.ui.settings.SettingsScreen
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosType
@@ -68,14 +71,17 @@ class SectionContext(
  */
 @Composable
 fun AppShell(
-    onPlayChannel: (Channel) -> Unit,
+    onPlay: (PlayerRoute) -> Unit,
     onOpenMovie: (Movie) -> Unit,
-    onPlayMovie: (Movie, Long) -> Unit = { _, _ -> },
+    onOpenSeries: (Long) -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
+    onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
+    /** The section shown first (Home in the app; tests open others directly). */
+    initialSection: Section = Section.HOME,
 ) {
-    val vm = jbosViewModel { ShellViewModel() }
+    val vm = jbosViewModel { ShellViewModel(initialSection) }
     val sections = Section.entries
     val railRequesters = remember { sections.map { FocusRequester() } }
     var contentHasFocus by remember { mutableStateOf(false) }
@@ -92,14 +98,15 @@ fun AppShell(
 
     // Initial focus on each resume, unless the section is restoring its own focus: the selected
     // rail item at once, so something is always focused, then Home's first item as soon as its
-    // rows load (up to ~1.5 s), provided the user hasn't moved off Home or into it already.
+    // rows load (up to ~3 s), provided the user hasn't moved off Home or into it already.
     // Keyed only on the resume count.
     LaunchedEffect(vm.resumeCount) {
         if (vm.resumeCount > 0 && !vm.shouldRestoreContentFocus) {
             withFrameNanos { }
             if (!contentHasFocus) railFocus().tryRequestFocus()
-            val deadline = System.nanoTime() + 1_500_000_000L
-            while (vm.selected == Section.HOME && !contentHasFocus && System.nanoTime() < deadline) {
+            val deadline = System.nanoTime() + 3_000_000_000L
+            val enterInto = if (vm.resumeCount == 1) initialSection else Section.HOME
+            while (vm.selected == enterInto && !contentHasFocus && System.nanoTime() < deadline) {
                 if (contentEntry.tryFocus()) break
                 delay(50)
             }
@@ -136,7 +143,7 @@ fun AppShell(
                         onFocusRestored = { vm.onRestoreDone() },
                         beforeLeave = { vm.requestRestoreOnReturn() },
                     )
-                    SectionContent(vm.selected, ctx, onPlayChannel, onOpenMovie, onPlayMovie, onChangeAccount, onResync, onSignedOut)
+                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut)
 
                     // Safety net: if a section couldn't restore focus after we came back, use the rail.
                     LaunchedEffect(vm.resumeCount) {
@@ -158,11 +165,12 @@ fun AppShell(
 private fun SectionContent(
     section: Section,
     ctx: SectionContext,
-    onPlayChannel: (Channel) -> Unit,
+    onPlay: (PlayerRoute) -> Unit,
     onOpenMovie: (Movie) -> Unit,
-    onPlayMovie: (Movie, Long) -> Unit,
+    onOpenSeries: (Long) -> Unit,
     onChangeAccount: () -> Unit,
     onResync: () -> Unit,
+    onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
     when (section) {
@@ -172,36 +180,47 @@ private fun SectionContent(
             restoreKey = ctx.restoreKey,
             onFocusRestored = ctx.onFocusRestored,
             beforeLeave = ctx.beforeLeave,
+            onPlay = onPlay,
             onOpenMovie = onOpenMovie,
-            onPlayMovie = onPlayMovie,
-            onPlayChannel = onPlayChannel,
+            onOpenSeries = onOpenSeries,
         )
-        Section.LIVE -> LiveScreen(
+        Section.LIVE -> GuideScreen(
             entry = ctx.entry,
             restoreFocus = ctx.restoreFocus,
             restoreKey = ctx.restoreKey,
             onFocusRestored = ctx.onFocusRestored,
-            onPlay = { ctx.beforeLeave(); onPlayChannel(it) },
+            onPlay = { channel, categoryId ->
+                ctx.beforeLeave()
+                onPlay(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name))
+            },
         )
-        Section.MOVIES -> MoviesScreen(
+        Section.MOVIES -> PosterBrowserScreen(
+            type = ContentType.MOVIE,
             entry = ctx.entry,
             restoreFocus = ctx.restoreFocus,
             restoreKey = ctx.restoreKey,
             onFocusRestored = ctx.onFocusRestored,
-            onOpen = { ctx.beforeLeave(); onOpenMovie(it) },
+            onOpen = { item -> if (item is Movie) { ctx.beforeLeave(); onOpenMovie(item) } },
         )
-        Section.SERIES -> MessageState(
-            title = "Series are coming soon",
-            message = "Seasons and episodes arrive in the next phase. Live TV and Movies are ready now.",
+        Section.SERIES -> PosterBrowserScreen(
+            type = ContentType.SERIES,
+            entry = ctx.entry,
+            restoreFocus = ctx.restoreFocus,
+            restoreKey = ctx.restoreKey,
+            onFocusRestored = ctx.onFocusRestored,
+            onOpen = { item -> if (item is Series) { ctx.beforeLeave(); onOpenSeries(item.id) } },
         )
-        Section.SEARCH -> MessageState(
-            title = "Search is coming soon",
-            message = "Search across channels, films and series will live here.",
+        Section.SEARCH -> SearchScreen(
+            entry = ctx.entry,
+            onPlayChannel = { channel -> onPlay(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
+            onOpenMovie = onOpenMovie,
+            onOpenSeries = { onOpenSeries(it.id) },
         )
         Section.SETTINGS -> SettingsScreen(
             entry = ctx.entry,
             onChangeAccount = { ctx.beforeLeave(); onChangeAccount() },
             onResync = onResync,
+            onManageCategories = { ctx.beforeLeave(); onManageCategories(it) },
             onSignedOut = onSignedOut,
         )
     }
