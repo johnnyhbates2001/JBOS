@@ -79,7 +79,7 @@ fun SeriesDetailScreen(
     onOpenVersion: (Long) -> Unit = {},
 ) {
     var showVersions by remember { mutableStateOf(false) }
-    val vm = jbosViewModel(key = "series-$seriesId") { SeriesDetailViewModel(seriesId, catalogRepository, libraryRepository) }
+    val vm = jbosViewModel(key = "series-$seriesId") { SeriesDetailViewModel(seriesId, catalogRepository, libraryRepository, episodeGuide) }
     val state by vm.state.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
@@ -236,6 +236,19 @@ fun SeriesDetailScreen(
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                     )
                 }
+                // Episodes that have aired but this copy lacks (TODO 49).
+                val gap = selectedSeason?.let { state.gaps[it] }
+                if (gap != null) {
+                    Text(
+                        "${gap.have} of ${gap.aired} episodes here  ·  missing ${gap.missingLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = JbosPalette.Live,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    )
+                    state.gapCopies[gap.season]?.let { copy ->
+                        JbosButton(copy.text, onClick = { onOpenVersion(copy.seriesId) }, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
                 // A fresh list (and scroll position) per season.
                 key(selectedSeason) {
                     LazyColumn(
@@ -287,6 +300,22 @@ fun SeriesDetailScreen(
                                             Box(Modifier.fillMaxWidth(it.fraction).fillMaxHeight().background(JbosPalette.Text))
                                         }
                                     }
+                                }
+                            }
+                        }
+                        // The missing ones, greyed and not focusable.
+                        gap?.missing?.let { missing ->
+                            items(missing.size, key = { "missing-" + missing[it].number }) { i ->
+                                val m = missing[i]
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    Text(m.number.toString(), style = MaterialTheme.typography.titleSmall, color = JbosPalette.Tertiary, modifier = Modifier.width(56.dp))
+                                    Text(
+                                        (m.title ?: "Episode ${m.number}") + "  ·  not in this copy",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = JbosPalette.Tertiary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

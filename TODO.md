@@ -1088,7 +1088,22 @@ once each, with the other copies under Versions; and a film with several copies 
 search and its category, and Play starts the English copy without asking. Unit tests for the
 grouping and the pick.
 
-## 49. Spot missing episodes `[ ]`
+## 49. Spot missing episodes `[x]`
+
+**Done (commit "Spot missing episodes"):**
+- `TvmazeClient` (core:xtream) searches TVmaze by the show's plain title (`TitleDedupe.plainTitle`:
+  "EN - Rick and Morty (2013) (US)" → "Rick and Morty") and picks the show that premiered in
+  the title's year, then fetches its episodes. Nothing else is sent.
+- `MissingEpisodes` (core:domain) compares the seasons the provider has with the list: specials,
+  unaired episodes and seasons that don't fit (numbers past the list's end) are ignored.
+- `EpisodeGuideRepository` keeps each show's list for the life of the app. The series page
+  shows "5 of 10 episodes here · missing E6–E10", greyed rows for the missing episodes, and a
+  button to another copy (up to 3 checked) that has them.
+- Tests: `MissingEpisodesTest`, `TvmazeClientTest` (stored responses). Tests never reach TVmaze
+  (`AppContainer.episodeLookup` is replaced).
+
+**Not done:** the list isn't stored between runs, and it hasn't been checked on the TV yet with
+the Rick and Morty season that showed 5 episodes.
 
 **Why:** one Rick and Morty season showed only 5 episodes, though it has more. The app should
 say when a season looks incomplete, and ideally offer another copy that has them.

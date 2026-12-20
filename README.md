@@ -124,6 +124,10 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Search, Favourites and Continue watching show each film once too.
 - **TV Shows.** The same: each show appears once (Rick and Morty, not nine Rick and Mortys),
   with the other copies under **Other versions** on its page.
+- **Missing episodes.** A show's page compares each season with TVmaze's episode list (only
+  the show's title and year are sent). A season missing aired episodes says "5 of 10 episodes
+  here · missing E6–E10", lists the missing ones greyed out, and offers another copy that
+  has them ("E6–E10 are in the EN copy"). Specials and episodes not aired yet are ignored.
 - **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
   A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
   to Favourites too (Continue watching keeps most recent first).

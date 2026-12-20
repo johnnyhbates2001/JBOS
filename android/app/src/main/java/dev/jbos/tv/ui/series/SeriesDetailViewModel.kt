@@ -6,6 +6,8 @@ import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.repo.SeriesVersion
+import dev.jbos.data.repo.EpisodeGuideRepository
+import dev.jbos.domain.rules.SeasonGap
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Episode
 import dev.jbos.domain.ResumePoint
@@ -29,7 +31,14 @@ data class SeriesDetailState(
     val error: String? = null,
     /** Other copies of this show in the user's languages, this one included (TODO 48). */
     val versions: List<SeriesVersion> = emptyList(),
+    /** Seasons with aired episodes this copy lacks, by season number (TODO 49). */
+    val gaps: Map<Int, SeasonGap> = emptyMap(),
+    /** Per season: another copy that has some of the missing episodes. */
+    val gapCopies: Map<Int, GapCopy> = emptyMap(),
 )
+
+/** "E6–E10 are in the EN copy": [seriesId] opens it. */
+data class GapCopy(val seriesId: Long, val text: String)
 
 /** What the main button does: carry on where the user left off, or start at the beginning. */
 data class PlayTarget(val episode: Episode, val startPositionMs: Long, val label: String)
@@ -38,6 +47,7 @@ class SeriesDetailViewModel(
     private val seriesId: Long,
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
+    private val episodeGuide: EpisodeGuideRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SeriesDetailState())
@@ -81,6 +91,7 @@ class SeriesDetailViewModel(
             try {
                 val details = repo.seriesDetails(seriesId)
                 _state.update { it.copy(details = details, series = details.series, loading = false) }
+                checkMissingEpisodes(details)
                 // Seen now: clears the "New episodes" badge.
                 runCatching { repo.markSeriesSeen(details) }.onFailure { JbosLog.w(TAG, "Couldn't record series $seriesId as seen", it) }
                 if (selectedSeason.value == null) {
@@ -109,6 +120,31 @@ class SeriesDetailViewModel(
         return PlayTarget(next, 0, "▶  Play next: ${next.code}")
     }
 
+    /** Compares the seasons with an outside list, then looks for the missing ones in other copies. */
+    private fun checkMissingEpisodes(details: dev.jbos.domain.SeriesDetails) {
+        val guide = episodeGuide ?: return
+        viewModelScope.launch {
+            val gaps = guide.gaps(details)
+            _state.update { it.copy(gaps = gaps) }
+            if (gaps.isEmpty()) return@launch
+            val found = HashMap<Int, GapCopy>()
+            for (version in _state.value.versions.filter { it.series.id != seriesId }.take(MAX_COPIES_CHECKED)) {
+                val other = runCatching { repo.seriesDetails(version.series.id) }.getOrNull() ?: continue
+                gaps.forEach { (season, gap) ->
+                    if (season in found) return@forEach
+                    val numbers = other.episodesIn(season).mapNotNull { it.number }.toSet()
+                    val there = gap.missing.map { it.number }.filter { it in numbers }
+                    if (there.isNotEmpty()) {
+                        val verb = if (there.size == 1) "is" else "are"
+                        found[season] = GapCopy(version.series.id, "${SeasonGap.ranges(there)} $verb in the ${version.label} copy")
+                    }
+                }
+                if (found.size == gaps.size) break
+            }
+            if (found.isNotEmpty()) _state.update { it.copy(gapCopies = found) }
+        }
+    }
+
     fun toggleFavorite(): Boolean {
         val now = !isFavorite.value
         viewModelScope.launch { library.setFavorite(ContentType.SERIES, seriesId, now) }
@@ -117,5 +153,7 @@ class SeriesDetailViewModel(
 
     private companion object {
         const val TAG = "Series"
+        /** Other copies fetched to find missing episodes: each is a get_series_info call. */
+        const val MAX_COPIES_CHECKED = 3
     }
 }

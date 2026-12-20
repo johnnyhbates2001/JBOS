@@ -169,6 +169,18 @@ object TitleDedupe {
         Regex("""^\s*[A-Z0-9]{2,4}\s*:\s+"""),
     )
 
+    private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
+
+    /**
+     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
+     * Used to look a show up elsewhere (TVmaze), so tags, years and bracketed notes go.
+     */
+    fun plainTitle(name: String): String {
+        var s = name
+        repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
+        return s.replace(bracketed, "").replace(Regex("""\s+"""), " ").trim().ifBlank { name.trim() }
+    }
+
     /** The title without provider and quality tags, normalised: equal keys mean the same title. */
     fun key(name: String): String {
         var s = name
