@@ -13,6 +13,14 @@
 HSPLdev/jbos/**;->**(**)**
 Ldev/jbos/**;
 
-# Media3 ships no profile, and the player startup path is mostly ExoPlayer.
-HSPLandroidx/media3/exoplayer/**;->**(**)**
-Landroidx/media3/exoplayer/**;
+# Media3 ships no profile. All of it, not just ExoPlayer: Home and the guide play muted live
+# previews while you browse, which runs the HLS, data source, extractor and UI code too.
+HSPLandroidx/media3/**;->**(**)**
+Landroidx/media3/**;
+
+# OkHttp ships no profile either, and it loads every poster, logo and backdrop (via Coil) as
+# well as the provider API, so it runs on every move through a row of artwork.
+HSPLokhttp3/**;->**(**)**
+Lokhttp3/**;
+HSPLokio/**;->**(**)**
+Lokio/**;
