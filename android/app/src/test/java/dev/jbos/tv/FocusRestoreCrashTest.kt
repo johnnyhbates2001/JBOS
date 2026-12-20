@@ -55,6 +55,7 @@ class FocusRestoreCrashTest {
             }
         }
         compose.awaitFocusOn("Live")
+        compose.awaitText("News 1", 5_000) // the content has loaded
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("★ Favourites") // non-empty Favourites is the default category
         compose.awaitText("News 1")

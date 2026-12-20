@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -82,7 +84,9 @@ import kotlinx.coroutines.delay
  *
  * Remote mapping (overlay hidden):
  *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Select = info + controls
- *  - Movies: Left/Right = seek ∓10 s · FF/RW = ∓30 s · Select = controls
+ *  - Movies: Left/Right = skip (10 s, growing with quick repeated presses; one seek after the
+ *            last press) · Rewind/Fast-forward = scan at ×10/×30/×120, OK/Play to jump there,
+ *            Back to cancel · Select = controls
  *  - Both:   Play/Pause key = toggle · Menu (≡) = audio & subtitles · Back = leave
  * With the overlay visible, the D-pad moves between its buttons and Back hides it.
  */
@@ -187,7 +191,10 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
                 // Handle Back here, before any child (or Compose's own focus handling) can swallow it.
                 if (it.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
-                    if (it.type == KeyEventType.KeyUp) handleBack()
+                    if (it.type == KeyEventType.KeyUp) {
+                        // Back while skipping or scanning cancels it, staying where playback was.
+                        if (vm.isScrubbing) vm.cancelScrub() else handleBack()
+                    }
                     return@onPreviewKeyEvent true
                 }
                 false
@@ -195,6 +202,8 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val hasError = state.error != null
+                val scrubbing = state.scrub != null
+                val repeat = event.nativeKeyEvent.repeatCount > 0
                 when (event.nativeKeyEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_CHANNEL_UP, AndroidKeyEvent.KEYCODE_PAGE_UP ->
                         if (state.isLive) { vm.zap(+1); true } else false
@@ -203,24 +212,37 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     // Up = next channel, as on most set-top boxes.
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> when {
                         state.isLive -> { vm.zap(+1); true }
+                        scrubbing -> true
                         !controlsVisible && !hasError -> { showControls(); true }
                         else -> false
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN -> when {
                         state.isLive -> { vm.zap(-1); true }
+                        scrubbing -> true
                         !controlsVisible && !hasError -> { showControls(); true }
                         else -> false
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> if (!controlsVisible && !hasError && !state.isLive) { vm.seekBy(-10_000); true } else false
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> if (!controlsVisible && !hasError && !state.isLive) { vm.seekBy(10_000); true } else false
-                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { vm.seekBy(-30_000); true }
-                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { vm.seekBy(30_000); true }
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> if (!controlsVisible && !hasError && !state.isLive) { vm.skip(-1, repeat); true } else false
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> if (!controlsVisible && !hasError && !state.isLive) { vm.skip(+1, repeat); true } else false
+                    // Holding Rewind/Fast-forward doesn't cycle the speeds: only fresh presses count.
+                    AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> if (!hasError && !state.isLive) {
+                        if (!repeat) { controlsVisible = false; vm.scan(-1) }
+                        true
+                    } else false
+                    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> if (!hasError && !state.isLive) {
+                        if (!repeat) { controlsVisible = false; vm.scan(+1) }
+                        true
+                    } else false
                     AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PLAY, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        vm.togglePlayPause(); showControls(); true
+                        if (scrubbing) vm.commitScrub(play = true) else { vm.togglePlayPause(); showControls() }
+                        true
                     }
                     AndroidKeyEvent.KEYCODE_MENU -> { showTracks = TrackSection.SUBTITLES; true }
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER ->
-                        if (!controlsVisible && !hasError) {
+                        if (scrubbing) {
+                            vm.commitScrub(play = true)
+                            true
+                        } else if (!controlsVisible && !hasError) {
                             showControls()
                             if (state.isLive) bannerVisible = true
                             true
@@ -278,6 +300,21 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ChannelBanner(state)
+        }
+
+        // Skip / scan bar: shown while the marker moves, and briefly after the jump.
+        var shownScrub by remember { mutableStateOf<ScrubUi?>(null) }
+        LaunchedEffect(state.scrub) {
+            if (state.scrub != null) shownScrub = state.scrub
+            else if (shownScrub != null) { delay(1_200); shownScrub = null }
+        }
+        AnimatedVisibility(
+            visible = shownScrub != null && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            shownScrub?.let { ScrubBar(it, state.title) }
         }
 
         // Controls overlay.
@@ -443,7 +480,7 @@ private fun Controls(
                     modifier = Modifier.focusRequester(primaryFocus),
                 )
                 JbosButton("−10s", onClick = { player.seekBy(-10_000) })
-                JbosButton("+30s", onClick = { player.seekBy(30_000) })
+                JbosButton("+10s", onClick = { player.seekBy(10_000) })
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 state.nextEpisodeTitle?.let { next ->
@@ -481,6 +518,57 @@ private fun Progress(vm: PlayerViewModel) {
     }
 }
 
+
+/**
+ * The skip/scan marker: what's happening ("+1:20", "▶▶ ×30"), the target time, and a bar with
+ * the marker and a tick where playback was.
+ */
+@Composable
+private fun ScrubBar(scrub: ScrubUi, title: String) {
+    val delta = scrub.targetMs - scrub.originMs
+    val headline = when {
+        scrub.mode == Scrubber.Mode.SCAN && scrub.speed > 0 -> "▶▶  ×${scrub.speed}"
+        scrub.mode == Scrubber.Mode.SCAN && scrub.speed < 0 -> "◀◀  ×${-scrub.speed}"
+        else -> (if (delta < 0) "−" else "+") + Format.clock(kotlin.math.abs(delta))
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+            .padding(horizontal = 48.dp, vertical = 28.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
+            Text(headline, style = MaterialTheme.typography.headlineMedium, color = JbosColors.OnBackground)
+            Spacer(Modifier.width(20.dp))
+            Text(
+                Format.clock(scrub.targetMs) + (scrub.durationMs?.let { " / " + Format.clock(it) } ?: ""),
+                style = MaterialTheme.typography.titleLarge,
+                color = JbosColors.Muted,
+            )
+        }
+        val duration = scrub.durationMs
+        if (duration != null) {
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f)),
+            ) {
+                val target = (scrub.targetMs.toFloat() / duration).coerceIn(0f, 1f)
+                val origin = (scrub.originMs.toFloat() / duration).coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth(target).fillMaxHeight().background(JbosColors.Focused))
+                // Where playback was, for reference.
+                Box(Modifier.offset(x = maxWidth * origin).width(3.dp).fillMaxHeight().background(Color.White))
+            }
+        }
+        if (scrub.mode == Scrubber.Mode.SCAN) {
+            Text(
+                "OK to play from here  ·  ◀◀ ▶▶ to change speed  ·  Back to cancel",
+                style = MaterialTheme.typography.bodyMedium,
+                color = JbosColors.Muted,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+}
 
 enum class TrackSection { AUDIO, SUBTITLES }
 

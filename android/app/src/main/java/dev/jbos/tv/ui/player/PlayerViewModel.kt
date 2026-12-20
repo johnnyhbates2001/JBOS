@@ -1,6 +1,7 @@
 package dev.jbos.tv.ui.player
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -61,6 +62,17 @@ data class TrackOption(
     val language: String?,
 )
 
+/** The skip/scan marker, while the viewer is moving it. */
+data class ScrubUi(
+    val mode: Scrubber.Mode,
+    val originMs: Long,
+    val targetMs: Long,
+    /** null when the stream's length is unknown. */
+    val durationMs: Long?,
+    /** Scan speed (times real time, negative = rewind); 0 when still. */
+    val speed: Int,
+)
+
 data class PlayerUiState(
     val title: String = "",
     val isLive: Boolean = false,
@@ -82,6 +94,8 @@ data class PlayerUiState(
     val nowNext: NowNext? = null,
     /** Episodes: the title of the next episode, when there is one. */
     val nextEpisodeTitle: String? = null,
+    /** Movies and episodes: the skip/scan marker, while it is in use. */
+    val scrub: ScrubUi? = null,
 )
 
 /**
@@ -146,6 +160,12 @@ class PlayerViewModel(
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
     private var loggedVideoFormat: String? = null
+
+    // Skip/scan marker state (declared before init: setMedia resets it).
+    private val scrubber = Scrubber()
+    private var commitJob: Job? = null
+    private var scanJob: Job? = null
+    private var playAfterScanCancel = false
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -373,6 +393,7 @@ class PlayerViewModel(
         JbosLog.i(TAG, "Opening $logLabel ($format)" + if (startPositionMs > 0) " from ${Format.clock(startPositionMs)}" else "")
         mediaSetAt = System.nanoTime()
         loggedVideoFormat = null
+        resetScrub()
         _state.update { it.copy(error = null, isBuffering = true, audioTracks = emptyList(), subtitleTracks = emptyList()) }
         // Clear any manual audio or subtitle pick from the previous item, then apply the remembered
         // subtitle choice: off, or the same language as last time.
@@ -412,6 +433,91 @@ class PlayerViewModel(
 
     fun togglePlayPause() {
         if (player.isPlaying) player.pause() else player.play()
+    }
+
+    // ---------- Skipping and scanning (movies and episodes) ----------
+
+    private fun durationOrNull(): Long? = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+
+    private fun canScrub(): Boolean =
+        !_state.value.isLive && _state.value.error == null && player.currentMediaItem != null && player.isCurrentMediaItemSeekable
+
+    private fun publishScrub() {
+        _state.update {
+            it.copy(
+                scrub = if (!scrubber.isActive) null
+                else ScrubUi(scrubber.mode, scrubber.originMs, scrubber.targetMs, durationOrNull(), scrubber.speed),
+            )
+        }
+    }
+
+    /** Left (-1) / Right (+1). Steps grow with quick repeated presses; one seek after the last press. */
+    fun skip(direction: Int, repeat: Boolean = false) {
+        if (!canScrub()) return
+        if (!scrubber.skip(direction, player.currentPosition, durationOrNull(), SystemClock.elapsedRealtime(), repeat)) return
+        publishScrub()
+        if (scrubber.mode == Scrubber.Mode.SKIP) {
+            commitJob?.cancel()
+            commitJob = viewModelScope.launch {
+                delay(Scrubber.COMMIT_DELAY_MS)
+                commitScrub(play = false)
+            }
+        }
+    }
+
+    /** Rewind (-1) / Fast-forward (+1): pauses and moves the marker at speed until OK or Back. */
+    fun scan(direction: Int) {
+        if (!canScrub()) return
+        if (scrubber.mode != Scrubber.Mode.SCAN) {
+            commitJob?.cancel()
+            playAfterScanCancel = player.playWhenReady
+            player.pause()
+        }
+        scrubber.scan(direction, player.currentPosition)
+        publishScrub()
+        if (scanJob?.isActive != true) {
+            scanJob = viewModelScope.launch {
+                while (true) {
+                    delay(Scrubber.TICK_MS)
+                    scrubber.tick(Scrubber.TICK_MS, durationOrNull())
+                    publishScrub()
+                }
+            }
+        }
+    }
+
+    val isScrubbing: Boolean get() = scrubber.isActive
+
+    /** Jumps to the marker. After a scan (or with [play]) playback resumes. */
+    fun commitScrub(play: Boolean) {
+        if (!scrubber.isActive) return
+        val wasScan = scrubber.mode == Scrubber.Mode.SCAN
+        commitJob?.cancel()
+        scanJob?.cancel()
+        val from = scrubber.originMs
+        val target = scrubber.finish()
+        JbosLog.i(TAG, "${if (wasScan) "Scanned" else "Skipped"} from ${Format.clock(from)} to ${Format.clock(target)}")
+        player.seekTo(target)
+        if (play || wasScan) player.play()
+        publishScrub()
+    }
+
+    /** Back while scrubbing: stay where playback was. */
+    fun cancelScrub() {
+        if (!scrubber.isActive) return
+        val wasScan = scrubber.mode == Scrubber.Mode.SCAN
+        commitJob?.cancel()
+        scanJob?.cancel()
+        scrubber.cancel()
+        if (wasScan && playAfterScanCancel) player.play()
+        publishScrub()
+    }
+
+    private fun resetScrub() {
+        commitJob?.cancel()
+        scanJob?.cancel()
+        if (scrubber.isActive) scrubber.cancel()
+        _state.update { it.copy(scrub = null) }
     }
 
     fun seekBy(ms: Long) {

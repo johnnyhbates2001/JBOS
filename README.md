@@ -61,8 +61,14 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Movies.** Poster grid per category. The detail screen loads plot, cast and so on when
   opened. If details fail to load, you can still press Play.
 - **Player.** Errors become readable messages with a Retry button, so a bad stream never
-  crashes the app. **Menu** (☰) opens audio track selection. For movies, Left/Right seek
-  10 s and Play/Pause works.
+  crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or
+  Off) and a text size; the choice carries over to the next movie or episode.
+- **Skipping** (movies and episodes). **Left/Right** skip 10 s; quick repeated presses
+  (within 1.5 s) grow to 30 s, 1 min and then 5 min steps, and changing direction starts
+  again at 10 s. The video jumps once, 0.7 s after the last press, and a bar shows where
+  you'll land. **Rewind/Fast-forward** pause the picture and move a marker at ×10, press
+  again for ×30 and ×120; the other key slows down, then reverses. **OK** or **Play**
+  jumps there, **Back** cancels.
 - **Back** always goes one step back. Focus returns to the channel or movie you came from.
 - **Favourites.** Hold OK, or press **Menu** (☰), on a channel or movie to add or remove
   it. In the player, live TV has a ★ button. Favourites appear as the first category in
