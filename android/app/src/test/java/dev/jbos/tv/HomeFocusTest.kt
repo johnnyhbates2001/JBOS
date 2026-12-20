@@ -120,19 +120,29 @@ class HomeFocusTest {
         compose.awaitFocusOn("Movies")
         compose.awaitText("Action Movie 1 (2011)", 5_000)
 
+        // Right lands on the selected category pill; Down enters the poster grid.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Action Movie 1 (2011)")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 2 (2012)")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Action Movie 7 (2017)") // 5 columns
+        compose.awaitFocusOn("Action Movie 8 (2018)") // 6 columns
         compose.screenshot("03_movies_grid")
 
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { opened != null })
-        assertEquals(5007L, opened?.id)
+        assertEquals(5008L, opened?.id)
+
+        // Up from the top row returns to the pills, on the selected category.
+        compose.press(KeyEvent.KEYCODE_DPAD_UP, 2)
+        compose.awaitFocusOn("Action")
+        // Back to the rail and Right again returns to where you were (the pills).
+        back()
+        compose.awaitFocusOn("Movies")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Action")
 
         // Settings renders and stays reachable (past Series and Search).
         back()

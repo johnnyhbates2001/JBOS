@@ -25,7 +25,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.theme.JbosFocus
@@ -158,7 +157,7 @@ fun Pill(
 /**
  * A horizontal row of [Pill]s, e.g. categories. Focusing a pill selects it (content follows
  * focus, as with tvOS tabs). Re-entering the row lands on the selected pill.
- * [entry] is attached to the selected pill so other parts of the screen can target it.
+ * [itemModifier] lets the screen attach entry points (e.g. to the selected pill).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -170,7 +169,7 @@ fun <T> PillRow(
     onFocused: (T) -> Unit,
     onClick: (T) -> Unit,
     modifier: Modifier = Modifier,
-    entry: EntryFocus? = null,
+    itemModifier: @Composable (item: T, selected: Boolean) -> Modifier = { _, _ -> Modifier },
     contentPadding: PaddingValues = PaddingValues(horizontal = JbosSpacing.XL, vertical = 8.dp),
 ) {
     val selectedEntry = rememberEntryFocus()
@@ -189,7 +188,7 @@ fun <T> PillRow(
                 modifier = Modifier
                     .onFocusChanged { if (it.isFocused) onFocused(item) }
                     .entryFocus(selectedEntry, active = isSelected)
-                    .then(if (entry != null) Modifier.entryFocus(entry, active = isSelected) else Modifier),
+                    .then(itemModifier(item, isSelected)),
             )
         }
     }
