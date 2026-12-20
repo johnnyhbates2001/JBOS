@@ -41,6 +41,9 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -153,7 +156,20 @@ fun HomeScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(JbosColors.Background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(JbosColors.Background)
+            // Quick resume: ▶ anywhere on the home page carries on with the first Continue watching item.
+            .onPreviewKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                val isPlay = code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                if (!isPlay) return@onPreviewKeyEvent false
+                val first = continueWatching?.firstOrNull() ?: return@onPreviewKeyEvent false
+                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) open(first)
+                true
+            },
+    ) {
         Backdrop(backdrop)
         LazyColumn(
             state = rememberLazyListState(),
@@ -199,7 +215,7 @@ fun HomeScreen(
             val items = continueWatching.orEmpty()
             if (items.isNotEmpty()) {
                 item(key = "continue") {
-                    Section(title = "Continue watching", hint = "Hold OK (or press ☰) to remove") {
+                    Section(title = "Continue watching", hint = "▶ to resume  ·  Hold OK (or press ☰) to remove") {
                         val memory = rememberFocusMemory()
                         LazyRow(
                             modifier = Modifier.restoreFocus(memory),

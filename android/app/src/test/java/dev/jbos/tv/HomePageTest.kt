@@ -118,6 +118,18 @@ class HomePageTest {
     }
 
     @Test
+    fun playKey_resumesTheFirstContinueWatchingItem() {
+        runBlocking { container.libraryRepository.savePosition(5003, 30 * 60_000L, 77 * 60_000L) }
+        showHome()
+        compose.awaitText("Continue watching", 5_000)
+        // Focus is on the first tile, not the card: ▶ still resumes.
+        compose.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        check(compose.waitFor(3_000) { played != null })
+        assertEquals(5003L, played?.streamId)
+        assertEquals(30 * 60_000L, played?.startPositionMs)
+    }
+
+    @Test
     fun onNow_showsFavouriteChannels_andTunesThem() {
         runBlocking { container.libraryRepository.setFavorite(ContentType.LIVE, 1001, true) }
         showHome()

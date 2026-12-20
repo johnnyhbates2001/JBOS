@@ -520,7 +520,9 @@ in the player zap within the list.
 **Done when:** hiding a row and pinning a category both show on the home page and survive a
 restart.
 
-## 32. Quick resume `[ ]`
+## 32. Quick resume `[x]`
+
+**Done:** 2026-12-20. Commit "Quick resume: ▶ on the home page". The key is caught at the home page root, so it works wherever focus is.
 
 **Why:** the most common action on the home page is carrying on with what you were watching.
 

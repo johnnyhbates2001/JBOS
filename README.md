@@ -45,7 +45,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Below them are rows, each shown only when it has something in it:
   - **Continue watching**: the last live channel, unfinished movies (with "47 min left")
     and series in progress. OK starts playing straight away; for a finished episode it
-    starts the next one. Hold OK (or press ☰) to remove an item.
+    starts the next one. Hold OK (or press ☰) to remove an item. **▶** anywhere on the
+    home page resumes the first item.
   - **On now**: your favourite channels with what's on and a progress bar. OK tunes in,
     and Up/Down in the player zaps through your favourites.
   - **Recently added movies** and **Recently updated TV shows**.
