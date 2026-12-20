@@ -45,13 +45,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,12 +66,21 @@ import androidx.media3.ui.CaptionStyleCompat
 import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitleSize
 import androidx.media3.ui.PlayerView
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.JbosButton
+import dev.jbos.tv.ui.components.JbosIconButton
+import dev.jbos.tv.ui.components.JbosIcons
+import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.GlassPanel
+import dev.jbos.tv.ui.components.LiveBadge
+import dev.jbos.tv.ui.components.ProgressLine
+import dev.jbos.tv.ui.theme.JbosShapes
+import dev.jbos.tv.ui.theme.JbosSpacing
+import dev.jbos.tv.ui.theme.JbosType
+import androidx.compose.foundation.border
+import androidx.tv.material3.Icon
 import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.ToastHost
 import dev.jbos.tv.ui.common.rememberToastState
@@ -358,7 +365,7 @@ fun PlayerScreen(
                 if (state.reconnecting) {
                     Text(
                         "Reconnecting…",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = JbosType.BodyStrong,
                         color = JbosPalette.Text,
                         modifier = Modifier.padding(top = 16.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
                     )
@@ -454,22 +461,24 @@ fun PlayerScreen(
         // Error panel: readable message, Retry focused, Back to leave.
         state.error?.let { err ->
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                GlassPanel(Modifier.widthIn(max = 620.dp), strong = true) {
+                Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (state.isLive && state.channel != null) {
-                        Text(state.channel!!.name, style = MaterialTheme.typography.titleMedium, color = JbosPalette.Secondary)
+                        Text(state.channel!!.name, style = JbosType.BodyStrong, color = JbosPalette.Secondary)
                         Spacer(Modifier.height(8.dp))
                     }
-                    Text(err.title, style = MaterialTheme.typography.headlineSmall, color = JbosPalette.Error)
+                    Text(err.title, style = JbosType.Headline, color = JbosPalette.Error)
                     Spacer(Modifier.height(12.dp))
-                    Text(err.message, style = MaterialTheme.typography.bodyLarge, color = JbosPalette.Text)
+                    Text(err.message, style = JbosType.Body, color = JbosPalette.Text)
                     if (state.isLive) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Press Up / Down to try another channel.", style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary)
+                        Text("Press Up / Down to try another channel.", style = JbosType.Body, color = JbosPalette.Secondary)
                     }
                     Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        JbosButton("Retry", onClick = vm::retry, modifier = Modifier.focusRequester(retryFocus))
+                        JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
                         JbosButton("Back", onClick = onExit)
                     }
+                }
                 }
             }
         }
@@ -514,51 +523,44 @@ private fun ProgrammeInfoPanel(state: PlayerUiState) {
     val channel = state.channel ?: return
     val now = state.nowNext?.now
     val next = state.nowNext?.next
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.92f))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-    ) {
+    Bar {
         Text(
             listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-            style = MaterialTheme.typography.titleMedium,
+            style = JbosType.BodyStrong,
             color = JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (now == null) {
             Spacer(Modifier.height(8.dp))
-            Text("No guide information for this channel", style = MaterialTheme.typography.titleLarge)
+            Text("No guide information for this channel", style = JbosType.RowHeader)
         } else {
             Spacer(Modifier.height(6.dp))
-            Text(now.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(now.title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Format.timeRange(now.startMs, now.stopMs), style = MaterialTheme.typography.bodyLarge, color = JbosPalette.Secondary)
+                Text(Format.timeRange(now.startMs, now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
                 Spacer(Modifier.width(16.dp))
                 val span = (now.stopMs - now.startMs).coerceAtLeast(1)
                 val fraction = ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f)
-                Box(Modifier.width(220.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(JbosPalette.PanelHigh)) {
-                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(JbosPalette.Text))
-                }
+                ProgressLine(fraction, Modifier.width(220.dp), color = JbosPalette.Live)
                 Spacer(Modifier.width(12.dp))
-                Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary)
+                Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
             }
             now.description?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(10.dp))
-                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
+                Text(it, style = JbosType.Body, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
             }
             next?.let {
                 Spacer(Modifier.height(16.dp))
-                Text("Next  ${Format.timeRange(it.startMs, it.stopMs)}  ${it.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Next  ${Format.timeRange(it.startMs, it.stopMs)}  ${it.title}", style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 it.description?.takeIf { d -> d.isNotBlank() }?.let { d ->
-                    Text(d, style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
+                    Text(d, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("Back to close", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Secondary)
+        Text("Back to close", style = JbosType.Meta, color = JbosPalette.Secondary)
     }
 }
 
@@ -574,15 +576,15 @@ internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f))) {
             Text(
                 Format.time(now),
-                style = MaterialTheme.typography.displaySmall,
+                style = JbosType.Hero,
                 color = JbosPalette.Text,
                 modifier = Modifier.align(Alignment.TopEnd).padding(48.dp),
             )
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 64.dp, vertical = 56.dp)) {
-                Text("Paused", style = MaterialTheme.typography.titleMedium, color = JbosPalette.Secondary)
-                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                timeLeft?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
-                Text("Press ▶ to continue", style = MaterialTheme.typography.bodyLarge, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 20.dp))
+                Text("Paused", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+                Text(title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                timeLeft?.let { Text(it, style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
+                Text("Press ▶ to continue", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 20.dp))
             }
         }
     }
@@ -591,59 +593,50 @@ internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
 @Composable
 private fun ChannelBanner(state: PlayerUiState) {
     val channel = state.channel ?: return
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(width = 96.dp, height = 60.dp).clip(RoundedCornerShape(8.dp)).background(JbosPalette.PanelHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            channel.logoUrl?.let {
-                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))
-            }
-        }
-        Spacer(Modifier.width(20.dp))
+    Bar {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 72.dp, height = 44.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                    style = JbosType.Headline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                LiveBadge()
+                if (state.isFavorite) Icon(JbosIcons.Star, contentDescription = "Favourite", modifier = Modifier.size(16.dp))
+            }
             val nowNext = state.nowNext
             val now = nowNext?.now
             if (now != null) {
                 Text(
                     "Now  ${Format.time(now.startMs)}  ${now.title}",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = JbosType.Body,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 nowNext.next?.let {
                     Text(
                         "Next  ${Format.time(it.startMs)}  ${it.title}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = JbosType.Body,
                         color = JbosPalette.Secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            } else {
-                Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Error)
             }
         }
         Column(horizontalAlignment = Alignment.End) {
             state.channelPosition?.let {
-                Text(it, style = MaterialTheme.typography.titleMedium, color = JbosPalette.Secondary)
+                Text(it, style = JbosType.BodyStrong, color = JbosPalette.Secondary)
             }
             state.previousChannelName?.let {
                 Text(
                     "◀ Previous: $it",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = JbosType.Body,
                     color = JbosPalette.Secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -651,6 +644,28 @@ private fun ChannelBanner(state: PlayerUiState) {
                 )
             }
         }
+    }
+    state.nowNext?.now?.let { now ->
+        val span = (now.stopMs - now.startMs).coerceAtLeast(1)
+        ProgressLine(
+            ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f),
+            Modifier.padding(top = 10.dp),
+            color = JbosPalette.Live,
+        )
+    }
+    }
+}
+
+/** A glass bar in the safe area, over the video. */
+@Composable
+private fun Bar(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    GlassPanel(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = JbosSpacing.SafeHorizontal, vertical = JbosSpacing.SafeVertical),
+        strong = true,
+    ) {
+        Column(Modifier.padding(horizontal = 22.dp, vertical = 16.dp), content = content)
     }
 }
 
@@ -666,19 +681,9 @@ private fun Controls(
 ) {
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    if (state.isLive) listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
-                    else listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
-                ),
-            )
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-    ) {
+    Bar {
         if (!state.isLive) {
-            Text(state.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(state.title, style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(12.dp))
             Progress(player)
             Spacer(Modifier.height(16.dp))
@@ -690,30 +695,33 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (state.isLive) {
-                JbosButton("ⓘ  More info", onClick = onInfo, modifier = Modifier.focusRequester(primaryFocus))
-                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
+                JbosButton("More info", onClick = onInfo, icon = JbosIcons.Info, modifier = Modifier.focusRequester(primaryFocus))
+                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(
-                    if (state.isFavorite) "★  Favourite" else "☆  Add to Favourites",
+                    if (state.isFavorite) "Favourite" else "Add to Favourites",
                     onClick = onToggleFavorite,
+                    icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
-                Text("Up / Down to change channel", style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary)
+                Text("Up / Down to change channel", style = JbosType.Body, color = JbosPalette.Secondary)
             } else {
-                JbosButton(
-                    if (state.isPlaying) "❚❚  Pause" else "▶  Play",
+                JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
+                JbosIconButton(
+                    if (state.isPlaying) JbosIcons.Pause else JbosIcons.Play,
+                    if (state.isPlaying) "Pause" else "Play",
                     onClick = player::togglePlayPause,
+                    large = true,
                     modifier = Modifier.focusRequester(primaryFocus),
                 )
-                JbosButton("−10s", onClick = { player.seekBy(-10_000) })
-                JbosButton("+10s", onClick = { player.seekBy(10_000) })
-                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
+                JbosIconButton(JbosIcons.Forward, "Forward 10 seconds", onClick = { player.seekBy(10_000) })
+                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 state.nextEpisodeTitle?.let { next ->
                     JbosButton("Next episode ▸", onClick = player::playNextEpisode)
-                    Text(next, style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(next, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -732,16 +740,11 @@ private fun Progress(vm: PlayerViewModel) {
         }
     }
     Column {
-        LinearProgressIndicator(
-            progress = { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f },
-            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-            color = JbosPalette.Focus,
-            trackColor = Color.White.copy(alpha = 0.25f),
-        )
+        ProgressLine(if (duration > 0) position.toFloat() / duration else 0f)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(Format.clock(position), style = MaterialTheme.typography.labelMedium, color = JbosPalette.Secondary)
+            Text(Format.clock(position), style = JbosType.Meta, color = JbosPalette.Secondary)
             Spacer(Modifier.weight(1f))
-            Text(if (duration > 0) Format.clock(duration) else "--:--", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Secondary)
+            Text(if (duration > 0) Format.clock(duration) else "--:--", style = JbosType.Meta, color = JbosPalette.Secondary)
         }
     }
 }
@@ -759,19 +762,14 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
         scrub.mode == Scrubber.Mode.SCAN && scrub.speed < 0 -> "◀◀  ×${-scrub.speed}"
         else -> (if (delta < 0) "−" else "+") + Format.clock(kotlin.math.abs(delta))
     }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Bar {
+        Text(title, style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)) {
-            Text(headline, style = MaterialTheme.typography.headlineMedium, color = JbosPalette.Text)
+            Text(headline, style = JbosType.Headline, color = JbosPalette.Text)
             Spacer(Modifier.width(20.dp))
             Text(
                 Format.clock(scrub.targetMs) + (scrub.durationMs?.let { " / " + Format.clock(it) } ?: ""),
-                style = MaterialTheme.typography.titleLarge,
+                style = JbosType.RowHeader,
                 color = JbosPalette.Secondary,
             )
         }
@@ -790,7 +788,7 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
         if (scrub.mode == Scrubber.Mode.SCAN) {
             Text(
                 "OK to play from here  ·  ◀◀ ▶▶ to change speed  ·  Back to cancel",
-                style = MaterialTheme.typography.bodyMedium,
+                style = JbosType.Body,
                 color = JbosPalette.Secondary,
                 modifier = Modifier.padding(top = 10.dp),
             )
@@ -831,7 +829,8 @@ private fun TracksDialog(
         Column(
             Modifier
                 .width(820.dp)
-                .background(JbosPalette.Panel, RoundedCornerShape(16.dp))
+                .background(JbosPalette.Panel, JbosShapes.Panel)
+                .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
                 .padding(24.dp),
         ) {
         Row(
@@ -839,7 +838,7 @@ private fun TracksDialog(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Audio", style = MaterialTheme.typography.headlineSmall)
+                Text("Audio", style = JbosType.Headline)
                 Spacer(Modifier.height(12.dp))
                 if (state.audioTracks.isEmpty()) {
                     Text("No selectable audio tracks for this stream.", color = JbosPalette.Secondary)
@@ -853,7 +852,7 @@ private fun TracksDialog(
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text("Subtitles", style = MaterialTheme.typography.headlineSmall)
+                Text("Subtitles", style = JbosType.Headline)
                 Spacer(Modifier.height(12.dp))
                 val tracks = state.subtitleTracks
                 val selected = tracks.indexOfFirst { it.selected } // -1: Off
@@ -866,9 +865,9 @@ private fun TracksDialog(
                     }
                 }
                 if (tracks.isEmpty()) {
-                    Text("This stream has no subtitles.", style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
+                    Text("This stream has no subtitles.", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
                 } else {
-                    Text("Text size", style = MaterialTheme.typography.titleSmall, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                    Text("Text size", style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         for (size in SubtitleSize.entries) {
                             JbosButton(size.label, onClick = { onSize(size) }, selected = size == state.subtitlePrefs.size)
@@ -882,7 +881,7 @@ private fun TracksDialog(
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Intro" + (state.introEndMs?.let { ": ends at ${Format.clock(it)}" } ?: ": not set"),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = JbosType.BodyStrong,
                     color = JbosPalette.Secondary,
                     modifier = Modifier.weight(1f),
                 )
@@ -900,7 +899,7 @@ private fun TracksDialog(
 private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     ListItem(onClick = onClick, selected = selected, modifier = modifier) {
         Text(if (selected) "✓" else "", modifier = Modifier.width(20.dp))
-        Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -913,9 +912,9 @@ private fun SkipIntroPill() {
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Skip intro", style = MaterialTheme.typography.titleMedium, color = JbosPalette.OnFocus)
+        Text("Skip intro", style = JbosType.BodyStrong, color = JbosPalette.OnFocus)
         Spacer(Modifier.width(12.dp))
-        Text("OK", style = MaterialTheme.typography.labelMedium, color = JbosPalette.OnFocus.copy(alpha = 0.6f))
+        Text("OK", style = JbosType.Meta, color = JbosPalette.OnFocus.copy(alpha = 0.6f))
     }
 }
 
@@ -925,18 +924,19 @@ private fun NextUpCard(nextUp: NextUpUi) {
     Column(
         Modifier
             .width(380.dp)
-            .background(JbosPalette.Panel.copy(alpha = 0.95f), RoundedCornerShape(16.dp))
+            .background(JbosPalette.Panel.copy(alpha = 0.9f), JbosShapes.Panel)
+            .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
             .padding(20.dp),
     ) {
-        Text("Next episode", style = MaterialTheme.typography.labelMedium, color = JbosPalette.Secondary)
-        Text(nextUp.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("Next episode", style = JbosType.Meta, color = JbosPalette.Secondary)
+        Text(nextUp.title, style = JbosType.BodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(10.dp))
         Text(
             if (nextUp.secondsLeft > 0) "Playing in ${nextUp.secondsLeft} s" else "Starting…",
-            style = MaterialTheme.typography.headlineSmall,
+            style = JbosType.Headline,
             color = JbosPalette.Text,
         )
         Spacer(Modifier.height(10.dp))
-        Text("OK  Play now   ·   Back  Keep watching", style = MaterialTheme.typography.bodyMedium, color = JbosPalette.Secondary)
+        Text("OK  Play now   ·   Back  Keep watching", style = JbosType.Body, color = JbosPalette.Secondary)
     }
 }

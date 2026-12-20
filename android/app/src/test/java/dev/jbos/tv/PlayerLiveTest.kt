@@ -76,7 +76,7 @@ class PlayerLiveTest {
         play(1001, "1")
         compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.awaitFocusOn("ⓘ  More info")
+        compose.awaitFocusOn("More info")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitText("The headlines.")
         compose.awaitText("Morning Bulletin")
