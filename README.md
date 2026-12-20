@@ -90,6 +90,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Sort.** Above the poster grid in Movies and TV Shows, **⇅ Sort** cycles Provider order,
   A–Z, Recently added, Rating and Year. Each section remembers its own choice, and it applies
   to Favourites too (Continue watching keeps most recent first).
+- **Offline.** Without an internet connection, a red strip along the bottom says so. You
+  can still browse the downloaded catalog and guide; the guide update and account check
+  wait for the connection, and a stream that stopped for it starts again by itself.
 - **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
   "Reconnecting…") before showing an error. Errors become readable messages with a Retry
   button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or

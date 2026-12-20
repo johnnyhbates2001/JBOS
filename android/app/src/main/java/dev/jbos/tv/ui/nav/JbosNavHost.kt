@@ -1,6 +1,12 @@
 package dev.jbos.tv.ui.nav
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import dev.jbos.tv.ui.common.OfflineBanner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.navigation.NavHostController
@@ -62,6 +68,15 @@ data class PlayerRoute(
 
 @Composable
 fun JbosNavHost(container: AppContainer) {
+    val online by container.networkMonitor.online.collectAsState()
+    Box(Modifier.fillMaxSize()) {
+        JbosNavGraph(container)
+        OfflineBanner(offline = !online, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun JbosNavGraph(container: AppContainer) {
     // Pick the first screen: no account -> onboarding; account but empty cache -> sync; else home.
     val start by produceState<Any?>(initialValue = null) {
         val creds = container.accountRepository.credentials.first()

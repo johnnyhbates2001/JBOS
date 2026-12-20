@@ -12,6 +12,12 @@ data class PlayerError(val title: String, val message: String)
  * every error ends up here and is shown with Retry / Back.
  */
 object PlaybackErrors {
+    /** Shown instead of the provider's error while there is no internet connection. */
+    val OFFLINE = PlayerError(
+        "No internet connection",
+        "Playback will start again by itself when the connection is back.",
+    )
+
     @OptIn(UnstableApi::class)
     fun describe(e: PlaybackException, isLive: Boolean): PlayerError = when (e.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {

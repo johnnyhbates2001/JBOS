@@ -11,6 +11,7 @@ import dev.jbos.data.store.CredentialStore
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.data.store.StringCipher
 import dev.jbos.data.sync.SyncManager
+import dev.jbos.tv.net.NetworkMonitor
 import dev.jbos.tv.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,8 @@ class AppContainer(
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = { epgRepository.refresh() })
     }
+    /** Whether there is an internet connection: drives the offline banner, and holds back network work. */
+    val networkMonitor: NetworkMonitor by lazy { NetworkMonitor(app) }
     val epgRepository: EpgRepository by lazy { EpgRepository(database, accountRepository, settingsStore, catalogRepository, appScope) }
 
     companion object {

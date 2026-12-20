@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.home
 
+import kotlinx.coroutines.flow.first
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
@@ -106,7 +107,7 @@ fun HomeScreen(
     onOpenMovie: (Movie) -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
-    val vm = jbosViewModel { HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository) }
+    val vm = jbosViewModel { HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online) }
     val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
     val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
@@ -119,7 +120,9 @@ fun HomeScreen(
     val toast = rememberToastState()
 
     // Keep the TV guide fresh, and fetch series for catalogs synced before series support.
+    // Offline, this waits until the connection is back.
     LaunchedEffect(Unit) {
+        container.networkMonitor.online.first { it }
         container.epgRepository.refreshIfStale()
         container.syncManager.syncSeriesIfMissing()
     }

@@ -100,7 +100,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
-        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope)
+        PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current

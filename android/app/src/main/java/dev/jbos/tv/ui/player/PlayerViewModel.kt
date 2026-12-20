@@ -134,7 +134,19 @@ class PlayerViewModel(
     httpClient: OkHttpClient,
     /** Outlives this ViewModel: the final resume point is saved after the player screen closes. */
     private val appScope: CoroutineScope,
+    /** Whether there is an internet connection. Offline errors wait for it, then retry by themselves. */
+    private val online: StateFlow<Boolean> = MutableStateFlow(true),
 ) : ViewModel() {
+
+    /** Set when playback stopped because the connection was down: retried when it comes back. */
+    private var waitingForNetwork = false
+
+    private fun showOffline() {
+        JbosLog.i(TAG, "Playback stopped: no internet connection; will retry when it's back")
+        reconnectJob?.cancel()
+        waitingForNetwork = true
+        _state.update { it.copy(reconnecting = false, isBuffering = false, error = PlaybackErrors.OFFLINE) }
+    }
 
     private val _state = MutableStateFlow(
         PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE, isEpisode = route.kind == PlayerKind.EPISODE),
@@ -260,6 +272,7 @@ class PlayerViewModel(
                 player.prepare()
                 return
             }
+            if (!online.value) return showOffline()
             val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
             val pause = if (ReconnectPolicy.isRecoverable(error.errorCode, httpCode, _state.value.isLive)) {
                 ReconnectPolicy.delayBefore(reconnectAttempts)
@@ -274,6 +287,7 @@ class PlayerViewModel(
                 reconnectJob?.cancel()
                 reconnectJob = viewModelScope.launch {
                     delay(pause)
+                    if (!online.value) return@launch showOffline()
                     // Live picks up at the live edge; movies and episodes where they stopped.
                     if (_state.value.isLive) player.seekToDefaultPosition()
                     player.prepare()
@@ -294,6 +308,15 @@ class PlayerViewModel(
     }
 
     init {
+        viewModelScope.launch {
+            online.collect { isOnline ->
+                if (isOnline && waitingForNetwork) {
+                    waitingForNetwork = false
+                    JbosLog.i(TAG, "Internet connection is back: retrying")
+                    retry()
+                }
+            }
+        }
         player.addListener(listener)
         player.playWhenReady = true
         viewModelScope.launch {

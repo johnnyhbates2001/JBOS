@@ -558,7 +558,9 @@ learned the same way.
 **Done when:** after skipping a recap and then an intro in one episode, the next episode
 offers both at the right times.
 
-## 34. Offline mode `[ ]`
+## 34. Offline mode `[x]`
+
+**Done:** 2026-12-20. NetworkMonitor (app/net) watches the default network (registerDefaultNetworkCallback, INTERNET capability; fails open, and does not require VALIDATED, because some networks block the system check). JbosNavHost shows OfflineBanner along the bottom of every screen. HomeScreen waits for a connection before refreshIfStale/syncSeriesIfMissing, and HomeViewModel before the account check. PlayerViewModel: an error while offline shows PlaybackErrors.OFFLINE instead of the provider's error, skips the reconnect attempts, and retries by itself when the connection returns. Tests: OfflineModeTest. Still to do: check on the TV with the network really off.
 
 **Why:** when the internet is down, the app today shows separate errors for each stream or
 request.

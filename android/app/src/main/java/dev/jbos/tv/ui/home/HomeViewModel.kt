@@ -18,13 +18,16 @@ import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -47,6 +50,8 @@ class HomeViewModel(
     private val library: LibraryRepository,
     epg: EpgRepository,
     private val accounts: AccountRepository,
+    /** Whether there is an internet connection; the account check waits for it. */
+    private val online: Flow<Boolean> = flowOf(true),
 ) : ViewModel() {
 
     /** null while loading. */
@@ -74,6 +79,7 @@ class HomeViewModel(
 
     init {
         viewModelScope.launch {
+            online.first { it }
             try {
                 _accountWarning.value = accountWarning(accounts.refreshStatus(), System.currentTimeMillis() / 1000)
             } catch (e: Exception) {
