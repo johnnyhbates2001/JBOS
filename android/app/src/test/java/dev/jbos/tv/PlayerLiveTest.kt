@@ -70,4 +70,20 @@ class PlayerLiveTest {
         compose.press(KeyEvent.KEYCODE_DPAD_UP, settleMs = 600)
         compose.awaitText("104  Sport 4")
     }
+
+    @Test
+    fun moreInfo_showsTheProgrammeDescription() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("ⓘ  More info")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("The headlines.")
+        compose.awaitText("Morning Bulletin")
+        compose.awaitText("Weather Watch", substring = true)
+        compose.screenshot("25_live_more_info")
+
+        compose.press(KeyEvent.KEYCODE_BACK)
+        check(compose.waitFor(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("The headlines.")).fetchSemanticsNodes().isEmpty() })
+    }
 }

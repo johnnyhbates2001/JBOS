@@ -403,7 +403,9 @@ continue". Any key wakes it. Fade in slowly.
 **Done when:** pausing for 5 minutes shows the screen, and any key brings back the normal
 paused player.
 
-## 25. Programme details in the live player `[ ]`
+## 25. Programme details in the live player `[x]`
+
+**Done:** 2026-12-20. OK on live shows the controls; the first button is now ⓘ More info (Audio moved second). It opens ProgrammeInfoPanel at the bottom: channel, now title, time range, progress bar, time left, description (5 lines), then Next with its time and 2 lines of description. Back or OK closes it; Up/Down still zap and the panel follows the new channel. Data is the player's existing nowNext (it already carries descriptions). Decision: a button in the controls, not Down, since Down zaps on live. Tests: PlayerLiveTest.moreInfo_showsTheProgrammeDescription.
 
 **Why:** the channel banner shows only the titles of what's on now and next.
 

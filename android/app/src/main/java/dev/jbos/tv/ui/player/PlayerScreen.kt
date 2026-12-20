@@ -111,6 +111,8 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
 
     var controlsVisible by remember { mutableStateOf(false) }
     var bannerVisible by remember { mutableStateOf(false) }
+    /** Live only: the programme details panel (More info). Back or OK closes it. */
+    var infoVisible by remember { mutableStateOf(false) }
     /** The audio & subtitles dialog, and which column gets focus when it opens. */
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
@@ -141,7 +143,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             bannerVisible = false
         }
     }
-    LaunchedEffect(state.error) { if (state.error != null) controlsVisible = false }
+    LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false } }
 
     // Pause when the app goes to the background (Home button), resume when it returns.
     DisposableEffect(lifecycleOwner) {
@@ -200,6 +202,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                     if (it.type == KeyEventType.KeyUp) {
                         // Back while skipping or scanning cancels it, staying where playback was.
                         when {
+                            infoVisible -> infoVisible = false
                             vm.isScrubbing -> vm.cancelScrub()
                             state.nextUp != null && !controlsVisible && state.error == null -> vm.dismissNextUp()
                             else -> handleBack()
@@ -258,6 +261,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                             true
                         } else if (!controlsVisible && !hasError) {
                             when {
+                                infoVisible -> infoVisible = false
                                 state.nextUp != null -> vm.playNextEpisode(fromCredits = true)
                                 state.skipIntro -> vm.skipIntro()
                                 else -> {
@@ -331,12 +335,22 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
 
         // Live channel banner (bottom).
         AnimatedVisibility(
-            visible = state.isLive && (bannerVisible || controlsVisible) && state.error == null,
+            visible = state.isLive && (bannerVisible || controlsVisible) && !infoVisible && state.error == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ChannelBanner(state)
+        }
+
+        // Live programme details (More info): now and next, with descriptions.
+        AnimatedVisibility(
+            visible = state.isLive && infoVisible && state.error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            ProgrammeInfoPanel(state)
         }
 
         // Skip / scan bar: shown while the marker moves, and briefly after the jump.
@@ -386,6 +400,10 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 player = vm,
                 primaryFocus = primaryControlFocus,
                 onTracks = { showTracks = it },
+                onInfo = {
+                    controlsVisible = false
+                    infoVisible = true
+                },
                 onPicture = {
                     lastInteraction = System.currentTimeMillis()
                     val mode = vm.cyclePictureMode()
@@ -448,6 +466,60 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             },
             onDismiss = { showTracks = null },
         )
+    }
+}
+
+/** More info on live: the programme on now (times, progress, description) and the next one. */
+@Composable
+private fun ProgrammeInfoPanel(state: PlayerUiState) {
+    val channel = state.channel ?: return
+    val now = state.nowNext?.now
+    val next = state.nowNext?.next
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.92f))))
+            .padding(horizontal = 48.dp, vertical = 28.dp),
+    ) {
+        Text(
+            listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+            style = MaterialTheme.typography.titleMedium,
+            color = JbosColors.Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (now == null) {
+            Spacer(Modifier.height(8.dp))
+            Text("No guide information for this channel", style = MaterialTheme.typography.titleLarge)
+        } else {
+            Spacer(Modifier.height(6.dp))
+            Text(now.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Format.timeRange(now.startMs, now.stopMs), style = MaterialTheme.typography.bodyLarge, color = JbosColors.Muted)
+                Spacer(Modifier.width(16.dp))
+                val span = (now.stopMs - now.startMs).coerceAtLeast(1)
+                val fraction = ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f)
+                Box(Modifier.width(220.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(JbosColors.SurfaceHigh)) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(JbosColors.Accent))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
+            }
+            now.description?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(10.dp))
+                Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
+            }
+            next?.let {
+                Spacer(Modifier.height(16.dp))
+                Text("Next  ${Format.timeRange(it.startMs, it.stopMs)}  ${it.title}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                it.description?.takeIf { d -> d.isNotBlank() }?.let { d ->
+                    Text(d, style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Back to close", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
     }
 }
 
@@ -523,6 +595,7 @@ private fun Controls(
     player: PlayerViewModel,
     primaryFocus: FocusRequester,
     onTracks: (TrackSection) -> Unit,
+    onInfo: () -> Unit,
     onPicture: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
@@ -552,11 +625,8 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (state.isLive) {
-                JbosButton(
-                    "Audio (${state.audioTracks.size})",
-                    onClick = { onTracks(TrackSection.AUDIO) },
-                    modifier = Modifier.focusRequester(primaryFocus),
-                )
+                JbosButton("ⓘ  More info", onClick = onInfo, modifier = Modifier.focusRequester(primaryFocus))
+                JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) })
                 if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(
