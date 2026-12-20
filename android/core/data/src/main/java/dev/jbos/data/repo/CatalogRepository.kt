@@ -10,6 +10,7 @@ import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.ContinueItem
+import dev.jbos.domain.EpgProgramme
 import dev.jbos.domain.ResumePoint
 import dev.jbos.domain.Movie
 import dev.jbos.domain.MovieDetails
@@ -217,10 +218,36 @@ class CatalogRepository(
                     .map { it.toDomain().renamed(movieRules) }.take(limitPerType).toList(),
                 series = series.asSequence().filter { visible(it.categoryId, visibleSeries) }
                     .map { it.toDomain().renamed(seriesRules) }.take(limitPerType).toList(),
+                programmes = searchProgrammes(query, limitPerType / 2),
             ).also {
-                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series in ${JbosLog.msSince(started)} ms")
+                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms")
             }
         }
+    }
+
+    /**
+     * Guide programmes on now or coming up (within [withinMs]) whose title contains [query], soonest
+     * first, each with a channel that shows it: a favourite if there is one, else the first in a
+     * category the user shows. One entry per airing, however many copies of the channel exist.
+     */
+    suspend fun searchProgrammes(query: String, limit: Int = 20, withinMs: Long = PROGRAMME_SEARCH_MS): List<ProgrammeHit> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val id = accounts.currentCredentials().accountId
+        val now = System.currentTimeMillis()
+        val rows = db.epgDao().searchTitles(id, "%$q%", now, now + withinMs, limit * 4)
+        if (rows.isEmpty()) return emptyList()
+        val visible = visibleCategoryIds(ContentType.LIVE)
+        val favourites = db.favoriteDao().observeIds(id, ContentType.LIVE.name).first().toSet()
+        val r = rules(id, ContentType.LIVE).first()
+        val channelFor = db.epgDao().channelsForGuideIds(id, rows.map { it.channelId }.distinct())
+            .filter { it.streamId in favourites || it.categoryId == null || it.categoryId in visible }
+            .groupBy { it.epgChannelId }
+            .mapValues { (_, list) -> (list.firstOrNull { it.streamId in favourites } ?: list.first()).toDomain().renamed(r) }
+        return rows.asSequence()
+            .mapNotNull { p -> channelFor[p.channelId]?.let { ProgrammeHit(p.toDomain(), it) } }
+            .distinctBy { it.programme.channelId to it.programme.startMs }
+            .take(limit).toList()
     }
 
     // ---------- Home page ----------
@@ -505,11 +532,16 @@ class CatalogRepository(
         const val CONTINUE_WATCHING_LIMIT = 30
         const val SEARCH_LIMIT = 40
         const val VERSION_CANDIDATES = 50
+        /** How far ahead programme search looks: about what the guide keeps. */
+        const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
     }
 }
+
+/** A guide programme and a channel to watch it on. */
+data class ProgrammeHit(val programme: EpgProgramme, val channel: Channel)
 
 /** One copy of a movie title: "IN-CAM" in "Bollywood", say. */
 data class MovieVersion(val movie: Movie, val label: String, val categoryName: String?)
@@ -520,8 +552,10 @@ data class SearchResults(
     val channels: List<Channel>,
     val movies: List<Movie>,
     val series: List<Series>,
+    /** Guide programmes on now or coming up. */
+    val programmes: List<ProgrammeHit> = emptyList(),
 ) {
-    val isEmpty: Boolean get() = channels.isEmpty() && movies.isEmpty() && series.isEmpty()
+    val isEmpty: Boolean get() = channels.isEmpty() && movies.isEmpty() && series.isEmpty() && programmes.isEmpty()
 
     companion object {
         val EMPTY = SearchResults("", emptyList(), emptyList(), emptyList())

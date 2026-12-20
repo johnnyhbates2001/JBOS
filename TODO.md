@@ -475,7 +475,9 @@ categories are paged from Room, sorting belongs in the DAO query (`ORDER BY`), n
 **Done when:** each order sorts correctly (unit-test the DAO ordering or `Sorting`), and the
 choice survives a restart.
 
-## 28. Search the TV guide `[ ]`
+## 28. Search the TV guide `[x]`
+
+**Done:** 2026-12-20. Search has an "On TV" row: EpgDao.searchTitles (LIKE on title, ignoring ASCII case, on now or within 30 h, soonest first) and CatalogRepository.searchProgrammes. Each airing gets one channel: a favourite if there is one, else the first in a visible category; copies are collapsed. The card shows "● Now, until 21:30" or the day and time, the title and the channel. OK plays it when it's on now; for a later programme it shows a toast with when and where. Not measured on the Stick yet (LIKE, no index). Still to do: OK on a future programme should open the guide at it. Tests: ProgrammeSearchTest.
 
 **Why:** to find a programme ("Arsenal", "F1", a film's title) on any channel in the next day
 or so. Search today covers channel, movie and series names only.

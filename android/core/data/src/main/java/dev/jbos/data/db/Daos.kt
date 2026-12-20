@@ -77,6 +77,17 @@ interface EpgDao {
     @Insert
     suspend fun insertAll(items: List<EpgProgrammeEntity>)
 
+    /** Programmes not yet over whose title contains the pattern, soonest first (LIKE ignores ASCII case). */
+    @Query(
+        "SELECT * FROM epg_programmes WHERE accountId = :accountId AND stopEpochMs > :fromMs AND startEpochMs < :toMs " +
+            "AND title LIKE :pattern ORDER BY startEpochMs LIMIT :limit",
+    )
+    suspend fun searchTitles(accountId: String, pattern: String, fromMs: Long, toMs: Long, limit: Int): List<EpgProgrammeEntity>
+
+    /** Channels that show the given guide channels. */
+    @Query("SELECT * FROM live_streams WHERE accountId = :accountId AND epgChannelId IN (:guideIds) ORDER BY sortIndex")
+    suspend fun channelsForGuideIds(accountId: String, guideIds: List<String>): List<LiveStreamEntity>
+
     @Query("DELETE FROM epg_programmes WHERE accountId = :accountId")
     suspend fun clear(accountId: String)
 

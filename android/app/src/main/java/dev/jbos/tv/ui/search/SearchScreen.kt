@@ -51,6 +51,12 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.tv.ui.common.EntryFocus
+import dev.jbos.data.repo.ProgrammeHit
+import dev.jbos.domain.EpgProgramme
+import dev.jbos.tv.ui.common.Format
+import dev.jbos.tv.ui.common.rememberToastState
+import dev.jbos.tv.ui.common.ToastHost
+import androidx.compose.foundation.layout.Spacer
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.JbosButton
 import dev.jbos.tv.ui.common.LoadingState
@@ -80,11 +86,13 @@ fun SearchScreen(
     // Down from the box lands on the first result (or recent search), not whatever is under it.
     val firstResult = rememberEntryFocus()
 
+    val toast = rememberToastState()
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 12.dp)) {
         OutlinedTextField(
             value = query,
             onValueChange = { vm.query.value = it },
-            label = { M3Text("Search channels, movies and series") },
+            label = { M3Text("Search channels, TV programmes, movies and series") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
             // "Search" on the keyboard closes it and moves to the results.
@@ -140,9 +148,21 @@ fun SearchScreen(
                                 }
                             }
                         }
+                        if (r.programmes.isNotEmpty()) {
+                            item(key = "programmes") {
+                                ResultRow("On TV (${r.programmes.size})", r.programmes, firstResult.takeIf { r.channels.isEmpty() }, key = { "${it.programme.channelId}:${it.programme.startMs}" }) { hit ->
+                                    ProgrammeCard(hit, onClick = {
+                                        vm.remember()
+                                        // On now: watch it. Later: say when (reminders may come later).
+                                        if (hit.programme.isOnAt(System.currentTimeMillis())) onPlayChannel(hit.channel)
+                                        else toast.show("${hit.programme.title} is on ${hit.channel.name} ${whenText(hit.programme)}")
+                                    })
+                                }
+                            }
+                        }
                         if (r.movies.isNotEmpty()) {
                             item(key = "movies") {
-                                ResultRow("Movies (${r.movies.size})", r.movies, firstResult.takeIf { r.channels.isEmpty() }, key = { it.id }) { m ->
+                                ResultRow("Movies (${r.movies.size})", r.movies, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() }, key = { it.id }) { m ->
                                     Box(Modifier.width(120.dp)) {
                                         PosterCard(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
                                     }
@@ -151,7 +171,7 @@ fun SearchScreen(
                         }
                         if (r.series.isNotEmpty()) {
                             item(key = "series") {
-                                ResultRow("Series (${r.series.size})", r.series, firstResult.takeIf { r.channels.isEmpty() && r.movies.isEmpty() }, key = { it.id }) { s ->
+                                ResultRow("Series (${r.series.size})", r.series, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() && r.movies.isEmpty() }, key = { it.id }) { s ->
                                     Box(Modifier.width(120.dp)) {
                                         PosterCard(s, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenSeries(s) }, onLongClick = {})
                                     }
@@ -163,6 +183,8 @@ fun SearchScreen(
             }
         }
     }
+    ToastHost(toast)
+    }
 }
 
 @Composable
@@ -170,7 +192,7 @@ private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (Str
     Column(Modifier.padding(top = 24.dp)) {
         if (recent.isEmpty()) {
             Text(
-                "Select the box above and type a name: a channel, a film or a series.",
+                "Select the box above and type a name: a channel, a programme, a film or a series.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = JbosColors.Muted,
             )
@@ -205,6 +227,42 @@ private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key
             itemsIndexed(items, key = { _, it -> key(it) }) { index, item ->
                 Box((if (first != null && index == 0) Modifier.entryFocus(first) else Modifier).rememberedFocus(memory, key(item))) { card(item) }
             }
+        }
+    }
+}
+
+/** "now, until 21:30", "at 20:00" or "Tomorrow at 20:00". */
+private fun whenText(p: EpgProgramme): String {
+    val now = System.currentTimeMillis()
+    if (p.isOnAt(now)) return "now, until ${Format.time(p.stopMs)}"
+    return (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + "at ${Format.time(p.startMs)}"
+}
+
+/** A guide programme: its title, the channel, and when ("Now" in the accent colour). */
+@Composable
+private fun ProgrammeCard(hit: ProgrammeHit, onClick: () -> Unit) {
+    val p = hit.programme
+    val onNow = p.isOnAt(System.currentTimeMillis())
+    Card(
+        onClick = onClick,
+        modifier = Modifier.size(width = 260.dp, height = 112.dp),
+        shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
+        scale = CardDefaults.scale(focusedScale = 1.08f),
+        border = CardDefaults.border(
+            focusedBorder = Border(BorderStroke(3.dp, JbosColors.Focused), shape = RoundedCornerShape(10.dp)),
+        ),
+        colors = CardDefaults.colors(containerColor = JbosColors.SurfaceHigh),
+    ) {
+        Column(Modifier.fillMaxSize().padding(12.dp)) {
+            Text(
+                if (onNow) "● Now, until ${Format.time(p.stopMs)}" else (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + Format.timeRange(p.startMs, p.stopMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (onNow) JbosColors.Accent else JbosColors.Muted,
+                maxLines = 1,
+            )
+            Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.weight(1f))
+            Text(hit.channel.name, style = MaterialTheme.typography.bodySmall, color = JbosColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -94,6 +94,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
 - **Search.** Type in Search: matching channels, movies and series appear as you
   type, in one row each. Recent searches are kept. Hidden categories aren't searched.
+  An **On TV** row lists guide programmes whose title matches, on now or in the next 30
+  hours, with the channel and time. OK on one that's on now plays it; on a later one, it says
+  when it starts.
 - **Movies.** Poster grid per category, with one poster per film even when the provider lists
   it once per language, country or quality ("IN - …", "IN-CAM - …", "… 4K"). The detail
   screen loads plot, cast and so on when opened (if that fails, you can still press Play)
