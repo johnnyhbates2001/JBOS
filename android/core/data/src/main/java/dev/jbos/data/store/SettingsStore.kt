@@ -36,12 +36,17 @@ enum class PictureMode(val label: String) {
  */
 data class SubtitlePrefs(val enabled: Boolean = false, val language: String? = null, val size: SubtitleSize = SubtitleSize.MEDIUM)
 
+/** One run of the nightly background sync. */
+data class BackgroundSyncRun(val atEpochMs: Long, val ok: Boolean)
+
 /** Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor). */
 class SettingsStore(context: Context) {
     private val dataStore = context.applicationContext.settingsDataStore
 
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")
+    private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
+    private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
@@ -66,6 +71,23 @@ class SettingsStore(context: Context) {
 
     suspend fun setLivePreviews(enabled: Boolean) {
         dataStore.edit { it[livePreviewsKey] = enabled }
+    }
+
+    /** The nightly background sync of the catalog and guide. On unless turned off. */
+    val nightlySync: Flow<Boolean> = dataStore.data.map { it[nightlySyncKey] ?: true }.distinctUntilChanged()
+
+    suspend fun setNightlySync(enabled: Boolean) {
+        dataStore.edit { it[nightlySyncKey] = enabled }
+    }
+
+    /** The last background sync: when it ran and whether it worked; null before the first. */
+    val lastBackgroundSync: Flow<BackgroundSyncRun?> = dataStore.data.map { prefs ->
+        val (at, result) = prefs[backgroundSyncKey]?.split(':')?.takeIf { it.size == 2 } ?: return@map null
+        at.toLongOrNull()?.let { BackgroundSyncRun(it, result == "ok") }
+    }
+
+    suspend fun setLastBackgroundSync(run: BackgroundSyncRun) {
+        dataStore.edit { it[backgroundSyncKey] = "${run.atEpochMs}:${if (run.ok) "ok" else "failed"}" }
     }
 
     val subtitles: Flow<SubtitlePrefs> = dataStore.data.map { prefs ->

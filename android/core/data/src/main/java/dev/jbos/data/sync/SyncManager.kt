@@ -78,6 +78,13 @@ class SyncManager(
         }
     }
 
+    /** Runs a sync (or joins the one running) and returns how it ended. For the nightly background sync. */
+    suspend fun syncAndWait(): SyncState {
+        start()
+        job?.join()
+        return _state.value
+    }
+
     /**
      * Fetches series in the background when there are none yet: catalogs synced before series
      * support existed have live TV and movies but no series. Quiet: the sync screen isn't involved.

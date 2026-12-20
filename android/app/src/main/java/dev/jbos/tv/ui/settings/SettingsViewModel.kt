@@ -7,6 +7,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.data.store.BackgroundSyncRun
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.tv.ui.common.Format
@@ -31,7 +32,19 @@ class SettingsViewModel(
     private val settings: SettingsStore,
     private val catalog: CatalogRepository,
     private val epg: EpgRepository,
+    /** Schedules or cancels the nightly sync job. */
+    private val applyNightlySync: (Boolean) -> Unit = {},
 ) : ViewModel() {
+    val nightlySync: StateFlow<Boolean> = settings.nightlySync.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val lastBackgroundSync: StateFlow<BackgroundSyncRun?> = settings.lastBackgroundSync.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setNightlySync(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setNightlySync(enabled)
+            runCatching { applyNightlySync(enabled) }
+        }
+    }
+
     val credentials: StateFlow<XtreamCredentials?> =
         accounts.credentials.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 

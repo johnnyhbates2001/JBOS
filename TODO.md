@@ -266,7 +266,9 @@ New favourites go to the end.
 **Done when:** a moved favourite keeps its place in the guide, On now and the player's zap
 order, also after a restart.
 
-## 16. Nightly background sync `[ ]`
+## 16. Nightly background sync `[x]`
+
+**Done:** 2026-12-20. Commit "Nightly background sync". WorkManager (work-runtime-ktx 2.9.1) runs NightlySyncWorker every 24 h, first at the next 4 am (NightlySync.delayUntilNext), with a 3-hour flex window, only when connected and the device is idle. It runs SyncManager.syncAndWait() (the same code as Sync now), then waits for the guide update (EpgRepository.awaitRefresh; if the catalog sync failed it still updates the guide). A failed sync keeps the old catalog, as before. SettingsStore: nightly_sync (on by default) and background_sync ("<time>:ok|failed"). Settings → Catalog has Nightly sync on / Off and "Last nightly sync: …". JbosApp schedules or cancels it at launch (KEEP, so restarts don't move it) and implements Configuration.Provider. Tests: NightlySyncTest (timing, scheduling once, cancelling). **Still to do on the TV:** check that Fire OS lets the job run in standby (the log shows "Nightly sync started"). If the "device idle" constraint never holds on Fire TV, drop it and rely on the 4 am window.
 
 **Why:** new movies and an up-to-date guide should be there without opening Settings.
 
@@ -807,6 +809,10 @@ are intentional.
   offer "Update available" using Android's install prompt, so updates don't need adb.
 - **12. Backup and restore:** export and import favourites, hidden categories and learned
   markers, for a reinstall or a new device.
+- **Flaky test:** `FavouriteOrderTest.movies_holdOnAFavourite_movesIt` failed once in a full
+  run (focus on "Action" instead of "★ Favourites"): the Movies screen can focus the first
+  category before the Favourites category appears. It passed on re-runs. Worth making the
+  screen's initial focus wait for favourites, or the test wait for the category.
 - **Larger text setting:** a text size option for reading from across the room.
 
 ## Done

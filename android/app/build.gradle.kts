@@ -104,6 +104,8 @@ dependencies {
     // release builds get pre-compiled without the Play Store. See docs/architecture.md.
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.navigation.compose)
+    // The nightly background sync (item 16).
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
 
@@ -126,6 +128,7 @@ dependencies {
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.androidx.room.runtime) // tests seed the Room cache directly
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

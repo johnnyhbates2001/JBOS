@@ -24,6 +24,7 @@ import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.tv.BuildConfig
+import dev.jbos.tv.sync.NightlySync
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.entryFocus
@@ -50,7 +51,11 @@ fun SettingsScreen(
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
 ) {
-    val vm = jbosViewModel { SettingsViewModel(accountRepository, settingsStore, catalogRepository, epgRepository) }
+    val vm = jbosViewModel {
+        SettingsViewModel(accountRepository, settingsStore, catalogRepository, epgRepository) { enabled -> NightlySync.apply(app, enabled) }
+    }
+    val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
+    val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
     val creds by vm.credentials.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
@@ -97,6 +102,16 @@ fun SettingsScreen(
                 color = JbosPalette.Secondary,
             )
             Row { JbosButton("Sync now", onClick = onResync) }
+            Hint("Nightly sync: around ${NightlySync.HOUR} am, while the TV is idle, new movies, shows and the guide are fetched by themselves.")
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Nightly sync on", onClick = { vm.setNightlySync(true) }, selected = nightlySync)
+                JbosButton("Off", onClick = { vm.setNightlySync(false) }, selected = !nightlySync)
+            }
+            Text(
+                "Last nightly sync: " + (lastBackgroundSync?.let { Format.dateTime(it.atEpochMs) + if (it.ok) "" else " (failed; the previous catalog was kept)" } ?: "not yet"),
+                style = JbosType.Body,
+                color = if (lastBackgroundSync?.ok == false) JbosPalette.Error else JbosPalette.Secondary,
+            )
         }
 
         SettingsPanel("TV guide") {

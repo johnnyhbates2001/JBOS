@@ -81,6 +81,12 @@ class EpgRepository(
         }
     }
 
+    /** Waits for a guide download that is running, if any, and returns the guide's state. */
+    suspend fun awaitRefresh(): GuideState {
+        job?.join()
+        return _state.value
+    }
+
     /** Downloads the guide now, unless a download is already running. */
     fun refresh() {
         if (job?.isActive == true) return
