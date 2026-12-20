@@ -167,7 +167,7 @@ def live_guide():
     ch = CHANNELS[2]
     return f"""
 <div class="blur" style="{art(8)}"></div>{scrim("rgba(10,11,14,.6)")}
-{b_rail(False, "Live")}{clock()}{view_switch("Guide")}
+{b_rail(False, "Live")}{clock()}
 <div class="meta" style="position:absolute;left:{X}px;top:62px;font-size:30px;font-weight:700;color:#fff">Live TV</div>
 <div class="card" style="position:absolute;left:{X}px;top:130px;width:480px;height:270px;border-radius:24px"><div class="fill" style="{art(8)}"></div><div class="live" style="position:absolute;left:16px;top:16px">LIVE</div></div>
 <div style="position:absolute;left:{X+516}px;top:136px;width:1076px;display:flex;flex-direction:column;gap:10px">
@@ -189,7 +189,7 @@ def live_guide():
 
 # ---------------------------------------------------------------- Detail (B) and players (A)
 def detail():
-    return L.b_detail()
+    return D.g_detail()
 
 def player_film():
     return D.g_player()
@@ -218,7 +218,7 @@ def player_live():
 {safe()}
 """
 
-SCREENS = [("Home", home_main), ("Home D-pad path", home_path), ("Live TV · list", live_list), ("Live TV · guide", live_guide),
+SCREENS = [("Home", home_main), ("Home D-pad path", home_path), ("Live TV", live_guide),
            ("Movie detail", detail), ("Player · film", player_film), ("Player · live", player_live)]
 NAME = "Rail mix"
 
@@ -230,13 +230,13 @@ def main():
         root = sys.argv[sys.argv.index("--canvas") + 1]
         boards, order = {}, []
         for c, (title, fn) in enumerate(SCREENS):
-            p = f"mix-{title.lower().replace(' · ', '-').replace(' ', '-')}.dc.html"
+            p = "mix-live-tv-guide.dc.html" if title == "Live TV" else f"mix-{title.lower().replace(' · ', '-').replace(' ', '-')}.dc.html"
             col, row = c % 4, c // 4
             boards[p] = {"x": col * 2000, "y": row * 1500, "w": 1920, "h": 1080, "title": f"{NAME} · {title}", "page": "mix"}
             order.append(p)
             with open(os.path.join(root, "project", p), "w") as f:
                 f.write(D.dc_file(d, title, fn))
-        notes = {"m1": {"x": 0, "y": -250, "text": "Rail mix · B's rail, VOD-first Home with a small live preview, A/D Live TV, A's player", "kind": "title1", "maxW": 7920, "page": "mix"}}
+        notes = {"m1": {"x": 0, "y": -250, "text": "Rail mix · B's rail, VOD-first Home with a small live preview, guide Live TV, A's detail and player", "kind": "title1", "maxW": 7920, "page": "mix"}}
         with open(os.path.join(root, "mix-boards.json"), "w") as f:
             json.dump({"boards": boards, "order": order, "notes": notes}, f, indent=1)
         print("\n".join(order))
