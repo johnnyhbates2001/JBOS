@@ -105,8 +105,8 @@ fun ComposeTestRule.waitFor(timeoutMs: Long = 5_000, condition: () -> Boolean): 
     return false
 }
 
-fun ComposeTestRule.awaitText(text: String, timeoutMs: Long = 5_000) {
-    if (!waitFor(timeoutMs) { onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }) {
+fun ComposeTestRule.awaitText(text: String, timeoutMs: Long = 5_000, substring: Boolean = false) {
+    if (!waitFor(timeoutMs) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }) {
         (this as? AndroidComposeTestRule<*, out ComponentActivity>)?.screenshot("FAILED_waiting_for_text")
         throw AssertionError("Text \"$text\" never appeared")
     }

@@ -67,7 +67,7 @@ import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.tryRequestFocus
 import dev.jbos.tv.ui.nav.PlayerRoute
-import dev.jbos.tv.ui.theme.JbosColors
+import dev.jbos.tv.ui.theme.JbosPalette
 import kotlinx.coroutines.delay
 
 /**
@@ -95,6 +95,7 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     var controlsVisible by remember { mutableStateOf(false) }
     var bannerVisible by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
+    var infoExpanded by remember { mutableStateOf(false) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
 
     fun showControls() {
@@ -242,55 +243,36 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         )
 
         if (state.isBuffering && state.error == null) {
-            CircularProgressIndicator(color = JbosColors.Focused, modifier = Modifier.align(Alignment.Center).size(56.dp))
+            CircularProgressIndicator(color = JbosPalette.Text, modifier = Modifier.align(Alignment.Center).size(56.dp))
         }
 
-        // Live channel banner (bottom).
+        val overlayVisible = state.error == null && (controlsVisible || (state.isLive && bannerVisible))
+        AnimatedVisibility(visible = overlayVisible, enter = fadeIn(), exit = fadeOut()) { PlayerScrim() }
+
+        // Bottom glass bar: film controls, or the live channel bar (also flashed on channel change).
         AnimatedVisibility(
-            visible = state.isLive && (bannerVisible || controlsVisible) && state.error == null,
+            visible = overlayVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            ChannelBanner(state)
-        }
-
-        // Controls overlay.
-        AnimatedVisibility(
-            visible = controlsVisible && state.error == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(if (state.isLive) Alignment.TopCenter else Alignment.BottomCenter),
-        ) {
-            Controls(
-                state = state,
-                player = vm,
-                primaryFocus = primaryControlFocus,
-                onTracks = { showTracks = true },
-            )
-        }
-
-        // Error panel: readable message, Retry focused, Back to leave.
-        state.error?.let { err ->
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.75f)), contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 620.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (state.isLive && state.channel != null) {
-                        Text(state.channel!!.name, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Text(err.title, style = MaterialTheme.typography.headlineSmall, color = JbosColors.Error)
-                    Spacer(Modifier.height(12.dp))
-                    Text(err.message, style = MaterialTheme.typography.bodyLarge, color = JbosColors.OnBackground)
-                    if (state.isLive) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("Press Up / Down to try another channel.", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
-                    }
-                    Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        JbosButton("Retry", onClick = vm::retry, modifier = Modifier.focusRequester(retryFocus))
-                        JbosButton("Back", onClick = onExit)
-                    }
-                }
+            if (state.isLive) {
+                LiveBar(
+                    state = state,
+                    showActions = controlsVisible,
+                    primaryFocus = primaryControlFocus,
+                    infoExpanded = infoExpanded,
+                    onGuide = { exiting = true; onExit() },
+                    onTracks = { showTracks = true },
+                    onInfo = { infoExpanded = !infoExpanded; showControls() },
+                )
+            } else {
+                FilmBar(state = state, vm = vm, primaryFocus = primaryControlFocus, onTracks = { showTracks = true })
             }
+        }
+
+        state.error?.let { err ->
+            PlayerErrorPanel(state, err, retryFocus, onRetry = vm::retry, onBack = onExit)
         }
     }
 
@@ -300,162 +282,5 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             onSelect = { vm.selectAudioTrack(it); showTracks = false },
             onDismiss = { showTracks = false },
         )
-    }
-}
-
-@Composable
-private fun ChannelBanner(state: PlayerUiState) {
-    val channel = state.channel ?: return
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(width = 96.dp, height = 60.dp).clip(RoundedCornerShape(8.dp)).background(JbosColors.SurfaceHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            channel.logoUrl?.let {
-                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))
-            }
-        }
-        Spacer(Modifier.width(20.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text("Live", style = MaterialTheme.typography.labelMedium, color = JbosColors.Error)
-        }
-        state.channelPosition?.let {
-            Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
-        }
-    }
-}
-
-@Composable
-private fun Controls(
-    state: PlayerUiState,
-    player: PlayerViewModel,
-    primaryFocus: FocusRequester,
-    onTracks: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    if (state.isLive) listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)
-                    else listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)),
-                ),
-            )
-            .padding(horizontal = 48.dp, vertical = 28.dp),
-    ) {
-        if (!state.isLive) {
-            Text(state.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(12.dp))
-            Progress(player)
-            Spacer(Modifier.height(16.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (state.isLive) {
-                JbosButton(
-                    "Audio (${state.audioTracks.size})",
-                    onClick = onTracks,
-                    modifier = Modifier.focusRequester(primaryFocus),
-                )
-                Text("Up / Down to change channel", style = MaterialTheme.typography.bodyMedium, color = JbosColors.Muted)
-            } else {
-                JbosButton(
-                    if (state.isPlaying) "❚❚  Pause" else "▶  Play",
-                    onClick = player::togglePlayPause,
-                    modifier = Modifier.focusRequester(primaryFocus),
-                )
-                JbosButton("−10s", onClick = { player.seekBy(-10_000) })
-                JbosButton("+30s", onClick = { player.seekBy(30_000) })
-                JbosButton("Audio (${state.audioTracks.size})", onClick = onTracks)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Progress(vm: PlayerViewModel) {
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            position = vm.player.currentPosition
-            duration = vm.player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-            delay(500)
-        }
-    }
-    Column {
-        LinearProgressIndicator(
-            progress = { if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f },
-            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-            color = JbosColors.Focused,
-            trackColor = Color.White.copy(alpha = 0.25f),
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(clock(position), style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
-            Spacer(Modifier.weight(1f))
-            Text(if (duration > 0) clock(duration) else "--:--", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
-        }
-    }
-}
-
-private fun clock(ms: Long): String {
-    val total = ms / 1000
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
-@Composable
-private fun AudioTrackDialog(
-    options: List<AudioTrackOption>,
-    onSelect: (AudioTrackOption) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        val selectedFocus = remember { FocusRequester() }
-        val closeFocus = remember { FocusRequester() }
-        Column(
-            Modifier
-                .width(460.dp)
-                .background(JbosColors.Surface, RoundedCornerShape(16.dp))
-                .padding(24.dp),
-        ) {
-            Text("Audio", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            if (options.isEmpty()) {
-                Text("No selectable audio tracks for this stream.", color = JbosColors.Muted)
-                Spacer(Modifier.height(16.dp))
-                JbosButton("Close", onClick = onDismiss, modifier = Modifier.focusRequester(closeFocus))
-                InitialFocus(closeFocus)
-            } else {
-                // Initial focus: the track that is currently playing.
-                val selectedIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    itemsIndexed(options) { index, option ->
-                        ListItem(
-                            onClick = { onSelect(option) },
-                            selected = option.selected,
-                            modifier = if (index == selectedIndex) Modifier.focusRequester(selectedFocus) else Modifier,
-                        ) {
-                            Text(if (option.selected) "✓" else "", modifier = Modifier.width(20.dp))
-                            Text(option.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                InitialFocus(selectedFocus)
-            }
-        }
     }
 }

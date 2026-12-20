@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.domain.Channel
+import dev.jbos.tv.ui.components.GuideProgramme
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
@@ -53,6 +54,9 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val error: PlayerError? = null,
     val audioTracks: List<AudioTrackOption> = emptyList(),
+    /** Live: programme on now and the one after it (from the EPG), when known. */
+    val now: GuideProgramme? = null,
+    val next: GuideProgramme? = null,
 )
 
 /**
