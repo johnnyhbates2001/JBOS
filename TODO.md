@@ -582,7 +582,9 @@ captions. Check that the images contain only the tests' fake data.
 
 **Done when:** the README shows the current app.
 
-## 36. Fill in missing guide data by matching channel names `[ ]`
+## 36. Fill in missing guide data by matching channel names `[x]`
+
+**Done:** 2026-12-20. Commit "Match channels to the TV guide by name" (8c99e27). `GuideMatcher` (core:domain) plus a `guide_matches` table (database version 3, `MIGRATION_2_3`). Matching runs inside the guide import (no extra download) and re-applies stored links after a sync. The manual picker (plan step 4) moved to item 42. **Still to do:** record before/after coverage on the TV (the log line "Guide: matched N of M channels…").
 
 **Why:** many channels show "No guide information" because the provider doesn't link them to
 a guide entry. In the owner's catalog, 49,448 of 57,852 channels (85%) have no
@@ -736,6 +738,29 @@ for live streams (measure on real channels). How long the TV takes to switch.
 
 **Done when:** a 50 fps channel plays with the TV at 50 Hz and no judder, leaving the player
 returns to the previous mode, and zapping between 50 fps channels doesn't re-switch.
+
+## 42. Pick a channel's guide data by hand `[ ]`
+
+**Why:** automatic matching (item 36) only links unambiguous names. Some channels need a
+person to choose ("BBC One" when the feed has both "BBC One" and "BBC One HD"), and a wrong
+link needs a way to switch off.
+
+**What we know:** links live in `guide_matches` with a `manual` flag. Automatic matching
+never overrides a manual row (`EpgRepository.importFeed`). The import collects the feed's
+channels (`feedChannels`) but doesn't store them.
+
+**Plan:**
+- Store the feed's channel list (id and display name) during import: a small table, or a
+  file in the app's cache, refreshed with each guide update.
+- In the guide, hold OK or ☰ on a channel → **Guide data…**: shows the current link (the
+  provider's own, automatic or manual), a search box over the feed's channels, and **No guide
+  data**. Picking writes a manual row and sets the channel's guide id at once. "No guide
+  data" is stored as a manual row with an empty guide id that blocks matching.
+- Repeat the guide import (or load that channel's programmes) so the result shows straight
+  away.
+
+**Done when:** a manually linked channel shows the chosen channel's programmes and keeps
+them after a sync and a guide update.
 
 ---
 
