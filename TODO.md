@@ -687,6 +687,46 @@ Reproduce it on the TV by playing on a second device, with the owner's OK.
 **Done when:** moving around makes subtle sounds (switchable off), and screen changes animate
 smoothly on the TV.
 
+## 41. Match the TV's refresh rate to the content `[ ]`
+
+**Why:** UK broadcasts are 50 frames per second (25 fps for some films and dramas), but the
+Fire TV usually outputs 60 Hz. Showing 50 fps on a 60 Hz display causes judder, most visible
+on sport and slow camera pans. Switching the display to 50 Hz while such content plays
+removes it.
+
+**What we know:**
+- The device is Android 7.1 (API 25). `Surface.setFrameRate` and Media3's
+  `setVideoChangeFrameRateStrategy` need API 30, so they don't apply. On API 23+, an app can
+  request a display mode with `WindowManager.LayoutParams.preferredDisplayModeId`, choosing
+  from `Display.getSupportedModes()`. Amazon's developer docs describe this for Fire TV.
+  Whether this Stick and Fire OS version honour it, and what the owner's TV supports, must be
+  tested on the device first.
+- Fire OS also has its own "Match original frame rate" display setting. Check how it
+  interacts with an app's request.
+- The content's frame rate comes from ExoPlayer's `videoFormat.frameRate` (often missing
+  for live TS streams; then estimate from decoder output timestamps, or skip switching).
+  `logVideoFormat` in `PlayerViewModel` already reads the format.
+
+**Plan:**
+1. Spike on the TV: log `getSupportedModes()`, request a 50 Hz mode at the current
+   resolution, and confirm the TV switches (the TV's info banner, or `dumpsys display`).
+   Record the findings here.
+2. In the player, once the frame rate is known, pick the supported mode with the same
+   resolution whose refresh rate is an exact multiple (25/50 → 50 Hz, 24/23.976 → 24 Hz if
+   offered, 30/60 → 60 Hz). Request it only when it differs from the current mode. A pure
+   function chooses the mode; unit-test it.
+3. Restore the original mode when leaving the player. Avoid switching back and forth when
+   zapping between channels with the same rate, since each switch blanks the TV for a
+   second or two.
+4. Settings → Playback: **Match frame rate** on/off (default on if the spike works). Log each
+   switch ("Display: 60 Hz → 50 Hz for 50 fps").
+
+**Open questions:** whether to switch for live TV at all, if the frame rate is often unknown
+for live streams (measure on real channels). How long the TV takes to switch.
+
+**Done when:** a 50 fps channel plays with the TV at 50 Hz and no judder, leaving the player
+returns to the previous mode, and zapping between 50 fps channels doesn't re-switch.
+
 ---
 
 ## Ideas (not agreed yet)
