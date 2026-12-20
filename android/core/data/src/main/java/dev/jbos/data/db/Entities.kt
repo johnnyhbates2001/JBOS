@@ -48,6 +48,8 @@ data class LiveStreamEntity(
     val hasArchive: Boolean,
     val sortIndex: Int,
     val syncGen: Long,
+    /** Catch-up: how many days back the provider keeps recordings (tv_archive_duration), 0 if none. */
+    @ColumnInfo(defaultValue = "0") val archiveDays: Int = 0,
 )
 
 @Entity(

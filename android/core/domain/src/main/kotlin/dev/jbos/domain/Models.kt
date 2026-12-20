@@ -61,6 +61,8 @@ data class Channel(
     override val addedEpochSec: Long?,
     val hasArchive: Boolean,
     override val providerOrder: Int,
+    /** Catch-up: days of recordings the provider keeps, 0 if none. */
+    val archiveDays: Int = 0,
 ) : CatalogItem {
     override val rating: Double? get() = null
     override val year: Int? get() = null

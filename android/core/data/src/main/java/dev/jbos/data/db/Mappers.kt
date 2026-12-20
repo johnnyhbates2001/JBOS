@@ -42,6 +42,7 @@ fun XtreamLiveStream.toEntity(accountId: String, index: Int, gen: Long) = LiveSt
     hasArchive = hasArchive,
     sortIndex = index,
     syncGen = gen,
+    archiveDays = if (hasArchive) archiveDurationDays?.coerceAtLeast(0) ?: 0 else 0,
 )
 
 fun XtreamVodStream.toEntity(accountId: String, index: Int, gen: Long) = VodStreamEntity(
@@ -75,6 +76,7 @@ fun LiveStreamEntity.toDomain() = Channel(
     addedEpochSec = addedEpochSec,
     hasArchive = hasArchive,
     providerOrder = sortIndex,
+    archiveDays = archiveDays,
 )
 
 fun VodStreamEntity.toDomain() = Movie(

@@ -77,6 +77,18 @@ whose provider keeps recordings.
 4. Optional: "Start over" in the live player when the current programme is on a catch-up
    channel.
 
+**Step 1, partly done:** 2026-12-20, "Catch-up step 1: archive days and timeshift URLs".
+`live_streams.archiveDays` (Room v10, MIGRATION_9_10) stores `tv_archive_duration` for
+channels flagged `tv_archive`, and `Channel.archiveDays` carries it. Existing installs fill
+it in at the next sync. `StreamUrlBuilder.timeshift(...)` builds the
+`/timeshift/{user}/{pass}/{minutes}/{YYYY-MM-DD:HH-MM}/{id}.ts` form, and `timeshiftPhp(...)`
+the `streaming/timeshift.php` one. Both write the start in a given server time zone and
+round the length up to whole minutes. Tests: `TimeshiftUrlTest`, `MappersTest`,
+DatabaseMigrationTest at v10.
+Still to do for step 1: try one real catch-up programme on the TV to see which form and which
+time zone the owner's provider accepts (`AccountStatus.serverTimezone` should give the zone).
+Steps 2–4 wait for that.
+
 **Done when:** a past programme on a catch-up channel plays from its start on the TV and can
 be skipped through. Channels without catch-up behave as today.
 
