@@ -9,7 +9,7 @@ import kotlin.math.sign
  *
  * - **Skip** (Left/Right): each press moves a marker. Presses within [RUN_WINDOW_MS] of each
  *   other take bigger steps ([skipStep]); changing direction starts again at the smallest. The
- *   caller seeks once, [COMMIT_DELAY_MS] after the last press.
+ *   caller seeks once, [COMMIT_DELAY_MS] (the same 1.5 s) after the last press, which ends the run.
  * - **Scan** (Rewind/Fast-forward): the picture is paused and the marker moves at [SCAN_SPEEDS]
  *   times real time. Pressing the same key again goes faster (wrapping round); the other key
  *   slows down, then reverses. OK/Play jumps to the marker, Back returns to the start.
@@ -120,9 +120,12 @@ class Scrubber {
 
     companion object {
         /** Presses closer together than this count as one run of skips. */
-        const val RUN_WINDOW_MS = 2_000L
-        /** The seek happens this long after the last skip press. */
-        const val COMMIT_DELAY_MS = 700L
+        const val RUN_WINDOW_MS = 1_500L
+        /**
+         * The seek happens this long after the last skip press. The same as [RUN_WINDOW_MS], so
+         * the rule is simple: while the bar is up you're in a run; once the video jumps, it's over.
+         */
+        const val COMMIT_DELAY_MS = RUN_WINDOW_MS
         /** Holding Left/Right steps at most this often (5 a second). */
         const val HOLD_STEP_MS = 200L
         /** How often the scanning marker moves. */

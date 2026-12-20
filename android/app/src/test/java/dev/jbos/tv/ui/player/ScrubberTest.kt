@@ -16,7 +16,7 @@ class ScrubberTest {
         var t = 0L
         val totals = (1..8).map {
             s.skip(+1, positionMs = 600_000, durationMs = duration, now = t)
-            t += 400 // well inside the 2 s window
+            t += 400 // well inside the 1.5 s window
             s.targetMs - 600_000
         }
         // 10 s, 10 s, 30 s, 30 s, 1 min, 1 min, 5 min, 5 min
