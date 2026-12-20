@@ -328,7 +328,9 @@ and compiles it; ask the owner first).
 
 **Done when:** timings are recorded and nothing at launch blocks the first frame.
 
-## 20. Channel list over live TV `[ ]`
+## 20. Channel list over live TV `[x]`
+
+**Done:** 2026-12-20. Commit "Channel list over live TV". OK during live TV opens LiveChannelPanel on the left (420 dp): the zap list's category name, its channels with logo, number, what's on now and progress (epg.nowNext), ▶ on the playing one. Focus starts on the playing channel; Up/Down move, OK tunes (PlayerViewModel.tuneFromPanel, which makes that list the zap list and keeps the previous channel), Left opens a categories column (Favourites and the user's lists included; OK or Right loads one), Back closes, and it closes by itself after 15 s without a key press. The root key handler stands aside while it is open, so focus moves within it. **Decision:** the controls (More info, Audio, Picture, Stream info, Favourite) moved from OK to **Right**, which did nothing on live TV; ☰ still opens audio and subtitles. Key map updated in the PlayerScreen doc comment and the README. Tests: PlayerLiveTest.ok_opensTheChannelList_andTunesFromIt, channelList_leftPicksAnotherCategory; the More info and Stream info tests now open the controls with Right.
 
 **Why:** to change channel without leaving the picture and going back to the guide.
 

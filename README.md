@@ -68,8 +68,11 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
   **Play/Pause** comes back to now, and OK plays the channel full screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
   **Left** jumps back to the previous channel (press again to return, even across
-  categories), and the channel banner shows what's on now and next. OK then **More info**
-  shows the full description, times and progress of the programme on now, and the next one. The guide
+  categories), and the channel banner shows what's on now and next. **OK** opens a channel
+  list over the picture (the category's channels with what's on now; Up/Down, OK to switch,
+  Left for other categories, Back to close). **Right** shows the banner and the controls, where
+  **More info** shows the full description, times and progress of the programme on now, and
+  the next one, and **Stream info** shows resolution, codecs and dropped frames. The guide
   downloads after each sync and when it is more than 12 hours old. Channels the provider
   didn't link to the guide are matched to it by name during each update (only when exactly
   one guide channel fits), so more channels show programmes. It only keeps the channels in the categories you show, plus

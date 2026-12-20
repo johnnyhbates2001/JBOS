@@ -95,7 +95,8 @@ import kotlinx.coroutines.delay
  *
  * Remote mapping (overlay hidden):
  *  - Live:   Up/Down or CH+/CH- = previous/next channel in the category · Left = back to the
- *            previous channel (again to return) · Select = info + controls
+ *            previous channel (again to return) · Select = the channel list over the picture
+ *            (Up/Down, OK tunes, Left = categories, Back closes) · Right = banner + controls
  *  - Movies: Left/Right = skip (10 s, growing with quick repeated presses; one seek after the
  *            last press) · Rewind/Fast-forward = scan at ×10/×30/×120, OK/Play to jump there,
  *            Back to cancel · Select = controls
@@ -130,6 +131,9 @@ fun PlayerScreen(
     var bannerVisible by remember { mutableStateOf(false) }
     /** Live only: the programme details panel (More info). Back or OK closes it. */
     var infoVisible by remember { mutableStateOf(false) }
+    /** Live only: the channel list over the picture (OK), and what it opened on. */
+    var panelStart by remember { mutableStateOf<PlayerViewModel.PanelStart?>(null) }
+    val panelVisible = panelStart != null
     /** The audio & subtitles dialog, and which column gets focus when it opens. */
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
@@ -145,7 +149,7 @@ fun PlayerScreen(
     }
 
     // ---- Focus: root when nothing is shown; controls / retry when they are ----
-    InitialFocus(rootFocus, key = controlsVisible to (state.error != null), enabled = !controlsVisible && state.error == null)
+    InitialFocus(rootFocus, key = Triple(controlsVisible, state.error != null, panelVisible), enabled = !controlsVisible && !panelVisible && state.error == null)
     InitialFocus(primaryControlFocus, key = controlsVisible, enabled = controlsVisible && state.error == null)
     InitialFocus(retryFocus, key = state.error, enabled = state.error != null)
 
@@ -164,7 +168,14 @@ fun PlayerScreen(
             bannerVisible = false
         }
     }
-    LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false } }
+    LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false; panelStart = null } }
+    // The channel list closes by itself after a while without a key press.
+    LaunchedEffect(panelVisible, lastInteraction) {
+        if (panelVisible) {
+            delay(PANEL_TIMEOUT_MS)
+            panelStart = null
+        }
+    }
     // The pause screen: after a while paused, restarting whenever a key is pressed.
     LaunchedEffect(state.playWhenReady, state.error, lastInteraction) {
         pauseScreen = false
@@ -210,7 +221,7 @@ fun PlayerScreen(
     var playerHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(playerHasFocus, controlsVisible, state.error, exiting) {
         val isCurrentScreen = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (!playerHasFocus && !exiting && isCurrentScreen) {
+        if (!playerHasFocus && !exiting && isCurrentScreen && !panelVisible) {
             delay(100)
             when {
                 state.error != null -> retryFocus.tryRequestFocus()
@@ -246,6 +257,7 @@ fun PlayerScreen(
                     if (it.type == KeyEventType.KeyUp) {
                         // Back while skipping or scanning cancels it, staying where playback was.
                         when {
+                            panelVisible -> panelStart = null
                             infoVisible -> infoVisible = false
                             vm.isScrubbing -> vm.cancelScrub()
                             state.nextUp != null && !controlsVisible && state.error == null -> vm.dismissNextUp()
@@ -258,6 +270,8 @@ fun PlayerScreen(
             }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // The channel list handles its own keys; let focus move within it.
+                if (panelVisible) return@onKeyEvent false
                 val hasError = state.error != null
                 val scrubbing = state.scrub != null
                 val repeat = event.nativeKeyEvent.repeatCount > 0
@@ -284,7 +298,12 @@ fun PlayerScreen(
                         state.isLive -> { if (!repeat) vm.previousChannel(); true }
                         else -> { vm.skip(-1, repeat); true }
                     }
-                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> if (!controlsVisible && !hasError && !state.isLive) { vm.skip(+1, repeat); true } else false
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> when {
+                        controlsVisible || hasError -> false
+                        // Live: Right shows the banner and the controls (OK opens the channel list).
+                        state.isLive -> { if (!repeat) { infoVisible = false; showControls(); bannerVisible = true }; true }
+                        else -> { vm.skip(+1, repeat); true }
+                    }
                     // Holding Rewind/Fast-forward doesn't cycle the speeds: only fresh presses count.
                     AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> if (!hasError && !state.isLive) {
                         if (!repeat) { controlsVisible = false; vm.scan(-1) }
@@ -309,10 +328,8 @@ fun PlayerScreen(
                                 state.nextUp != null -> vm.playNextEpisode(fromCredits = true)
                                 state.skipRecap -> vm.skipRecap()
                                 state.skipIntro -> vm.skipIntro()
-                                else -> {
-                                    showControls()
-                                    if (state.isLive) bannerVisible = true
-                                }
+                                state.isLive -> panelStart = vm.panelStart()
+                                else -> showControls()
                             }
                             true
                         } else false
@@ -380,12 +397,26 @@ fun PlayerScreen(
 
         // Live channel banner (bottom).
         AnimatedVisibility(
-            visible = state.isLive && (bannerVisible || controlsVisible) && !infoVisible && state.error == null,
+            visible = state.isLive && (bannerVisible || controlsVisible) && !infoVisible && !panelVisible && state.error == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ChannelBanner(state)
+        }
+
+        // Live: the channel list over the picture.
+        panelStart?.let { start ->
+            LiveChannelPanel(
+                vm = vm,
+                start = start,
+                playingId = state.channel?.id,
+                onTune = { categoryId, channels, index ->
+                    panelStart = null
+                    vm.tuneFromPanel(categoryId, channels, index)
+                },
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
         }
 
         // Live programme details (More info): now and next, with descriptions.
@@ -608,6 +639,9 @@ private fun StreamInfoPanel(info: StreamInfo, modifier: Modifier = Modifier) {
     }
 }
 
+/** The live channel list closes after this long without a key press. */
+const val PANEL_TIMEOUT_MS = 15_000L
+
 /** How long paused before the pause screen shows. */
 const val PAUSE_SCREEN_AFTER_MS = 5 * 60_000L
 
@@ -752,7 +786,7 @@ private fun Controls(
                     icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
-                Text("Up / Down to change channel", style = JbosType.Body, color = JbosPalette.Secondary)
+                Text("Up / Down to change channel · OK for the channel list", style = JbosType.Body, color = JbosPalette.Secondary)
             } else {
                 JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
                 JbosIconButton(

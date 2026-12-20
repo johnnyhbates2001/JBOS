@@ -75,7 +75,7 @@ class PlayerLiveTest {
     fun moreInfo_showsTheProgrammeDescription() {
         play(1001, "1")
         compose.awaitText("1  News 1", 5_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // Right shows the controls on live (OK opens the channel list)
         compose.awaitFocusOn("More info")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitText("The headlines.")
@@ -91,7 +91,7 @@ class PlayerLiveTest {
     fun streamInfo_togglesTheCornerPanel() {
         play(1001, "1")
         compose.awaitText("1  News 1", 5_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // Right shows the controls on live (OK opens the channel list)
         compose.awaitFocusOn("More info")
         // More info · Audio · Picture · Stream info (no subtitle tracks here).
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 3)
@@ -102,5 +102,41 @@ class PlayerLiveTest {
         compose.screenshot("17_stream_info")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Dropped frames")).fetchSemanticsNodes().isEmpty() })
+    }
+
+    @Test
+    fun ok_opensTheChannelList_andTunesFromIt() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("OK to watch · ◀ categories · Back to close")
+        compose.awaitFocusOn("1  News 1")
+        compose.awaitText("Morning Bulletin") // what's on, from the guide
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
+        compose.awaitFocusOn("3  News 3")
+        compose.screenshot("20_live_channel_list")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        // The panel closes and News 3 plays, with Up/Down still zapping through News.
+        check(compose.waitFor(3_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("OK to watch · ◀ categories · Back to close")).fetchSemanticsNodes().isEmpty() })
+        compose.awaitText("3  News 3")
+        compose.awaitText("3 / 12")
+        compose.awaitText("◀ Previous: News 1")
+    }
+
+    @Test
+    fun channelList_leftPicksAnotherCategory() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("1  News 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("UK | News")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("UK | Sport")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("101  Sport 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("1 / 5")
+        // Back with nothing open leaves the player: here it just checks Back closed nothing else.
     }
 }

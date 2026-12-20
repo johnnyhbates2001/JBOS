@@ -29,7 +29,10 @@ import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitlePrefs
 import dev.jbos.data.store.SubtitleSize
 import dev.jbos.domain.AccountStatus
+import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
+import dev.jbos.data.repo.epgIds
+import kotlinx.coroutines.flow.Flow
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Episode
 import dev.jbos.domain.NowNext
@@ -210,8 +213,11 @@ class PlayerViewModel(
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
 
+    /** The category the zap list comes from (a provider category, Favourites or one of the user's lists). */
+    private var zapCategoryId: String? = null
+
     /** A channel within the list it zaps through. */
-    private data class ZapPosition(val list: List<Channel>, val index: Int) {
+    private data class ZapPosition(val list: List<Channel>, val index: Int, val categoryId: String? = null) {
         val channel: Channel? get() = list.getOrNull(index)
     }
     /** Live: the channel actually tuned (not just shown while zapping), and the one before it. */
@@ -625,6 +631,7 @@ class PlayerViewModel(
                 PlayerKind.LIVE -> {
                     val current = repo.channel(route.streamId)
                     val categoryId = route.categoryId ?: current?.categoryId
+                    zapCategoryId = categoryId
                     zapList = categoryId?.let { repo.channelsInCategory(it) }.orEmpty()
                     zapIndex = zapList.indexOfFirst { it.id == route.streamId }
                     if (zapIndex < 0 && current != null) {
@@ -634,7 +641,7 @@ class PlayerViewModel(
                     val channel = zapList.getOrNull(zapIndex)
                     // The channel watched before this one (maybe in another category) is "previous".
                     previous = runCatching { previousFromHistory(channel?.id ?: route.streamId) }.getOrNull()
-                    tuned = ZapPosition(zapList, zapIndex)
+                    tuned = ZapPosition(zapList, zapIndex, zapCategoryId)
                     showChannel(channel)
                     tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
                 }
@@ -673,7 +680,7 @@ class PlayerViewModel(
         tuneJob?.cancel()
         tuneJob = viewModelScope.launch {
             delay(350)
-            rememberTuned(ZapPosition(zapList, zapIndex))
+            rememberTuned(ZapPosition(zapList, zapIndex, zapCategoryId))
             tune(channel.id, channel.name)
         }
     }
@@ -684,9 +691,38 @@ class PlayerViewModel(
         tuneJob?.cancel()
         zapList = target.list
         zapIndex = target.index
+        zapCategoryId = target.categoryId
         val channel = target.channel!!
         JbosLog.i(TAG, "Previous channel")
         rememberTuned(target)
+        showChannel(channel)
+        tuneJob = viewModelScope.launch { tune(channel.id, channel.name) }
+    }
+
+    // ---------- The channel list over live TV (OK) ----------
+
+    /** What the channel panel opens on: the zap list, its category, and the playing channel's place in it. */
+    data class PanelStart(val categoryId: String?, val channels: List<Channel>, val playingIndex: Int)
+
+    fun panelStart(): PanelStart = PanelStart(zapCategoryId, zapList, zapIndex)
+
+    /** Live categories for the panel's second column (Favourites and the user's lists included). */
+    fun liveCategories(): Flow<List<Category>> = repo.categories(ContentType.LIVE)
+
+    suspend fun channelsIn(categoryId: String): List<Channel> = repo.channelsInCategory(categoryId)
+
+    /** What's on now and next for the panel's channels. */
+    fun nowNextFor(channels: List<Channel>): Flow<Map<String, NowNext>> = epg.nowNext(channels.epgIds())
+
+    /** Tunes [channels][index] from the panel; Up/Down then zap through [channels] ([categoryId]). */
+    fun tuneFromPanel(categoryId: String?, channels: List<Channel>, index: Int) {
+        val channel = channels.getOrNull(index) ?: return
+        tuneJob?.cancel()
+        zapList = channels
+        zapIndex = index
+        zapCategoryId = categoryId
+        JbosLog.i(TAG, "Channel list: channel ${channel.id}")
+        rememberTuned(ZapPosition(channels, index, categoryId))
         showChannel(channel)
         tuneJob = viewModelScope.launch { tune(channel.id, channel.name) }
     }
@@ -702,11 +738,11 @@ class PlayerViewModel(
     private suspend fun previousFromHistory(currentId: Long): ZapPosition? {
         val lastId = repo.lastChannelId()?.takeIf { it != currentId } ?: return null
         val inList = zapList.indexOfFirst { it.id == lastId }
-        if (inList >= 0) return ZapPosition(zapList, inList)
+        if (inList >= 0) return ZapPosition(zapList, inList, zapCategoryId)
         val channel = repo.channel(lastId) ?: return null
         val list = channel.categoryId?.let { repo.channelsInCategory(it) }.orEmpty()
         val index = list.indexOfFirst { it.id == lastId }
-        return if (index >= 0) ZapPosition(list, index) else ZapPosition(listOf(channel), 0)
+        return if (index >= 0) ZapPosition(list, index, channel.categoryId) else ZapPosition(listOf(channel), 0)
     }
 
     private fun showChannel(channel: Channel?) {
