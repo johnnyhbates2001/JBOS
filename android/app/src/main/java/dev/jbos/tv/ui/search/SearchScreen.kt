@@ -1,5 +1,7 @@
 package dev.jbos.tv.ui.search
 
+import androidx.compose.runtime.getValue
+import dev.jbos.tv.ui.components.JbosInputField
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -7,24 +9,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -34,8 +28,6 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
@@ -47,14 +39,10 @@ import androidx.compose.foundation.background
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.tv.ui.common.EntryFocus
-import dev.jbos.data.repo.ProgrammeHit
-import dev.jbos.domain.EpgProgramme
-import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.ProgrammeCard
 import dev.jbos.tv.ui.common.programmeLater
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.ToastHost
-import androidx.compose.foundation.layout.Spacer
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.common.LoadingState
@@ -62,15 +50,7 @@ import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.movies.PosterTile
 import dev.jbos.tv.ui.theme.JbosPalette
-import dev.jbos.tv.ui.theme.JbosType
-import dev.jbos.tv.ui.components.ArtCard
-import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.ChannelTile
-import dev.jbos.tv.ui.components.focusProgress
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.ui.zIndex
-import androidx.compose.material3.Text as M3Text
 
 /**
  * Search across channels, movies and series. Type with the on-screen keyboard; results appear
@@ -100,36 +80,19 @@ fun SearchScreen(
     val toast = rememberToastState()
     Box(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(JbosPalette.Base) else Modifier)) {
     Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (onBack != null) 27.dp else 12.dp)) {
-        OutlinedTextField(
+        JbosInputField(
             value = query,
             onValueChange = { vm.query.value = it },
-            label = { M3Text(scope.searchLabel) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-            // "Search" on the keyboard closes it and moves to the results.
-            keyboardActions = KeyboardActions(onSearch = { focusManager.moveFocus(FocusDirection.Down) }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = JbosPalette.Text,
-                unfocusedTextColor = JbosPalette.Text,
-                focusedBorderColor = JbosPalette.Focus,
-                unfocusedBorderColor = JbosPalette.PanelHigh,
-                focusedLabelColor = JbosPalette.Focus,
-                unfocusedLabelColor = JbosPalette.Secondary,
-                cursorColor = JbosPalette.Text,
-                focusedContainerColor = JbosPalette.Panel,
-                unfocusedContainerColor = JbosPalette.Panel,
-            ),
+            label = scope.searchLabel,
+            placeholder = "Press OK to type",
+            doneLabel = "Search",
+            // Search closes the keyboard and moves to the results.
+            onDone = { if (!firstResult.tryFocus()) focusManager.moveFocus(FocusDirection.Down) },
             modifier = Modifier
                 .width(640.dp)
-                // A one-line box has no use for Up/Down, and the text field would otherwise keep
-                // them (it only lets go for some remotes): always move focus.
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (event.key) {
-                        Key.DirectionDown -> { if (!firstResult.tryFocus()) focusManager.moveFocus(FocusDirection.Down); true }
-                        Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
-                        else -> false
-                    }
+                    // Down lands on the first result (or recent search), not whatever is under the box.
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) firstResult.tryFocus() else false
                 }
                 .entryFocus(entry),
         )
@@ -203,7 +166,7 @@ private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (Str
     Column(Modifier.padding(top = 24.dp)) {
         if (recent.isEmpty()) {
             Text(
-                "Select the box above and type a name: a channel, a programme, a film or a series.",
+                "Press OK on the box above to type a name: a channel, a programme, a film or a series.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = JbosPalette.Secondary,
             )

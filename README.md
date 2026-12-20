@@ -107,8 +107,10 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   you skip an intro with Left/Right (a 30 s to 3 min jump in the first 10 minutes), later
   episodes show **Skip intro** around that point, and OK jumps past it. The ☰ menu can
   set the intro's end by hand (**Intro ends here**) or clear it (**Forget intro**). Series you're watching appear under "Continue watching".
-- **Search.** Type in Search: matching channels, movies and series appear as you
-  type, in one row each. Recent searches are kept. Hidden categories aren't searched.
+- **Search.** Press OK on the search box to open JBOS's QWERTY keyboard (moving onto a
+  box never opens it; Back closes it, **Search** jumps to the results). Matching channels,
+  movies and series appear as you type, in one row each. Movies and Series have their own
+  **Search movies** / **Search series** button beside Sort. Recent searches are kept. Hidden categories aren't searched.
   An **On TV** row lists guide programmes whose title matches, on now or in the next 30
   hours, with the channel and time. OK on one that's on now plays it; on a later one, it says
   when it starts.
@@ -302,8 +304,8 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
   Compose builds them. Release builds include a Baseline Profile that pre-compiles the
   app (see [docs/architecture.md](docs/architecture.md#startup-performance-baseline-profile)),
   so **use a release build to judge smoothness**.
-- Typing in text fields uses the Fire TV on-screen keyboard. Moving between fields with
-  the D-pad relies on Compose's built-in TV behaviour.
+- Text boxes use JBOS's own QWERTY keyboard (`ui/components/Keyboard.kt`), drawn in the app's
+  window, not the Fire TV keyboard, so there is no voice typing.
 - One active account at a time. The database is already keyed per account.
 - Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
   HLS (`.m3u8`) in **Settings → Live stream format**.

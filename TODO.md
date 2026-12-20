@@ -976,7 +976,9 @@ where you were. Live gets the same from the guide (channels and programmes).
 
 **Done when:** from a Movies poster, search is two presses away and shows only movies.
 
-## 47. QWERTY keyboard that opens on OK `[ ]`
+## 47. QWERTY keyboard that opens on OK `[x]`
+
+**Done:** 2026-12-20. Commit "QWERTY keyboard that opens on OK". `ui/components/Keyboard.kt`: `JbosInputField` is a focusable box (label and value) that opens nothing when focused; OK opens JBOS's own keyboard, drawn by a `KeyboardHost` in the same window (the app root has one in `JbosTheme`; the two text dialogs have their own). Rows: numbers, QWERTY letters, `'` (`:` for URLs), Shift (`/` for URLs) z–m `.` ⌫; a #+= page of symbols; Space, Clear and Done (labelled Search/Next where it fits). Focus can't leave the keys; Back closes it; focus returns to the box, then Done's action runs (Search → first result, onboarding → next field). The box keeps text-field semantics (setText, insertTextAtCursor), so tests type into it as before. Used in Search, onboarding, the guide-data dialog and the list/follow name dialog. **Decision:** no system keyboard, so no voice typing. Tests: KeyboardTest.
 
 **Why:** moving onto a text box (Search, onboarding) opens the Fire TV keyboard straight
 away, which gets in the way when you're only passing through. The owner would also like a

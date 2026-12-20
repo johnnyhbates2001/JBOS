@@ -1,5 +1,12 @@
 package dev.jbos.tv.ui.guide
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import dev.jbos.tv.ui.components.KeyboardHost
+import dev.jbos.tv.ui.components.JbosInputField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,10 +30,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text as M3Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -129,6 +134,8 @@ fun GuideDataDialog(
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      KeyboardHost {
+       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val searchFocus = remember { FocusRequester() }
         InitialFocus(searchFocus)
         Column(
@@ -141,34 +148,14 @@ fun GuideDataDialog(
             Spacer(Modifier.height(6.dp))
             Text(link?.describe() ?: "…", style = JbosType.Body, color = JbosPalette.Secondary)
             Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
+            JbosInputField(
                 value = query,
                 onValueChange = { query = it },
-                label = { M3Text("Search the guide's channels") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onSearch = { focusManager.moveFocus(FocusDirection.Down) }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = JbosPalette.Text,
-                    unfocusedTextColor = JbosPalette.Text,
-                    focusedBorderColor = JbosPalette.Focus,
-                    unfocusedBorderColor = JbosPalette.PanelHigh,
-                    focusedLabelColor = JbosPalette.Focus,
-                    unfocusedLabelColor = JbosPalette.Secondary,
-                    cursorColor = JbosPalette.Text,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(searchFocus)
-                    // A one-line box has no use for Up/Down: always move focus.
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                        when (event.key) {
-                            Key.DirectionDown -> { focusManager.moveFocus(FocusDirection.Down); true }
-                            Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
-                            else -> false
-                        }
-                    },
+                label = "Search the guide's channels",
+                placeholder = "Press OK to type",
+                doneLabel = "Search",
+                onDone = { focusManager.moveFocus(FocusDirection.Down) },
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
             )
             Spacer(Modifier.height(10.dp))
             when {
@@ -200,6 +187,8 @@ fun GuideDataDialog(
                 JbosButton("Cancel", onClick = onDismiss)
             }
         }
+       }
+      }
     }
 }
 

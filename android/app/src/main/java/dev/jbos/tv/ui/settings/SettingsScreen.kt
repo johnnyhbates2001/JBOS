@@ -1,12 +1,15 @@
 package dev.jbos.tv.ui.settings
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.window.DialogProperties
+import dev.jbos.tv.ui.components.KeyboardHost
+import dev.jbos.tv.ui.components.JbosInputField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -288,7 +290,9 @@ fun SettingsScreen(
 @Composable
 private fun TextDialog(title: String, initial: String, action: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
     var name by remember(title) { mutableStateOf(initial) }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+      KeyboardHost {
+       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val field = remember { FocusRequester() }
         InitialFocus(field)
         Column(
@@ -296,17 +300,12 @@ private fun TextDialog(title: String, initial: String, action: String, onDone: (
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(title, style = JbosType.Headline)
-            OutlinedTextField(
+            JbosInputField(
                 value = name,
                 onValueChange = { name = it },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = JbosPalette.Text,
-                    unfocusedTextColor = JbosPalette.Text,
-                    focusedBorderColor = JbosPalette.Focus,
-                    unfocusedBorderColor = JbosPalette.PanelHigh,
-                    cursorColor = JbosPalette.Text,
-                ),
+                label = "Name",
+                placeholder = "Press OK to type",
+                onDone = { if (name.isNotBlank()) onDone(name.trim()) },
                 modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -314,6 +313,8 @@ private fun TextDialog(title: String, initial: String, action: String, onDone: (
                 JbosButton("Cancel", onClick = onDismiss)
             }
         }
+       }
+      }
     }
 }
 
