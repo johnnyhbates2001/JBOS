@@ -41,6 +41,7 @@ class SettingsStore(context: Context) {
 
     private fun hiddenIdsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_ids:${type.name}:$accountId")
     private fun hiddenGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("hidden_groups:${type.name}:$accountId")
+    private fun onlyGroupsKey(accountId: String, type: ContentType) = stringSetPreferencesKey("only_groups:${type.name}:$accountId")
     private fun stripPrefixesKey(accountId: String) = booleanPreferencesKey("strip_prefixes:$accountId")
 
     /** The user's clean-up rules for one content type. */
@@ -48,6 +49,7 @@ class SettingsStore(context: Context) {
         CatalogRules(
             hiddenCategoryIds = prefs[hiddenIdsKey(accountId, type)].orEmpty(),
             hiddenGroups = prefs[hiddenGroupsKey(accountId, type)].orEmpty(),
+            onlyGroups = prefs[onlyGroupsKey(accountId, type)].orEmpty(),
             renameRules = if (prefs[stripPrefixesKey(accountId)] == true) listOf(CatalogRules.COUNTRY_PREFIX) else emptyList(),
         )
     }.distinctUntilChanged()
@@ -66,11 +68,17 @@ class SettingsStore(context: Context) {
         }
     }
 
-    suspend fun setGroupHidden(accountId: String, type: ContentType, group: String, hidden: Boolean) {
+    /**
+     * Changes which groups are hidden: [change] gets the current rules and returns new ones, from
+     * which hidden groups and "show only" groups are saved (in one atomic edit).
+     */
+    suspend fun updateGroups(accountId: String, type: ContentType, change: (CatalogRules) -> CatalogRules) {
         dataStore.edit { prefs ->
-            val key = hiddenGroupsKey(accountId, type)
-            val current = prefs[key].orEmpty()
-            prefs[key] = if (hidden) current + group else current - group
+            val hiddenKey = hiddenGroupsKey(accountId, type)
+            val onlyKey = onlyGroupsKey(accountId, type)
+            val updated = change(CatalogRules(hiddenGroups = prefs[hiddenKey].orEmpty(), onlyGroups = prefs[onlyKey].orEmpty()))
+            prefs[hiddenKey] = updated.hiddenGroups
+            prefs[onlyKey] = updated.onlyGroups
         }
     }
 
@@ -79,6 +87,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { prefs ->
             prefs.remove(hiddenIdsKey(accountId, type))
             prefs.remove(hiddenGroupsKey(accountId, type))
+            prefs.remove(onlyGroupsKey(accountId, type))
         }
     }
 }

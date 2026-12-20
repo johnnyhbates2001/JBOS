@@ -19,8 +19,12 @@ app (Compose for TV screens, ViewModels, Media3 player, AppContainer DI)
   `MovieDetails`, `AccountStatus`, plus `CatalogRules`, a configurable pipeline
   (`NameCleaner` regex renames → `CategoryFilter` hide/allow → `QualityDedupe` →
   `Sorting`). `SettingsStore.catalogRules(accountId, type)` builds the rules from the
-  user's choices: hidden category ids, hidden country groups (`CategoryGroups.groupOf`
-  reads the `XX|` prefix), and the optional `COUNTRY_PREFIX` rename.
+  user's choices: hidden category ids, hidden groups, "show only" groups, and the optional
+  `COUNTRY_PREFIX` rename. `CategoryGroups.groupOf` reads a `XX|` or `XX - ` tag, and puts
+  untagged names in Arabic script or with a Nordic language word under `AR` / `NORDIC`.
+  `CategoryGroups.isCountry` (ISO 3166 codes plus common IPTV tags) separates countries
+  from themes such as `4K|` or `CS| CHRISTMAS`. With "show only", every country outside
+  the list is hidden and themes stay; the toggle logic is in `withGroupToggled`.
 - **`core:data`** owns persistence. The UI never calls `core:xtream` directly; it goes
   through `AccountRepository` and `CatalogRepository`.
 - **`app`** holds the screens. Each screen has a `ViewModel` that exposes Compose state or

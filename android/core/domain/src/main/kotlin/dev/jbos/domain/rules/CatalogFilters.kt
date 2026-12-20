@@ -32,10 +32,13 @@ object CategoryFilter {
             .map { it.copy(name = NameCleaner.clean(it.rawName, rules.renameRules)) }
     }
 
-    /** Hidden by its own id or because its whole group is hidden. */
-    fun isHidden(category: Category, rules: CatalogRules): Boolean =
-        category.id in rules.hiddenCategoryIds ||
-            (rules.hiddenGroups.isNotEmpty() && CategoryGroups.groupOf(category.rawName) in rules.hiddenGroups)
+    /** Hidden by its own id, or because its whole group is hidden (directly or by "show only"). */
+    fun isHidden(category: Category, rules: CatalogRules): Boolean {
+        if (category.id in rules.hiddenCategoryIds) return true
+        if (rules.hiddenGroups.isEmpty() && rules.onlyGroups.isEmpty()) return false
+        val group = CategoryGroups.groupOf(category.rawName) ?: return false
+        return rules.isGroupHidden(group)
+    }
 }
 
 object QualityDedupe {

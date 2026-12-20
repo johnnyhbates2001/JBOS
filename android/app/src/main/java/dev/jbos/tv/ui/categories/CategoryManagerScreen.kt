@@ -37,6 +37,7 @@ import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
 import dev.jbos.tv.ui.common.entryFocus
+import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.rememberToastState
@@ -84,9 +85,15 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(
-                        "Showing ${s.visibleCount} of ${s.totalCount}. " +
-                            if (showGroups) "Select a country to hide or show all of it, or a single category on the right."
-                            else "Select a category to hide or show it.",
+                        when {
+                            s.onlyGroups.isNotEmpty() ->
+                                "Showing only ${s.onlyGroups.joinToString(", ")}, plus themes and untagged categories " +
+                                    "(${s.visibleCount} of ${s.totalCount}). New countries stay hidden."
+                            showGroups ->
+                                "Showing ${s.visibleCount} of ${s.totalCount}. Select a country to hide or show it. " +
+                                    "Hold OK (or press ☰) on one to show only that country."
+                            else -> "Showing ${s.visibleCount} of ${s.totalCount}. Select a category to hide or show it."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = JbosColors.Muted,
                         modifier = Modifier.padding(top = 4.dp),
@@ -105,6 +112,14 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                     ) {
                         itemsIndexed(s.groups, key = { _, g -> g.key }) { index, group ->
                             val isSelected = group.key == selectedGroup.key
+                            val showOnly = {
+                                if (group.key.isEmpty()) {
+                                    toast.show("Only a country can be shown on its own")
+                                } else {
+                                    vm.showOnly(group)
+                                    toast.show("Showing only ${group.label}. Other countries are hidden")
+                                }
+                            }
                             JbosListRow(
                                 selected = isSelected,
                                 onClick = {
@@ -112,7 +127,9 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                     val hiding = if (group.key.isEmpty()) group.hiddenCount < group.total else !group.groupHidden
                                     toast.show(if (hiding) "Hid ${group.label}" else "Showing ${group.label}")
                                 },
+                                onLongClick = showOnly,
                                 modifier = Modifier
+                                    .onMenuKey(showOnly)
                                     .onFocusChanged { if (it.isFocused) vm.selectedGroup.value = group.key }
                                     .entryFocus(groupEntry, active = if (selectedGroupKey == null) index == 0 else isSelected),
                             ) {

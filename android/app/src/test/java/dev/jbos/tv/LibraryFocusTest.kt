@@ -126,6 +126,20 @@ class LibraryFocusTest {
         compose.awaitText("Showing 3 of 3", 5_000, substring = true)
         compose.awaitFocusOn("UK")
 
+        // Menu on a country: show only that one. (Kids has no tag, so it stays.)
+        compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Showing only UK", 5_000, substring = true)
+        compose.awaitText("Showing only UK. Other countries are hidden")
+        assertEquals(listOf("UK | News", "UK | Sport", "Kids"), liveCategoryNames().filterNot { it.startsWith("★") })
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("Show all")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("Showing 3 of 3", 5_000, substring = true)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("UK | News") // Show all sits above the category list
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("UK")
+
         // Hide the whole UK group.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitText("Showing 1 of 3", 5_000, substring = true)

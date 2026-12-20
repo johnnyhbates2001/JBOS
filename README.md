@@ -57,9 +57,12 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   watched. They appear in a "Continue watching" category with a progress bar on the
   poster. The detail screen offers **Resume** and **Play from start**.
 - **Category manager.** **Settings → Categories** hides whole countries (for example every
-  `AR|` category at once) or single categories, separately for Live and Movies. **Show
-  all** undoes everything. Settings can also remove country tags from names, so
-  `UK| SPORTS ᴴᴰ` shows as `SPORTS ᴴᴰ` and `UK: Sky News` as `Sky News`.
+  `AR|` or `DE - ` category at once) or single categories, separately for Live and Movies.
+  Hold OK (or press ☰) on a country to **show only that country**: other countries are
+  hidden, including ones the provider adds later, while themes (`4K|`, Christmas,
+  Tennis…) and untagged categories (NETFLIX, DISNEY+…) stay. **Show all** undoes
+  everything. Settings can also remove country tags from names, so `UK| SPORTS ᴴᴰ` shows
+  as `SPORTS ᴴᴰ` and `UK: Sky News` as `Sky News`.
 
 ## Building
 

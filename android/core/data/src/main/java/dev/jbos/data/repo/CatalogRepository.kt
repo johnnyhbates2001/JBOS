@@ -14,6 +14,8 @@ import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
+import dev.jbos.domain.rules.showingOnly
+import dev.jbos.domain.rules.withGroupToggled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -192,8 +194,13 @@ class CatalogRepository(
     suspend fun setCategoriesHidden(type: ContentType, categoryIds: Collection<String>, hidden: Boolean) =
         settings.setCategoriesHidden(accounts.currentCredentials().accountId, type, categoryIds, hidden)
 
-    suspend fun setGroupHidden(type: ContentType, group: String, hidden: Boolean) =
-        settings.setGroupHidden(accounts.currentCredentials().accountId, type, group, hidden)
+    /** Hides a shown group or shows a hidden one (see [CatalogRules.withGroupToggled]). */
+    suspend fun toggleGroup(type: ContentType, group: String) =
+        settings.updateGroups(accounts.currentCredentials().accountId, type) { it.withGroupToggled(group) }
+
+    /** Shows only [group] among countries; themes and untagged categories stay. */
+    suspend fun showOnlyGroup(type: ContentType, group: String) =
+        settings.updateGroups(accounts.currentCredentials().accountId, type) { it.showingOnly(group) }
 
     suspend fun showAllCategories(type: ContentType) =
         settings.showAllCategories(accounts.currentCredentials().accountId, type)

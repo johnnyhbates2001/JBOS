@@ -9,6 +9,7 @@ import dev.jbos.domain.rules.CatalogRules
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryGroups
 import dev.jbos.domain.rules.NameCleaner
+import dev.jbos.domain.rules.isGroupHidden
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +43,8 @@ data class ManagerState(
     val categoriesByGroup: Map<String, List<CategoryUi>>,
     val visibleCount: Int,
     val totalCount: Int,
+    /** "Show only" countries, in the order chosen; empty when off. */
+    val onlyGroups: Set<String> = emptySet(),
 )
 
 class CategoryManagerViewModel(
@@ -60,7 +63,7 @@ class CategoryManagerViewModel(
     fun toggleGroup(group: GroupUi) {
         viewModelScope.launch {
             if (group.key.isNotEmpty()) {
-                repo.setGroupHidden(type, group.key, !group.groupHidden)
+                repo.toggleGroup(type, group.key)
             } else {
                 // Untagged categories can't be hidden as a group: hide or show each one.
                 val items = state.value?.categoriesByGroup?.get("").orEmpty()
@@ -68,6 +71,12 @@ class CategoryManagerViewModel(
                 repo.setCategoriesHidden(type, items.map { it.category.id }, hide)
             }
         }
+    }
+
+    /** Hides every other country. Untagged categories can't be a "show only" target. */
+    fun showOnly(group: GroupUi) {
+        if (group.key.isEmpty()) return
+        viewModelScope.launch { repo.showOnlyGroup(type, group.key) }
     }
 
     fun toggleCategory(item: CategoryUi) {
@@ -80,7 +89,7 @@ class CategoryManagerViewModel(
 
     private fun buildState(categories: List<Category>, rules: CatalogRules): ManagerState {
         val items = categories.map { cat ->
-            val byGroup = CategoryGroups.groupOf(cat.rawName)?.let { it in rules.hiddenGroups } == true
+            val byGroup = CategoryGroups.groupOf(cat.rawName)?.let { rules.isGroupHidden(it) } == true
             CategoryUi(
                 category = cat,
                 displayName = NameCleaner.clean(cat.rawName, rules.renameRules),
@@ -102,7 +111,7 @@ class CategoryManagerViewModel(
                 },
                 total = list.size,
                 hiddenCount = list.count { it.hidden },
-                groupHidden = key.isNotEmpty() && key in rules.hiddenGroups,
+                groupHidden = key.isNotEmpty() && rules.isGroupHidden(key),
             )
         }
         return ManagerState(
@@ -110,6 +119,7 @@ class CategoryManagerViewModel(
             categoriesByGroup = byGroup,
             visibleCount = items.count { !it.hidden },
             totalCount = items.size,
+            onlyGroups = rules.onlyGroups,
         )
     }
 }
