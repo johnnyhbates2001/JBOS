@@ -105,6 +105,8 @@ More detail is in [docs/architecture.md](docs/architecture.md).
 - **Offline.** Without an internet connection, a red strip along the bottom says so. You
   can still browse the downloaded catalog and guide; the guide update and account check
   wait for the connection, and a stream that stopped for it starts again by itself.
+- **Pause screen.** After 5 minutes paused, the picture dims slowly behind the title, the
+  time left and the clock. Any key wakes it; ▶ also carries on playing.
 - **Player.** If a stream drops, the player reconnects quietly (up to 3 times, showing
   "Reconnecting…") before showing an error. Errors become readable messages with a Retry
   button, so a bad stream never crashes the app. **Menu** (☰) opens audio and subtitles: pick a subtitle track (or

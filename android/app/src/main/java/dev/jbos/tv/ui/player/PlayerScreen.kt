@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -98,7 +99,12 @@ import kotlinx.coroutines.delay
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
+fun PlayerScreen(
+    route: PlayerRoute,
+    onExit: () -> Unit,
+    /** How long paused before the pause screen shows; tests shorten it. */
+    pauseScreenAfterMs: Long = PAUSE_SCREEN_AFTER_MS,
+) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
         PlayerViewModel(app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online)
     }
@@ -117,6 +123,10 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
     val toast = rememberToastState()
+    /** Paused for a while: the picture is dimmed behind the title and time left. Any key wakes it. */
+    var pauseScreen by remember { mutableStateOf(false) }
+    /** The key that woke the pause screen: its key-up is swallowed too (so Back doesn't also leave). */
+    var wakeKey by remember { mutableStateOf<Int?>(null) }
 
     fun showControls() {
         controlsVisible = true
@@ -144,6 +154,15 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
         }
     }
     LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false } }
+    // The pause screen: after a while paused, restarting whenever a key is pressed.
+    LaunchedEffect(state.playWhenReady, state.error, lastInteraction) {
+        pauseScreen = false
+        if (!state.playWhenReady && state.error == null) {
+            delay(pauseScreenAfterMs)
+            controlsVisible = false
+            pauseScreen = true
+        }
+    }
 
     // Pause when the app goes to the background (Home button), resume when it returns.
     DisposableEffect(lifecycleOwner) {
@@ -197,6 +216,20 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
             .onFocusChanged { playerHasFocus = it.hasFocus }
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
+                // Any key wakes the pause screen and does nothing else, except ▶, which also plays.
+                val code = it.nativeKeyEvent.keyCode
+                val play = code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY
+                if (pauseScreen && it.type == KeyEventType.KeyDown) {
+                    pauseScreen = false
+                    if (!play) {
+                        wakeKey = code
+                        return@onPreviewKeyEvent true
+                    }
+                }
+                if (wakeKey == code) {
+                    if (it.type == KeyEventType.KeyUp) wakeKey = null
+                    return@onPreviewKeyEvent true
+                }
                 // Handle Back here, before any child (or Compose's own focus handling) can swallow it.
                 if (it.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
                     if (it.type == KeyEventType.KeyUp) {
@@ -440,6 +473,12 @@ fun PlayerScreen(route: PlayerRoute, onExit: () -> Unit) {
                 }
             }
         }
+        PauseScreen(
+            visible = pauseScreen && state.error == null,
+            title = state.title,
+            timeLeft = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+                ?.let { Format.timeLeft(vm.player.currentPosition, it) },
+        )
         ToastHost(toast)
     }
 
@@ -520,6 +559,32 @@ private fun ProgrammeInfoPanel(state: PlayerUiState) {
         }
         Spacer(Modifier.height(12.dp))
         Text("Back to close", style = MaterialTheme.typography.labelMedium, color = JbosColors.Muted)
+    }
+}
+
+/** How long paused before the pause screen shows. */
+const val PAUSE_SCREEN_AFTER_MS = 5 * 60_000L
+
+/** After a while paused: the picture dims slowly behind the title, the time left and the clock. */
+@Composable
+internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
+    AnimatedVisibility(visible = visible, enter = fadeIn(tween(1500)), exit = fadeOut(tween(200))) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(10_000) } }
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f))) {
+            Text(
+                Format.time(now),
+                style = MaterialTheme.typography.displaySmall,
+                color = JbosColors.OnBackground,
+                modifier = Modifier.align(Alignment.TopEnd).padding(48.dp),
+            )
+            Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 64.dp, vertical = 56.dp)) {
+                Text("Paused", style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted)
+                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                timeLeft?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = JbosColors.Muted, modifier = Modifier.padding(top = 6.dp)) }
+                Text("Press ▶ to continue", style = MaterialTheme.typography.bodyLarge, color = JbosColors.Muted, modifier = Modifier.padding(top = 20.dp))
+            }
+        }
     }
 }
 

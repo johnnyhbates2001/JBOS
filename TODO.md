@@ -402,7 +402,9 @@ points, series progress and learned markers left behind under the old id.
 **Done when:** switching URL keeps favourites, Continue watching and the catalog without a
 sync, and playback uses the new URL. Unit-test the credential migration.
 
-## 24. Pause screen `[ ]`
+## 24. Pause screen `[x]`
+
+**Done:** 2026-12-20. After PAUSE_SCREEN_AFTER_MS (5 min) with playWhenReady false (new PlayerUiState.playWhenReady, from onPlayWhenReadyChanged) and no error, PlayerScreen shows PauseScreen: the picture dimmed to 80 % black with a 1.5 s fade-in, "Paused", the title, the time left (not on live), the clock (updated every 10 s) and "Press ▶ to continue". Any key wakes it and is swallowed, key-up included, so Back doesn't also leave; ▶ wakes it and plays. Every key press restarts the 5-minute timer. Tests: PauseScreenTest (the screen only: test streams never play, so the timer and waking need checking on the TV).
 
 **Why:** a frozen frame for a long time is ugly and harder on the screen.
 

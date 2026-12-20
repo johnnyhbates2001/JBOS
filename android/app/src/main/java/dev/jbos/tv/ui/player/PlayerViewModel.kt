@@ -89,6 +89,8 @@ data class PlayerUiState(
     val channelChangeCount: Int = 0,
     val isBuffering: Boolean = true,
     val isPlaying: Boolean = false,
+    /** False once the user paused (as opposed to waiting for data). */
+    val playWhenReady: Boolean = true,
     val error: PlayerError? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
@@ -266,6 +268,10 @@ class PlayerViewModel(
                 }
                 else -> Unit
             }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.update { it.copy(playWhenReady = playWhenReady) }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
