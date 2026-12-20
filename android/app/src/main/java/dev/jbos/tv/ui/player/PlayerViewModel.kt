@@ -20,6 +20,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.domain.Channel
+import dev.jbos.domain.Programme
+import dev.jbos.data.repo.EpgRepository
 import dev.jbos.tv.ui.components.GuideProgramme
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
@@ -69,6 +71,7 @@ class PlayerViewModel(
     private val route: PlayerRoute,
     private val repo: CatalogRepository,
     httpClient: OkHttpClient,
+    private val epg: EpgRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -93,6 +96,7 @@ class PlayerViewModel(
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
     private var tuneJob: Job? = null
+    private var epgJob: Job? = null
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
@@ -191,9 +195,33 @@ class PlayerViewModel(
                 channelPosition = if (zapList.size > 1) "${zapIndex + 1} / ${zapList.size}" else null,
                 channelChangeCount = it.channelChangeCount + 1,
                 error = null,
+                now = null,
+                next = null,
             )
         }
+        loadNowNext(channel)
     }
+
+    /** Now / next for the live bar; re-read whenever the current programme ends. */
+    private fun loadNowNext(channel: Channel?) {
+        epgJob?.cancel()
+        val epg = epg ?: return
+        channel ?: return
+        epgJob = viewModelScope.launch {
+            delay(300) // zapping quickly fetches only the channel you stop on
+            while (true) {
+                val (now, next) = runCatching { epg.nowAndNext(channel.id) }.getOrDefault(null to null)
+                _state.update {
+                    if (it.channel?.id != channel.id) it
+                    else it.copy(now = now?.toGuide(), next = next?.toGuide())
+                }
+                val endsIn = (now?.stopEpochMs ?: return@launch) - System.currentTimeMillis()
+                delay(endsIn.coerceAtLeast(5_000) + 1_000)
+            }
+        }
+    }
+
+    private fun Programme.toGuide() = GuideProgramme(title, startEpochMs, stopEpochMs, description)
 
     private suspend fun tune(streamId: Long, title: String) {
         try {

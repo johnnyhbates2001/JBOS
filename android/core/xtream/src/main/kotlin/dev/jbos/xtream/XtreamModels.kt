@@ -127,3 +127,13 @@ data class XtreamEpisode(
     val plot: String?,
     val imageUrl: String?,
 )
+
+/** One programme from get_short_epg (titles already decoded from base64). */
+data class XtreamEpgListing(
+    val title: String,
+    val description: String?,
+    val startEpochMs: Long,
+    val stopEpochMs: Long,
+    /** XMLTV channel id, when the panel sends it. */
+    val channelId: String?,
+)

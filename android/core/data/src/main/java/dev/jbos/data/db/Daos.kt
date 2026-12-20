@@ -76,4 +76,28 @@ interface EpgDao {
             "AND stopEpochMs > :fromMs AND startEpochMs < :toMs ORDER BY startEpochMs",
     )
     fun observeProgrammes(accountId: String, channelId: String, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>>
+
+    @Query(
+        "SELECT * FROM epg_programmes WHERE accountId = :accountId AND channelId IN (:channelIds) " +
+            "AND stopEpochMs > :fromMs AND startEpochMs < :toMs ORDER BY channelId, startEpochMs",
+    )
+    fun observeForChannels(accountId: String, channelIds: List<String>, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>>
+
+    @Query(
+        "SELECT * FROM epg_programmes WHERE accountId = :accountId AND channelId = :channelId " +
+            "AND stopEpochMs > :fromMs ORDER BY startEpochMs LIMIT :limit",
+    )
+    suspend fun upcoming(accountId: String, channelId: String, fromMs: Long, limit: Int): List<EpgProgrammeEntity>
+
+    @Query("SELECT MAX(stopEpochMs) FROM epg_programmes WHERE accountId = :accountId AND channelId = :channelId")
+    suspend fun coveredUntil(accountId: String, channelId: String): Long?
+
+    @Insert
+    suspend fun insertAll(items: List<EpgProgrammeEntity>)
+
+    @Query("DELETE FROM epg_programmes WHERE accountId = :accountId AND channelId = :channelId")
+    suspend fun deleteChannel(accountId: String, channelId: String)
+
+    @Query("DELETE FROM epg_programmes WHERE stopEpochMs < :beforeMs")
+    suspend fun deleteEndedBefore(beforeMs: Long): Int
 }

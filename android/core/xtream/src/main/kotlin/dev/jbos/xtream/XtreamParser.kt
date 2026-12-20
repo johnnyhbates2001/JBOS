@@ -1,5 +1,6 @@
 package dev.jbos.xtream
 
+import dev.jbos.xtream.internal.Base64Text
 import dev.jbos.xtream.internal.booleanOrFalse
 import dev.jbos.xtream.internal.categoryId
 import dev.jbos.xtream.internal.doubleOrNull
@@ -196,6 +197,33 @@ object XtreamParser {
             categoryId = o.categoryId(),
             backdropUrls = o["backdrop_path"].stringList(),
         )
+    }
+
+    // ---------- EPG ----------
+
+    /**
+     * get_short_epg: `{"epg_listings": [{"title": base64, "description": base64,
+     * "start_timestamp": "1704103200", "stop_timestamp": "...", "channel_id": "bbc1.uk"}]}`.
+     * Listings without usable times are dropped; the result is sorted by start time.
+     */
+    fun parseShortEpg(text: String): List<XtreamEpgListing> {
+        val root = runCatching { json.parseToJsonElement(text) }
+            .getOrElse { throw XtreamException.Parse("Could not read the programme guide", it) }
+        if (root is kotlinx.serialization.json.JsonPrimitive) throw XtreamException.Parse("Could not read the programme guide")
+        val listings = root.objectOrNull()?.get("epg_listings").itemsOrEmpty()
+        return listings.mapNotNull { el ->
+            val o = el.objectOrNull() ?: return@mapNotNull null
+            val start = o["start_timestamp"].longOrNull()?.times(1000) ?: return@mapNotNull null
+            val stop = (o["stop_timestamp"] ?: o["end_timestamp"]).longOrNull()?.times(1000) ?: return@mapNotNull null
+            if (stop <= start) return@mapNotNull null
+            XtreamEpgListing(
+                title = o["title"].stringOrNull()?.let(Base64Text::decodeOrSelf)?.trim().orEmpty().ifEmpty { "Untitled" },
+                description = o["description"].stringOrNull()?.let(Base64Text::decodeOrSelf)?.trim()?.ifEmpty { null },
+                startEpochMs = start,
+                stopEpochMs = stop,
+                channelId = o["channel_id"].stringOrNull(),
+            )
+        }.sortedBy { it.startEpochMs }
     }
 
     // ---------- Detail endpoints ----------

@@ -84,6 +84,10 @@ class XtreamClient(
 
     // ---------- EPG ----------
 
+    /** The next [limit] programmes for one live stream (get_short_epg). */
+    suspend fun shortEpg(streamId: Long, limit: Int = 10): List<XtreamEpgListing> =
+        XtreamParser.parseShortEpg(text("get_short_epg", mapOf("stream_id" to streamId.toString(), "limit" to limit.toString())))
+
     /** Opens the XMLTV feed as a stream. Pass it to [XmltvParser]; it is closed after [block]. */
     suspend fun <R> xmltv(block: suspend (InputStream) -> R): R = withContext(Dispatchers.IO) {
         val body = execute { service.xmltv(credentials.username, credentials.password) }

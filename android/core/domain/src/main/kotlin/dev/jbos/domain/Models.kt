@@ -81,3 +81,13 @@ data class AccountStatus(
     val maxConnections: Int?,
     val serverTimezone: String?,
 )
+
+/** One EPG programme on a live channel. */
+data class Programme(
+    val title: String,
+    val description: String?,
+    val startEpochMs: Long,
+    val stopEpochMs: Long,
+) {
+    fun isOnAt(nowMs: Long) = nowMs in startEpochMs until stopEpochMs
+}
