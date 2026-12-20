@@ -9,7 +9,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
-import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.nav.JbosNavHost
 import dev.jbos.tv.ui.theme.JbosTheme
@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * D-pad focus behaviour of the home shell, exercised with real key events.
+ * D-pad focus behaviour of the app shell (side rail + sections), exercised with real key events.
  * Runs on the JVM via Robolectric, configured as a 1080p TV (960x540dp @ xhdpi).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -41,12 +41,12 @@ class HomeFocusTest {
     private fun back() = compose.press(KeyEvent.KEYCODE_BACK)
 
     @Test
-    fun liveTab_dpadNavigation() {
+    fun liveSection_dpadNavigation() {
         var played: Channel? = null
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
-                    HomeScreen(
+                    AppShell(
                         onPlayChannel = { played = it },
                         onOpenMovie = {},
                         onChangeAccount = {},
@@ -56,14 +56,16 @@ class HomeFocusTest {
                 }
             }
         }
-        compose.awaitText("News 1", 5_000)
-
-        // Initial focus: the selected tab.
+        // Initial focus: the selected rail item (Home has nothing focusable yet in this test).
+        compose.awaitFocusOn("Home")
+        // Moving down the rail switches section at once.
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
+        compose.awaitText("News 1", 5_000)
         compose.screenshot("01_home_live")
 
-        // Down enters the content at the selected category.
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Right enters the content at the selected category.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
 
         // Right moves into the channel list at the first channel; Down moves through channels.
@@ -87,39 +89,38 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Sport 1")
 
-        // Back from inside the content jumps to the tab bar.
+        // Back from inside the content jumps to the rail.
         back()
         compose.awaitFocusOn("Live")
 
-        // Down again restores the last focused item in the content.
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Right again restores the last focused item in the content.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Sport 1")
 
-        // Up from the top of a list reaches the tab bar.
+        // Left from the content's left edge reaches the rail.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("UK | Sport")
-        compose.press(KeyEvent.KEYCODE_DPAD_UP, 2)
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Live")
     }
 
     @Test
-    fun moviesTab_dpadNavigation() {
+    fun moviesSection_dpadNavigation() {
         var opened: Movie? = null
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) {
                 JbosTheme {
-                    HomeScreen(onPlayChannel = {}, onOpenMovie = { opened = it }, onChangeAccount = {}, onResync = {}, onSignedOut = {})
+                    AppShell(onPlayChannel = {}, onOpenMovie = { opened = it }, onChangeAccount = {}, onResync = {}, onSignedOut = {})
                 }
             }
         }
-        compose.awaitFocusOn("Live")
+        compose.awaitFocusOn("Home")
 
-        // Moving across tabs switches content immediately.
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
         compose.awaitText("Action Movie 1 (2011)", 5_000)
 
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 1 (2011)")
@@ -133,12 +134,12 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { opened != null })
         assertEquals(5007L, opened?.id)
 
-        // Settings tab renders and stays reachable.
+        // Settings renders and stays reachable (past Series and Search).
         back()
         compose.awaitFocusOn("Movies")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 2)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 3)
         compose.awaitFocusOn("Settings")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Refresh")
         compose.screenshot("04_settings")
     }
@@ -151,9 +152,11 @@ class HomeFocusTest {
             }
         }
         // Account + cached catalog -> starts on Home.
-        compose.awaitFocusOn("Live", timeoutMs = 10_000)
-        compose.awaitText("UK | News")
+        compose.awaitFocusOn("Home", timeoutMs = 10_000)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Live")
+        compose.awaitText("UK | News")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.awaitText("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)

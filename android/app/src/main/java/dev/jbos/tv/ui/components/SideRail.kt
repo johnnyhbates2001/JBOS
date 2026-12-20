@@ -3,6 +3,7 @@ package dev.jbos.tv.ui.components
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -85,7 +85,9 @@ fun SideRail(
                 ),
             )
             .onFocusChanged { expanded = it.hasFocus }
-            .focusRestorer { requesters.getOrElse(selected) { FocusRequester.Default } }
+            // Entering the rail from any direction lands on the current section.
+            .focusProperties { enter = { requesters.getOrElse(selected) { FocusRequester.Default } } }
+            .focusGroup()
             .padding(start = 32.dp, end = 12.dp, top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {

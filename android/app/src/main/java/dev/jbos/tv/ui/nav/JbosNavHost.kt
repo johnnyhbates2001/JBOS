@@ -10,7 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LoadingState
-import dev.jbos.tv.ui.home.HomeScreen
+import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
 import dev.jbos.tv.ui.player.PlayerScreen
@@ -69,7 +69,7 @@ fun JbosNavHost(container: AppContainer) {
             )
         }
         composable<HomeRoute> {
-            HomeScreen(
+            AppShell(
                 onPlayChannel = { channel ->
                     nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name))
                 },

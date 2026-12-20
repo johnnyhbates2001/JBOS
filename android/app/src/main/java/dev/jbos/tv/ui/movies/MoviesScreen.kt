@@ -93,7 +93,7 @@ fun MoviesScreen(
     Row(
         Modifier
             .fillMaxSize()
-            .padding(start = 48.dp, end = 48.dp),
+            .padding(start = 16.dp, end = 48.dp),
         // No focusRestorer on this outer Row: nesting it around the two lists blocks moving
         // Left/Right between them. The tab bar's Down target (entry) does that job instead.
     ) {
