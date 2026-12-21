@@ -27,6 +27,13 @@ interface CategoryDao {
 
 @Dao
 interface LiveStreamDao {
+    /** Guide ids of catch-up channels, with the longest archive among channels sharing one (TODO 1). */
+    @Query(
+        "SELECT epgChannelId AS guideId, MAX(archiveDays) AS days FROM live_streams " +
+            "WHERE accountId = :accountId AND archiveDays > 0 AND epgChannelId IS NOT NULL AND epgChannelId != '' GROUP BY epgChannelId",
+    )
+    suspend fun archiveGuideIds(accountId: String): List<ArchiveGuideRow>
+
     @Query("SELECT * FROM live_streams WHERE accountId = :accountId AND categoryId = :categoryId ORDER BY sortIndex")
     fun observeByCategory(accountId: String, categoryId: String): Flow<List<LiveStreamEntity>>
 
@@ -219,26 +226,35 @@ interface WatchedEpisodeDao {
 /** Favourites, joined to the catalog so a favourite that left the provider's catalog just disappears. */
 @Dao
 interface FavoriteDao {
+    // [libraryId]: whose favourites (the account id for Household, "<account>#p<n>" for a profile, TODO 10).
     @Query(
         "SELECT l.* FROM live_streams l JOIN favorites f " +
-            "ON f.accountId = l.accountId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
+            "ON f.accountId = :libraryId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
             "WHERE l.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
-    fun observeChannels(accountId: String): Flow<List<LiveStreamEntity>>
+    fun observeChannels(accountId: String, libraryId: String): Flow<List<LiveStreamEntity>>
 
     @Query(
         "SELECT v.* FROM vod_streams v JOIN favorites f " +
-            "ON f.accountId = v.accountId AND f.contentId = v.streamId AND f.contentType = 'MOVIE' " +
+            "ON f.accountId = :libraryId AND f.contentId = v.streamId AND f.contentType = 'MOVIE' " +
             "WHERE v.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
-    fun observeMovies(accountId: String): Flow<List<VodStreamEntity>>
+    fun observeMovies(accountId: String, libraryId: String): Flow<List<VodStreamEntity>>
 
     @Query(
         "SELECT l.* FROM live_streams l JOIN favorites f " +
-            "ON f.accountId = l.accountId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
+            "ON f.accountId = :libraryId AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
             "WHERE l.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
-    suspend fun getChannels(accountId: String): List<LiveStreamEntity>
+    suspend fun getChannels(accountId: String, libraryId: String): List<LiveStreamEntity>
+
+    /** Guide ids of every profile's favourite channels, so the guide keeps their programmes. */
+    @Query(
+        "SELECT DISTINCT l.epgChannelId FROM live_streams l JOIN favorites f " +
+            "ON (f.accountId = :accountId OR f.accountId LIKE :accountId || '#p%') AND f.contentId = l.streamId AND f.contentType = 'LIVE' " +
+            "WHERE l.accountId = :accountId AND l.epgChannelId IS NOT NULL AND l.epgChannelId != ''",
+    )
+    suspend fun epgIdsOfAnyProfile(accountId: String): List<String>
 
     /** Ids of all favourites of one type, for showing stars in lists. */
     @Query("SELECT contentId FROM favorites WHERE accountId = :accountId AND contentType = :contentType")
@@ -273,10 +289,10 @@ data class VodWithPosition(
 interface PlaybackPositionDao {
     @Query(
         "SELECT v.*, p.positionMs, p.durationMs, p.updatedAtEpochMs FROM vod_streams v JOIN playback_positions p " +
-            "ON p.accountId = v.accountId AND p.contentId = v.streamId AND p.contentType = 'MOVIE' " +
+            "ON p.accountId = :libraryId AND p.contentId = v.streamId AND p.contentType = 'MOVIE' " +
             "WHERE v.accountId = :accountId ORDER BY p.updatedAtEpochMs DESC LIMIT :limit",
     )
-    fun observeMovies(accountId: String, limit: Int): Flow<List<VodWithPosition>>
+    fun observeMovies(accountId: String, libraryId: String, limit: Int): Flow<List<VodWithPosition>>
 
     @Query("SELECT * FROM playback_positions WHERE accountId = :accountId AND contentType = :contentType")
     fun observeAll(accountId: String, contentType: String): Flow<List<PlaybackPositionEntity>>
@@ -314,16 +330,16 @@ interface SeriesDao {
 
     @Query(
         "SELECT s.* FROM series s JOIN favorites f " +
-            "ON f.accountId = s.accountId AND f.contentId = s.seriesId AND f.contentType = 'SERIES' " +
+            "ON f.accountId = :libraryId AND f.contentId = s.seriesId AND f.contentType = 'SERIES' " +
             "WHERE s.accountId = :accountId ORDER BY f.sortIndex, f.addedAtEpochMs DESC",
     )
-    fun observeFavorites(accountId: String): Flow<List<SeriesEntity>>
+    fun observeFavorites(accountId: String, libraryId: String): Flow<List<SeriesEntity>>
 
     @Query(
-        "SELECT s.* FROM series s JOIN series_progress p ON p.accountId = s.accountId AND p.seriesId = s.seriesId " +
+        "SELECT s.* FROM series s JOIN series_progress p ON p.accountId = :libraryId AND p.seriesId = s.seriesId " +
             "WHERE s.accountId = :accountId ORDER BY p.updatedAtEpochMs DESC LIMIT :limit",
     )
-    fun observeInProgress(accountId: String, limit: Int): Flow<List<SeriesEntity>>
+    fun observeInProgress(accountId: String, libraryId: String, limit: Int): Flow<List<SeriesEntity>>
 
     @Query("SELECT COUNT(*) FROM series WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
@@ -368,23 +384,29 @@ interface SeriesEpisodeCountDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: SeriesEpisodeCountEntity)
 
-    /** Series being watched or in Favourites, most recently watched first, with what is known of them. */
+    /** Series anyone (any profile) is watching or has in Favourites, most recently watched first, with what is known of them. */
     @Query(
         "SELECT s.seriesId, s.lastModifiedEpochSec, c.seenCount, c.latestCount, c.checkedLastModified FROM series s " +
             "LEFT JOIN series_episode_counts c ON c.accountId = s.accountId AND c.seriesId = s.seriesId " +
-            "LEFT JOIN series_progress p ON p.accountId = s.accountId AND p.seriesId = s.seriesId " +
-            "WHERE s.accountId = :accountId AND (p.seriesId IS NOT NULL OR s.seriesId IN " +
-            "(SELECT contentId FROM favorites WHERE accountId = :accountId AND contentType = 'SERIES')) " +
-            "ORDER BY p.updatedAtEpochMs DESC",
+            "WHERE s.accountId = :accountId AND (" +
+            "s.seriesId IN (SELECT seriesId FROM series_progress WHERE (accountId = :accountId OR accountId LIKE :accountId || '#p%')) OR " +
+            "s.seriesId IN (SELECT contentId FROM favorites WHERE (accountId = :accountId OR accountId LIKE :accountId || '#p%') AND contentType = 'SERIES')) " +
+            "ORDER BY (SELECT MAX(updatedAtEpochMs) FROM series_progress p WHERE (p.accountId = :accountId OR p.accountId LIKE :accountId || '#p%') AND p.seriesId = s.seriesId) DESC",
     )
     suspend fun toCheck(accountId: String): List<SeriesToCheck>
 
-    /** Series with more episodes than when the user last opened them, most recently updated first. */
+    /**
+     * The profile's ([libraryId]) watched or favourite series with more episodes than when last
+     * opened, most recently updated first.
+     */
     @Query(
         "SELECT s.* FROM series s JOIN series_episode_counts c ON c.accountId = s.accountId AND c.seriesId = s.seriesId " +
-            "WHERE s.accountId = :accountId AND c.latestCount > c.seenCount ORDER BY s.lastModifiedEpochSec DESC",
+            "WHERE s.accountId = :accountId AND c.latestCount > c.seenCount AND (" +
+            "s.seriesId IN (SELECT seriesId FROM series_progress WHERE accountId = :libraryId) OR " +
+            "s.seriesId IN (SELECT contentId FROM favorites WHERE accountId = :libraryId AND contentType = 'SERIES')) " +
+            "ORDER BY s.lastModifiedEpochSec DESC",
     )
-    fun observeWithNew(accountId: String): Flow<List<SeriesEntity>>
+    fun observeWithNew(accountId: String, libraryId: String): Flow<List<SeriesEntity>>
 }
 
 /** Search over the catalog by normalised name. Prefix matches rank first. */
@@ -431,21 +453,21 @@ interface ChannelListDao {
     suspend fun deleteItems(accountId: String, listId: Long)
 
     @Query(
-        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
-            "WHERE i.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
+        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = :libraryId AND i.streamId = l.streamId " +
+            "WHERE l.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
     )
-    fun observeChannels(accountId: String, listId: Long): Flow<List<LiveStreamEntity>>
+    fun observeChannels(accountId: String, libraryId: String, listId: Long): Flow<List<LiveStreamEntity>>
 
     @Query(
-        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
-            "WHERE i.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
+        "SELECT l.* FROM live_streams l JOIN channel_list_items i ON i.accountId = :libraryId AND i.streamId = l.streamId " +
+            "WHERE l.accountId = :accountId AND i.listId = :listId ORDER BY i.sortIndex",
     )
-    suspend fun getChannels(accountId: String, listId: Long): List<LiveStreamEntity>
+    suspend fun getChannels(accountId: String, libraryId: String, listId: Long): List<LiveStreamEntity>
 
-    /** Guide ids of every channel in any list, so the guide keeps their programmes. */
+    /** Guide ids of every channel in any profile's lists, so the guide keeps their programmes. */
     @Query(
-        "SELECT DISTINCT l.epgChannelId FROM live_streams l JOIN channel_list_items i ON i.accountId = l.accountId AND i.streamId = l.streamId " +
-            "WHERE i.accountId = :accountId AND l.epgChannelId IS NOT NULL AND l.epgChannelId != ''",
+        "SELECT DISTINCT l.epgChannelId FROM live_streams l JOIN channel_list_items i ON (i.accountId = :accountId OR i.accountId LIKE :accountId || '#p%') AND i.streamId = l.streamId " +
+            "WHERE l.accountId = :accountId AND l.epgChannelId IS NOT NULL AND l.epgChannelId != ''",
     )
     suspend fun epgIdsInLists(accountId: String): List<String>
 
@@ -469,6 +491,9 @@ interface ChannelListDao {
 data class ChannelListRow(val listId: Long, val name: String, val channelCount: Int)
 
 /** A channel's name and category, without the rest of the row. */
+/** A guide id and how many days its catch-up channel keeps. */
+data class ArchiveGuideRow(val guideId: String, val days: Int)
+
 data class ChannelNameRow(val streamId: Long, val categoryId: String?, val name: String, val num: Int?)
 
 /** A show's category and genre string, without the rest of the row. */
@@ -503,4 +528,26 @@ interface MovieGenreDao {
     /** The distinct genre sets found so far: which genres have films. */
     @Query("SELECT DISTINCT genres FROM movie_genres WHERE accountId = :accountId AND genres != ''")
     fun observeGenreSets(accountId: String): Flow<List<String>>
+}
+
+/** Clears one profile's own rows (TODO 10): [libraryId] is "<account>#p<n>", never a plain account id. */
+@Dao
+interface ProfileDao {
+    @Query("DELETE FROM favorites WHERE accountId = :libraryId")
+    suspend fun deleteFavorites(libraryId: String)
+
+    @Query("DELETE FROM playback_positions WHERE accountId = :libraryId")
+    suspend fun deletePositions(libraryId: String)
+
+    @Query("DELETE FROM series_progress WHERE accountId = :libraryId")
+    suspend fun deleteSeriesProgress(libraryId: String)
+
+    @Query("DELETE FROM watched_episodes WHERE accountId = :libraryId")
+    suspend fun deleteWatched(libraryId: String)
+
+    @Query("DELETE FROM channel_list_items WHERE accountId = :libraryId")
+    suspend fun deleteListItems(libraryId: String)
+
+    @Query("DELETE FROM channel_lists WHERE accountId = :libraryId")
+    suspend fun deleteLists(libraryId: String)
 }

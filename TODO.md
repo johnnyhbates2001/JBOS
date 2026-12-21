@@ -46,7 +46,9 @@ These come from the owner and apply to every item.
 
 ---
 
-## 1. Catch-up TV `[ ]`
+## 1. Catch-up TV `[x]`
+
+**Done:** 2026-12-21. Commit "Catch-up TV: play past programmes from the guide". Step 1 checked against the owner's provider with a temporary probe on JBOS Test (not committed, nothing but HTTP results logged): both URL forms work, and the provider reads the start time in its own zone, Europe/Amsterdam (`serverTimezone`). "10 minutes ago" written in Amsterdam time plays, while written in Helsinki time it is 50 minutes in the future and gets 404 (in UTC it would have failed too if the server used UTC). JBOS uses the path form, with `AccountRepository.serverZone()` (from the account check, cached for the run). Step 2: the guide import keeps past programmes for catch-up channels' guide ids, up to their archive days, at most 7 (`EpgRepository.CATCHUP_MAX_DAYS`); other channels still keep an hour. On a catch-up row, Left and Rewind go back into the archive; finished programmes show ↺, and the panel says "OK plays it from the start". Moving to a row without catch-up brings the guide back to now. Step 3: `PlayerKind.CATCHUP` plays `CatalogRepository.catchupUrl` (programme start to end) and seeks like a film. It saves no resume point. Checked on the TV after a sync: past programmes show on TVC News, CNN 4K, CNBC, Bloomberg and others. OK on "Journalists' Hangout" (00:00–00:30) played it from its start: the channel's own clock showed 00:59 WAT, a minute before 01:00 WAT, which is 00:00 UK. Skipping worked (29:01 long). Also fixed: the ruler's day label ("Yesterday 21:30") ran into the next label, and Left on a row with no listings sometimes needed two presses. Tests: CatchupTest. **Not done:** step 4 ("Start over" in the live player), and a "Live" button in the catch-up player (Back returns to the guide).
 
 **Why:** start a programme from the beginning, or watch one that already aired, on channels
 whose provider keeps recordings.
@@ -76,18 +78,6 @@ whose provider keeps recordings.
    jumps to the channel's live stream.
 4. Optional: "Start over" in the live player when the current programme is on a catch-up
    channel.
-
-**Step 1, partly done:** 2026-12-20, "Catch-up step 1: archive days and timeshift URLs".
-`live_streams.archiveDays` (Room v10, MIGRATION_9_10) stores `tv_archive_duration` for
-channels flagged `tv_archive`, and `Channel.archiveDays` carries it. Existing installs fill
-it in at the next sync. `StreamUrlBuilder.timeshift(...)` builds the
-`/timeshift/{user}/{pass}/{minutes}/{YYYY-MM-DD:HH-MM}/{id}.ts` form, and `timeshiftPhp(...)`
-the `streaming/timeshift.php` one. Both write the start in a given server time zone and
-round the length up to whole minutes. Tests: `TimeshiftUrlTest`, `MappersTest`,
-DatabaseMigrationTest at v10.
-Still to do for step 1: try one real catch-up programme on the TV to see which form and which
-time zone the owner's provider accepts (`AccountStatus.serverTimezone` should give the zone).
-Steps 2–4 wait for that.
 
 **Done when:** a past programme on a catch-up channel plays from its start on the TV and can
 be skipped through. Channels without catch-up behave as today.
@@ -188,7 +178,9 @@ Check what `SeriesDetailScreen` shows today before designing.
 **Done when:** watching an episode to the end (or moving on from the Next episode pop-up)
 ticks it, and the tick survives a restart.
 
-## 10. Profiles (people + a household profile) `[ ]`
+## 10. Profiles (people + a household profile) `[x]`
+
+**Done:** 2026-12-21. Commit "Profiles: separate favourites and Continue watching per person". **Storage:** no Room migration. A profile's own rows (`favorites`, `playback_positions`, `series_progress`, `watched_episodes`, `channel_lists`, `channel_list_items`) are stored under a *library id* in the existing `accountId` column: the plain account id for Household, `"<account>#p<n>"` for anyone else (`Profiles.libraryId`). So an upgrade leaves everything with Household. The joins take `(accountId, libraryId)`, and the guide still fetches every profile's favourite and listed channels (`epgIdsOfAnyProfile`, `epgIdsInLists`). The last and recent channels and recent searches are also kept per profile. Shared: the catalog, hidden categories and other catalog rules, the guide, picture, subtitle and audio defaults, `ShowMarkers`, dead channels, the home layout and Follows. **Profiles** live in DataStore (`profiles:<account>`, `active_profile:<account>`). `ProfileRepository` handles add, rename, colour, delete (its rows and settings go too) and `switchTo`, and the app opens on the last one used. **UI:** a chip at the top of the side rail (where the J was) shows who is watching. From the rail's Home item, Up then OK opens "Who's watching?", then pick (3–4 presses from Home; reaching the rail from Home's content takes one more). Settings → Profiles has Use / In use, Rename, Colour (6), Delete and Add profile…. Tests: ProfilesTest in core:domain (ids, saving, names, limits) and in app (separate favourites, Continue watching and last channel; Household keeps the old data; delete clears a profile and puts Household back in use; the guide keeps every profile's favourites; switching from the rail). Checked on the TV with JBOS Test: the existing Continue watching stayed on Household, a new profile started empty, the app reopened on it, and switching back and deleting it worked. **Not done:** emoji avatars (colours only), and an optional "Who's watching?" on every launch.
 
 **Why:** several people use the TV, and their favourites and Continue watching get mixed up.
 
@@ -318,7 +310,9 @@ Item 3 can use the same history.
 
 **Done when:** watching three channels shows them, newest first, on the home page.
 
-## 19. Measure and trim startup time `[ ]`
+## 19. Measure and trim startup time `[x]`
+
+**Done:** 2026-12-21. Commit "Startup: time Home, decrypt the login once". Home now logs when each part is ready, counted from process start ("Continue watching ready at", "Recent films ready at", "Home ready at … ms after the app started", tag Home). Measured on JBOS Test, AOT-compiled with `cmd package compile -m speed` to stand in for the release build (which needs the owner's OK to install), cold start with `am start -W`. First frame (TotalTime): about 0.9–1.5 s, so nothing blocks it. Home ready: before 2.06 / 2.74 / 5.52 s (median 2.74 s); after, median 2.02 s over 5 runs (1.91–2.38 s). Found with temporary timing logs: the saved login was decrypted about 20 times at startup (15–70 ms each, all at once), because every collector of the credentials flow decoded it. `CredentialStore` now keeps the last decoded value. The rest is Room queries for Continue watching and recent films (about 1 s after the first frame), which fill in after the page is drawn. Possible next step: cache the last Home page and show it at once.
 
 **Why:** the app now opens on the home page, which loads several things at once: Continue
 watching, On now with guide data, recent movies and shows, and the account status check.
@@ -404,7 +398,9 @@ when it isn't today ("Tomorrow 20:00"). `GuideViewModel` already has the window
 
 **Done when:** a Robolectric test pages ahead and back and returns to now with Play.
 
-## 23. Switch between the provider's server URLs `[ ]`
+## 23. Switch between the provider's server URLs `[x]`
+
+**Done:** 2026-12-21. Commit "Switch between the provider's server URLs". `XtreamCredentials` has an optional `fixedAccountId`; `onServer(url)` gives the same account on another URL, keeping its id (so every table and setting keyed by it stays). `CredentialStore` saves the server list (`"servers"`) and the fixed id (`"id"`) in the same encrypted JSON, and reads the old form (one server, no id) unchanged, so no migration step is needed: the id is fixed the first time the user switches. `AccountRepository`: `servers`, `addServer` (checks the address with `player_api.php` using the same login first), `useServer`, `removeServer` (not the one in use), `nextServer`, `timeServers`. Settings → Servers lists them with **Use this one**, **Remove**, **Add server…** (URL keyboard) and **Test all** (answer times). The player's error panel shows **Try another server** when there is more than one: it switches and reopens the channel, or the film or episode at the same point. "Change account" still starts a new account. Tests: ServerSwitchTest (old saved form, switch keeps the id and catalog, stream URLs use the new server, the active one can't be removed, Settings lists them). **Still to do:** the owner adds their other two URLs, and checks they are mirrors (same stream ids). Adding one needs a working address, so this was checked on the TV only up to the panel.
 
 **Why:** the owner's provider gave three server URLs that accept the same username and
 password. When one is slow or down, switching should take a couple of presses, without
@@ -703,7 +699,9 @@ ones first). Better coverage helps the guide, On now, the channel banner, guide 
 **Done when:** unit tests cover the name normalisation and the ambiguity rules, and on the TV
 noticeably more visible channels show programmes. Record the before and after counts here.
 
-## 37. Faster channel changes `[ ]`
+## 37. Faster channel changes `[x]`
+
+**Done:** 2026-12-21. Commit "Faster channel changes". Measured on the TV (JBOS Test, 20 zaps through Sport, "Ready to play after N ms"): before, median 868 ms (664–1974); after, median 715 ms (615–1329), with no rebuffering in either run. Two changes: live TV uses `PlayerViewModel.liveLoadControl()` (starts with 1 s buffered instead of 2.5 s, resumes after a stall at 2 s instead of 5 s; films and episodes keep the defaults), and a single Up/Down now tunes at once. Only presses within 350 ms of the last one are debounced, so a single press no longer waits 350 ms before it starts opening (this isn't in the measured figure, which starts when the stream is opened). The guide's preview player uses the same settings, so previews start sooner and a handed-over preview (item 38) behaves the same. A 3-minute watch with the smaller buffer had no stalls. Not tried: `.m3u8` vs `.ts` start times (Settings → live format).
 
 **Why:** how quickly a channel starts is what makes live TV feel good or sluggish.
 
@@ -728,9 +726,9 @@ Player).
 **Done when:** the median channel start time is measurably lower on the TV, with no increase
 in rebuffering during normal viewing.
 
-## 38. Live preview in the guide `[ ]`
+## 38. Live preview in the guide `[x]`
 
-**Partly done (2026-12-20, redesign merge, commit 45d8154):** the guide's info panel plays a muted preview of the focused channel when Settings → Live previews is on, and stops it before the player opens. Not done: handing the preview's stream to the full-screen player without a restart.
+**Done:** 2026-12-20. Commit "Guide preview goes full screen without reopening the stream". The preview stays a guide-owned muted player; pressing OK on the channel it is playing hands that ExoPlayer over through `PreviewHandoff` (in AppContainer, keyed by channel, released if nobody takes it within 10 s). `PlayerViewModel` takes it for a live route, unmutes it, lifts the 720p cap, sets audio focus, wake mode and fit scaling, and its first tune carries on (log: "Carrying on from the guide's preview") instead of reopening. Any other OK still stops the preview first, so there's never two streams. Also fixed: after Back from the player, the guide's preview stayed black (also on main). The preview now draws into a TextureView (`res/layout/live_preview_view.xml`), so it shows at once. Checked on JBOS Test: full screen in under a second with no restart, and the preview comes back after Back. Tests: PreviewHandoffTest. Home's preview still stops and reopens; it could use the same hand-over later. Sound in the preview stays off.
 
 **Why:** to see what's on before committing, like a cable box guide.
 
@@ -801,7 +799,9 @@ already clicks on its own (double sounds), and the frame rate of the fades. Slid
 rail sections was left out: during a crossfade both sections are on screen and focusable,
 which the focus code doesn't expect.
 
-## 41. Match the TV's refresh rate to the content `[ ]`
+## 41. Match the TV's refresh rate to the content `[x]`
+
+**Done:** 2026-12-21. Commit "Match the TV's refresh rate to the video". Spike: the owner's Stick (Fire TV Stick 4K, Android 7.1.2) outputs 3840×2160 at 59.94 Hz and offers 50, 25, 24 and 23.976 Hz at 4K and 1080p (`dumpsys display`). Live TS streams don't state a frame rate, so the player counts the decoder's frames for 2 s after playback settles and snaps to a standard rate (`FrameRateMatch.measured`); films that state one use it. `FrameRateMatch.pick` chooses a mode at the current resolution whose rate suits the video (25/50 → 50 Hz, 23.976/24 → the same, 30/60 → about 60 Hz), and nothing when the current mode already suits it. `MatchDisplayMode` sets the window's `preferredDisplayModeId` while the player is open and puts it back on leaving. Fire OS honours it with no other setting. On the TV: Sky Sports channels measured 50.0 fps, the TV switched 59.94 → 50 Hz ("Display:" log line), two zaps to other 50 fps channels didn't switch again, and Back returned to 59.94 Hz (mode 3). Settings → Match frame rate (on by default). Tests: FrameRateMatchTest. Not checked: a film at 24 Hz (no film was played in this test).
 
 **Why:** UK broadcasts are 50 frames per second (25 fps for some films and dramas), but the
 Fire TV usually outputs 60 Hz. Showing 50 fps on a 60 Hz display causes judder, most visible
@@ -967,6 +967,8 @@ the background without slowing browsing, with tests for the genre mapping.
    icon on the `<application>` and the launcher `<activity>`, and the
    `com.amazon.device.*` metadata some Fire OS versions read for tiles.
 3. Try fixes one at a time on JBOS Test first (it has its own banner and icon).
+
+**Findings, 2026-12-21:** both tiles are blank now: JBOS (first on the home row) and JBOS Test (last in Your Apps & Channels), shown as the launcher's grid placeholder. So it isn't only the most recently installed app. The APK side looks right: banner 640×360 in `drawable-xhdpi` (320×180 dp) on `<application>`, icons in every mipmap density. AFTVnews traces the known Fire OS bug to the launcher not reading icons from `mipmap` ([article](https://www.aftvnews.com/how-to-fix-missing-or-broken-icons-for-sideloaded-apps-on-amazon-fire-tv/)), but moving the icon to `drawable` was already tried here (2d5e3bd, reverted). Its image-loading lines in logcat are rate-limited away ("chatty … expire"). Each install moves the code path (`…-1` → `…-2`), which a launcher caching by path would lose. Next: with the owner's OK, clear the launcher's data once, see whether both tiles come back, then install JBOS Test again and see whether its tile breaks.
 
 **Done when:** after an update and a restart, the JBOS tile shows its picture.
 

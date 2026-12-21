@@ -67,6 +67,8 @@ fun SideRail(
     contentEntry: () -> FocusRequester,
     modifier: Modifier = Modifier,
     footer: @Composable (expanded: Boolean) -> Unit = {},
+    /** Shown at the top in place of the "J" (the app shows who is watching there). */
+    header: (@Composable (expanded: Boolean) -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val width by animateDpAsState(
@@ -91,12 +93,16 @@ fun SideRail(
             .padding(start = 32.dp, end = 12.dp, top = JbosSpacing.SafeVertical, bottom = JbosSpacing.SafeVertical),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            if (expanded) "JBOS" else "J",
-            style = JbosType.Headline,
-            color = JbosPalette.Text,
-            modifier = Modifier.padding(start = 12.dp, bottom = 18.dp),
-        )
+        if (header != null) {
+            Box(Modifier.padding(bottom = 12.dp)) { header(expanded) }
+        } else {
+            Text(
+                if (expanded) "JBOS" else "J",
+                style = JbosType.Headline,
+                color = JbosPalette.Text,
+                modifier = Modifier.padding(start = 12.dp, bottom = 18.dp),
+            )
+        }
         entries.forEachIndexed { i, entry ->
             RailItem(
                 entry = entry,

@@ -110,6 +110,8 @@ fun GuideScreen(
     restoreKey: Int,
     onFocusRestored: () -> Unit,
     onPlay: (Channel, String) -> Unit,
+    /** OK on a past programme of a catch-up channel (TODO 1). */
+    onPlayCatchup: (Channel, EpgProgramme) -> Unit = { _, _ -> },
 ) {
     val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository, settingsStore) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
@@ -159,7 +161,10 @@ fun GuideScreen(
     }
     PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
     val play: (Channel, String) -> Unit = { channel, categoryId ->
-        preview.stop() // free the provider connection before the full-screen player opens
+        // The preview already playing this channel goes full screen as it is (TODO 38);
+        // any other preview stops first, freeing the provider connection.
+        val url = previewUrl.takeIf { channel.id == previewChannel?.id }
+        preview.handOver(url)?.let { container.previewHandoff.put(channel.id, it) }
         previewUrl = null
         onPlay(channel, categoryId)
     }
@@ -221,7 +226,8 @@ fun GuideScreen(
                     failed = previewChannel?.id?.let { it in failedIds } == true,
                     previewsOn = previewsOn,
                     video = { LivePreviewVideo(preview) },
-                    programme = focusedChannel?.epgChannelId?.let { id -> vm.programmeAtCursor(currentPage?.programmes?.get(id)) },
+                    programme = focusedChannel?.epgChannelId?.let { id -> vm.programmeAtCursor(currentPage?.programmes?.get(id), focusedChannel?.let(vm::archiveFrom)) },
+                    catchup = focusedChannel?.let(vm::archiveFrom) != null,
                     status = when {
                         guideState is GuideState.Updating -> if (noGuide) "Downloading the TV guide…" else "Updating the guide…"
                         guideState is GuideState.Failed -> if (noGuide) "Couldn't download the TV guide. Try again from Settings." else "The last guide update failed"
@@ -268,6 +274,7 @@ fun GuideScreen(
                         itemsIndexed(list.channels, key = { _, c -> c.id }) { index, channel ->
                             val programmes = channel.epgChannelId?.let { currentPage?.programmes?.get(it) }
                             var focused by remember { mutableStateOf(false) }
+                            val archive = vm.archiveFrom(channel)
                             val listId = Category.channelListOf(list.categoryId)
                             // The row is about to disappear: move focus off it first, or
                             // nothing would be focused and the remote would stop working.
@@ -301,12 +308,27 @@ fun GuideScreen(
                                 programmes = programmes,
                                 loading = currentPage == null,
                                 windowStartMs = windowStart,
-                                highlighted = if (focused) vm.programmeAtCursor(programmes) else null,
-                                onClick = { play(channel, list.categoryId) },
+                                highlighted = if (focused) vm.programmeAtCursor(programmes, archive) else null,
+                                catchup = archive != null,
+                                onClick = {
+                                    // A programme that has finished, on a catch-up channel, plays from its start.
+                                    val past = archive?.let { from ->
+                                        vm.programmeAtCursor(programmes, from)
+                                            ?.takeIf { it.stopMs <= System.currentTimeMillis() && it.startMs >= from }
+                                    }
+                                    if (past != null) {
+                                        preview.stop()
+                                        previewUrl = null
+                                        onPlayCatchup(channel, past)
+                                    } else {
+                                        play(channel, list.categoryId)
+                                    }
+                                },
                                 modifier = Modifier
                                     .onFocusChanged {
                                         focused = it.isFocused
                                         if (it.isFocused) {
+                                            vm.onRowFocused(archive)
                                             focusedChannel = channel
                                             vm.lastFocusedChannelId = channel.id
                                             vm.focusInGrid = true
@@ -328,11 +350,11 @@ fun GuideScreen(
                                         }
                                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (event.key) {
-                                            Key.DirectionRight -> { vm.moveRight(programmes); true }
-                                            Key.DirectionLeft -> vm.moveLeft(programmes)
+                                            Key.DirectionRight -> { vm.moveRight(programmes, archive); true }
+                                            Key.DirectionLeft -> vm.moveLeft(programmes, archive)
                                             // Page the guide 2 hours at a time; Play/Pause comes back to now.
                                             Key.MediaFastForward -> { vm.pageAhead(); true }
-                                            Key.MediaRewind -> { vm.pageBack(); true }
+                                            Key.MediaRewind -> { vm.pageBack(archive); true }
                                             Key.MediaPlayPause, Key.MediaPlay -> { vm.resetToNow(); true }
                                             else -> false
                                         }
@@ -425,6 +447,8 @@ private fun InfoPanel(
     video: @Composable () -> Unit,
     programme: EpgProgramme?,
     status: String?,
+    /** The channel has catch-up: a finished programme can be played (TODO 1). */
+    catchup: Boolean = false,
 ) {
     Row(Modifier.fillMaxWidth().height(112.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (channel == null) {
@@ -457,7 +481,12 @@ private fun InfoPanel(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOfNotNull(channel.name.takeIf { programme != null }, programme?.let { Format.timeRange(it.startMs, it.stopMs) }, status ?: "No programme information".takeIf { programme == null }).joinToString("  ·  "),
+                listOfNotNull(
+                    channel.name.takeIf { programme != null },
+                    programme?.let { p -> (Format.relativeDay(p.startMs)?.let { "$it " }.orEmpty()) + Format.timeRange(p.startMs, p.stopMs) },
+                    status ?: "No programme information".takeIf { programme == null },
+                    "OK plays it from the start".takeIf { catchup && programme != null && programme.stopMs <= System.currentTimeMillis() },
+                ).joinToString("  ·  "),
                 style = JbosType.Meta,
                 color = JbosPalette.Secondary,
                 maxLines = 1,
@@ -488,10 +517,14 @@ private fun TimeRuler(windowStartMs: Long) {
         Spacer(Modifier.width(NameWidth + 8.dp))
         BoxWithConstraints(Modifier.weight(1f)) {
             val slots = (GuideViewModel.WINDOW_MS / GuideViewModel.SLOT_MS).toInt()
+            var afterDay = false
             for (i in 0 until slots) {
                 val at = windowStartMs + i * GuideViewModel.SLOT_MS
                 // The day goes on the first label, and on midnight, when it isn't today: "Tomorrow 20:00".
                 val day = if (i == 0 || Format.time(at) == "00:00") Format.relativeDay(at) else null
+                // A label with a day is wider than its slot: the next label would run into it.
+                if (afterDay && day == null) { afterDay = false; continue }
+                afterDay = day != null
                 Text(
                     if (day != null) "$day ${Format.time(at)}" else Format.time(at),
                     style = JbosType.Meta,
@@ -532,6 +565,8 @@ private fun GuideRow(
     highlighted: EpgProgramme?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The channel keeps past programmes to play (TODO 1): they get a ↺ mark. */
+    catchup: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -625,7 +660,7 @@ private fun GuideRow(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
-                            prog.title,
+                            if (catchup && prog.stopMs <= now) "↺ " + prog.title else prog.title,
                             style = if (isNow || isHighlighted) JbosType.BodyStrong else JbosType.Body,
                             color = if (isNow || isHighlighted) JbosPalette.Text else JbosPalette.Secondary,
                             maxLines = 1,

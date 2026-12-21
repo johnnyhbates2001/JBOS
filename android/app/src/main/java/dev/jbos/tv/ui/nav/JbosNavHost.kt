@@ -72,9 +72,15 @@ data class PlayerRoute(
     val episodeNumber: Int = -1,
     /** Episodes: the series name, for the title line. */
     val seriesName: String? = null,
+    /** Catch-up: the past programme's start and end ([streamId] is its channel). */
+    val catchupStartMs: Long = 0,
+    val catchupEndMs: Long = 0,
+    /** Catch-up: the channel's name, for the title line. */
+    val channelName: String? = null,
 )
 
-@Serializable enum class PlayerKind { LIVE, MOVIE, EPISODE }
+/** [CATCHUP]: a past programme from a channel's archive, seekable like a film (TODO 1). */
+@Serializable enum class PlayerKind { LIVE, MOVIE, EPISODE, CATCHUP }
 
 @Composable
 fun JbosNavHost(container: AppContainer) {

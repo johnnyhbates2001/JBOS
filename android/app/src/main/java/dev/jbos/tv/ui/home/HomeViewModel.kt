@@ -173,6 +173,11 @@ class HomeViewModel(
     val accountWarning: StateFlow<String?> = _accountWarning.asStateFlow()
 
     init {
+        // Startup timings (TODO 19): how long after the process started each part was ready.
+        val since = { android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime() }
+        viewModelScope.launch { continueWatching.first { it != null }; JbosLog.i(TAG, "Continue watching ready at ${since()} ms") }
+        viewModelScope.launch { recentMoviesOrNull.first { it != null }; JbosLog.i(TAG, "Recent films ready at ${since()} ms") }
+        viewModelScope.launch { ready.first { it }; JbosLog.i(TAG, "Home ready at ${since()} ms after the app started") }
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
         // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.
         viewModelScope.launch {

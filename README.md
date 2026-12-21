@@ -78,7 +78,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Live previews are on) and the programme under the cursor. Up/Down changes channel, Left/Right
   steps through programmes (the timeline slides along), **Fast-forward**/**Rewind** jump
   2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
-  **Play/Pause** comes back to now, and OK plays the channel full screen. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
+  **Play/Pause** comes back to now, and OK plays the channel full screen (if its preview is already playing, it simply carries on full size, with no restart).
+  **Catch-up:** on channels whose provider keeps recordings, Left and Rewind go back up to 7 days;
+  finished programmes are marked ↺, and OK plays one from its start, with skipping as for films. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
   **Left** jumps back to the previous channel (press again to return, even across
   categories), and the channel banner shows what's on now and next. **OK** opens a channel
   list over the picture (the category's channels with what's on now; Up/Down, OK to switch,
@@ -158,6 +160,12 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Favourites stay in the order you add them. Inside Favourites, hold OK (or press ☰) for
   **Move**, then use the arrows and press OK to place it, or **Remove**. The order applies to
   the guide, Live now and zapping.
+- **Profiles.** Each person can have their own favourites, channel lists, Continue watching,
+  watched ticks, recent channels and recent searches. The chip at the top of the side rail
+  shows who is watching: Up from Home, then OK, opens **Who's watching?**. **Household** is
+  always there and has everything saved before profiles existed. Add, rename, recolour or
+  delete people in **Settings → Profiles** (no PINs). The catalog, hidden categories, the
+  guide and picture and subtitle settings are shared. The app opens on the profile used last.
 - **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from
@@ -330,6 +338,13 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 - Text boxes use JBOS's own QWERTY keyboard (`ui/components/Keyboard.kt`), drawn in the app's
   window, not the Fire TV keyboard, so there is no voice typing.
 - One active account at a time. The database is already keyed per account.
+- Providers often give several server addresses for the same login. **Settings → Servers** keeps
+  them: **Add server…** checks an address before saving it, **Use this one** switches, and **Test all**
+  shows how fast each answers. Switching keeps favourites, Continue watching and the catalog, and
+  when a stream fails the player offers **Try another server**.
+- While something plays, JBOS switches the TV to the video's refresh rate: 50 Hz for UK channels
+  (measured from the stream, which doesn't say), 24 Hz for most films. Leaving the player switches back.
+  **Settings → Match frame rate** turns it off.
 - Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
   HLS (`.m3u8`) in **Settings → Live stream format**.
 - Code shrinking (R8) is off. The APK is about 16 MB.

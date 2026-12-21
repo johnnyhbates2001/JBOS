@@ -165,6 +165,9 @@ class EpgRepository(
         }
         val from = now - WINDOW_BEHIND_MS
         val to = now + WINDOW_AHEAD_MS
+        // Catch-up channels keep their past days too, to play from the guide (TODO 1).
+        val archiveFrom: Map<String, Long> = db.liveStreamDao().archiveGuideIds(accountId)
+            .associate { it.guideId to now - minOf(it.days, CATCHUP_MAX_DAYS) * DAY_MS }
         val kept = ArrayList<EpgProgrammeEntity>()
         var seen = 0
         val feedChannels = ArrayList<GuideMatcher.FeedChannel>()
@@ -182,7 +185,7 @@ class EpgRepository(
                 onChannel = { feedChannels += GuideMatcher.FeedChannel(it.id, it.displayName) },
             ) { p ->
                 seen++
-                if (p.stopEpochMs > from && p.startEpochMs < to) {
+                if (p.stopEpochMs > (archiveFrom[p.channelId] ?: from) && p.startEpochMs < to) {
                     kept += EpgProgrammeEntity(
                         accountId = accountId,
                         channelId = p.channelId,
@@ -289,12 +292,12 @@ class EpgRepository(
     private suspend fun visibleLiveCategoryIds(): List<String> =
         catalog.providerCategories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
 
-    /** Guide ids of channels in visible live categories and of favourite channels. */
+    /** Guide ids of channels in visible live categories, and of every profile's favourite and listed channels. */
     private suspend fun wantedChannelIds(accountId: String): Set<String> {
         val categoryIds = visibleLiveCategoryIds()
         val ids = HashSet<String>()
         categoryIds.chunked(SQL_CHUNK).forEach { ids += db.epgDao().epgIdsInCategories(accountId, it) }
-        db.favoriteDao().getChannels(accountId).mapNotNullTo(ids) { it.epgChannelId?.takeIf { id -> id.isNotBlank() } }
+        ids += db.favoriteDao().epgIdsOfAnyProfile(accountId)
         ids += db.channelListDao().epgIdsInLists(accountId)
         return ids
     }
@@ -335,14 +338,17 @@ class EpgRepository(
     /** The guide is usable when it has been downloaded at least once. */
     fun hasGuide(): Flow<Boolean> = combine(updatedAt(), state) { at, s -> at != null || s is GuideState.Ready }
 
-    private companion object {
-        const val TAG = "Guide"
-        const val BATCH = 500
-        const val SQL_CHUNK = 900
-        const val MAX_AGE_MS = 12 * 60 * 60 * 1000L
+    companion object {
+        private const val TAG = "Guide"
+        private const val BATCH = 500
+        private const val SQL_CHUNK = 900
+        private const val MAX_AGE_MS = 12 * 60 * 60 * 1000L
         const val WINDOW_BEHIND_MS = 60 * 60 * 1000L
         const val WINDOW_AHEAD_MS = 30 * 60 * 60 * 1000L
-        const val NOW_NEXT_AHEAD_MS = 12 * 60 * 60 * 1000L
+        /** Past days kept for a catch-up channel, at most: the guide stays small on a Stick. */
+        const val CATCHUP_MAX_DAYS = 7
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+        private const val NOW_NEXT_AHEAD_MS = 12 * 60 * 60 * 1000L
     }
 }
 

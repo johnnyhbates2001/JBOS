@@ -17,10 +17,12 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
+import dev.jbos.domain.rules.FrameRateMatch
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
@@ -153,7 +155,16 @@ class PlayerViewModel(
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     /** Fresh account status (connections in use), to explain a refused stream. Null when unknown. */
     private val accountStatus: suspend () -> AccountStatus? = { null },
+    /** The provider's next server URL for this account, if it has more than one (TODO 23). */
+    private val otherServer: suspend () -> String? = { null },
+    /** Switches the account to that server URL. */
+    private val useServer: suspend (String) -> Unit = {},
+    /** The guide's preview player already playing this channel, to carry on with (TODO 38). */
+    handedOver: ExoPlayer? = null,
 ) : ViewModel() {
+
+    /** Set while [player] is the guide's preview, still playing the channel: its first tune keeps it going. */
+    private var continuingPreview = handedOver != null
 
     /** Set when playback stopped because the connection was down: retried when it comes back. */
     private var waitingForNetwork = false
@@ -174,18 +185,25 @@ class PlayerViewModel(
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+    private val audioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+    val player: ExoPlayer = handedOver?.apply {
+        // The preview was muted, capped at 720p and cropped: make it a full-screen player.
+        volume = 1f
+        setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+        setWakeMode(C.WAKE_MODE_NETWORK)
+        setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+        trackSelectionParameters = trackSelectionParameters.buildUpon().clearVideoSizeConstraints().build()
+    } ?: ExoPlayer.Builder(context.applicationContext)
         .setMediaSourceFactory(
             // OkHttp follows http<->https redirects, which IPTV load balancers commonly use.
             DefaultMediaSourceFactory(
                 OkHttpDataSource.Factory(httpClient).setUserAgent(AppContainer.USER_AGENT),
             ),
         )
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-            /* handleAudioFocus = */ true,
-        )
+        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
+        .apply { if (route.kind == PlayerKind.LIVE) setLoadControl(liveLoadControl()) }
         .build()
 
     /** Episodes: the episode playing, and the series details (loaded in the background) for "next". */
@@ -224,6 +242,8 @@ class PlayerViewModel(
     private var tuned: ZapPosition? = null
     private var previous: ZapPosition? = null
     private var tuneJob: Job? = null
+    /** When Up/Down was last pressed (elapsed ms): a press after a pause tunes at once. */
+    private var lastZapAt = Long.MIN_VALUE / 2
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
@@ -279,7 +299,7 @@ class PlayerViewModel(
                             viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
                             playNextEpisode()
                         }
-                        PlayerKind.LIVE -> Unit
+                        PlayerKind.LIVE, PlayerKind.CATCHUP -> Unit
                     }
                 }
                 else -> Unit
@@ -487,14 +507,14 @@ class PlayerViewModel(
 
     /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
     private fun saveResumePoint(scope: CoroutineScope) {
-        if (route.kind == PlayerKind.LIVE || player.currentMediaItem == null) return
+        if (route.kind == PlayerKind.LIVE || route.kind == PlayerKind.CATCHUP || player.currentMediaItem == null) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val position = player.currentPosition
         if (player.playbackState == Player.STATE_ENDED) return // handled as "watched"
         when (route.kind) {
             PlayerKind.MOVIE -> scope.launch { library.savePosition(route.streamId, position, duration) }
             PlayerKind.EPISODE -> episode?.let { ep -> scope.launch { library.saveEpisodePosition(ep, position, duration) } }
-            PlayerKind.LIVE -> Unit
+            PlayerKind.LIVE, PlayerKind.CATCHUP -> Unit
         }
     }
 
@@ -625,7 +645,70 @@ class PlayerViewModel(
     private fun episodeTitle(ep: Episode): String =
         listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
-    private suspend fun start() {
+    // ---------- The video's frame rate, for the TV's refresh rate (TODO 41) ----------
+
+    private val _frameRate = MutableStateFlow<Float?>(null)
+    /**
+     * The playing video's frame rate once known. It stays at the last value while a new channel
+     * is measured, so zapping between channels with the same rate doesn't switch the TV again.
+     */
+    val frameRate: StateFlow<Float?> = _frameRate.asStateFlow()
+    private var frameRateJob: Job? = null
+
+    /** Frames the decoder has put out so far (shown, skipped or dropped). */
+    private fun framesOut(): Int? = player.videoDecoderCounters?.let { c ->
+        c.ensureUpdated()
+        c.renderedOutputBufferCount + c.skippedOutputBufferCount + c.droppedBufferCount
+    }
+
+    /** Finds the frame rate: from the stream if it says (films usually do), otherwise by counting frames for 2 s. */
+    private fun measureFrameRate() {
+        frameRateJob?.cancel()
+        frameRateJob = viewModelScope.launch {
+            while (!(player.playbackState == Player.STATE_READY && player.isPlaying)) delay(250)
+            val stated = player.videoFormat?.frameRate?.takeIf { it > 0 && FrameRateMatch.smoothRates(it).isNotEmpty() }
+            val fps = stated ?: run {
+                delay(1_000) // past the first frames, which come in a burst
+                val f1 = framesOut() ?: return@launch
+                val t1 = android.os.SystemClock.elapsedRealtime()
+                delay(2_000)
+                val f2 = framesOut() ?: return@launch
+                FrameRateMatch.measured(f2 - f1, android.os.SystemClock.elapsedRealtime() - t1)
+            }
+            JbosLog.i(TAG, "Frame rate: " + (fps?.let { "$it fps" + if (stated != null) "" else " (measured)" } ?: "unknown"))
+            if (fps != null) _frameRate.value = fps
+        }
+    }
+
+    private val _canSwitchServer = MutableStateFlow(false)
+    /** Whether the error panel offers "Try another server". */
+    val canSwitchServer: StateFlow<Boolean> = _canSwitchServer.asStateFlow()
+
+    init {
+        viewModelScope.launch { _canSwitchServer.value = runCatching { otherServer() }.getOrNull() != null }
+    }
+
+    /** After a failure: switch to the provider's next server URL and reopen what was playing (TODO 23). */
+    fun tryAnotherServer() {
+        viewModelScope.launch {
+            val next = runCatching { otherServer() }.getOrNull() ?: return@launch
+            if (runCatching { useServer(next) }.isFailure) return@launch
+            // The URL isn't logged: the log only ever names what is played.
+            JbosLog.i(TAG, "Switched to another of the provider's servers")
+            reconnectJob?.cancel()
+            reconnectAttempts = 0
+            _state.update { it.copy(error = null, isBuffering = true) }
+            val position = player.currentPosition
+            if (route.kind == PlayerKind.LIVE) {
+                val channel = _state.value.channel
+                tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
+            } else {
+                start(startPositionMs = position.takeIf { it > 0 } ?: route.startPositionMs)
+            }
+        }
+    }
+
+    private suspend fun start(startPositionMs: Long = route.startPositionMs) {
         try {
             when (route.kind) {
                 PlayerKind.LIVE -> {
@@ -645,16 +728,20 @@ class PlayerViewModel(
                     showChannel(channel)
                     tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
                 }
+                PlayerKind.CATCHUP -> {
+                    val url = repo.catchupUrl(route.streamId, route.catchupStartMs, route.catchupEndMs - route.catchupStartMs)
+                    setMedia(url, route.title.orEmpty(), "catch-up on channel ${route.streamId}", startPositionMs = startPositionMs)
+                }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = route.startPositionMs)
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = startPositionMs)
                 }
                 PlayerKind.EPISODE -> {
                     val ep = episode ?: return
                     val title = episodeTitle(ep)
                     _state.update { it.copy(title = title) }
                     val url = repo.episodeStreamUrl(ep.id, ep.containerExtension)
-                    setMedia(url, title, "episode ${ep.id}", startPositionMs = route.startPositionMs)
+                    setMedia(url, title, "episode ${ep.id}", startPositionMs = startPositionMs)
                 }
             }
         } catch (e: Exception) {
@@ -676,10 +763,14 @@ class PlayerViewModel(
         zapIndex = target ?: Math.floorMod(zapIndex + delta, zapList.size)
         val channel = zapList[zapIndex]
         showChannel(channel)
-        // Debounce: pressing Up five times quickly tunes once, to the final channel.
+        // A single press tunes at once (TODO 37). Presses in quick succession are debounced:
+        // pressing Up five times quickly tunes the final channel, not each one on the way.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val wait = if (now - lastZapAt < ZAP_DEBOUNCE_MS) ZAP_DEBOUNCE_MS else 0L
+        lastZapAt = now
         tuneJob?.cancel()
         tuneJob = viewModelScope.launch {
-            delay(350)
+            if (wait > 0) delay(wait)
             rememberTuned(ZapPosition(zapList, zapIndex, zapCategoryId))
             tune(channel.id, channel.name)
         }
@@ -799,6 +890,20 @@ class PlayerViewModel(
             .setSelectUndeterminedTextLanguage(subs.enabled)
             .build()
         loggedSubtitles = null
+        if (continuingPreview && player.currentMediaItem?.localConfiguration?.uri?.toString() == url) {
+            // Already playing from the guide's preview: carry on without reopening the stream.
+            continuingPreview = false
+            JbosLog.i(TAG, "Carrying on from the guide's preview")
+            if (player.playbackState == Player.STATE_READY) {
+                mediaSetAt = 0L
+                _state.update { it.copy(isBuffering = false) }
+            }
+            listener.onTracksChanged(player.currentTracks) // already known: it won't fire again
+            player.play()
+            measureFrameRate()
+            return
+        }
+        continuingPreview = false
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)
@@ -808,6 +913,7 @@ class PlayerViewModel(
         )
         player.prepare()
         player.play()
+        measureFrameRate()
     }
 
     fun retry() {
@@ -1053,9 +1159,23 @@ class PlayerViewModel(
         player.release()
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "Player"
         const val SAVE_INTERVAL_MS = 15_000L
+        const val ZAP_DEBOUNCE_MS = 350L
+
+        /**
+         * Live TV starts once 1 s is buffered (ExoPlayer's default waits for 2.5 s) and resumes
+         * after a stall at 2 s (default 5 s). Films and episodes keep the defaults (TODO 37).
+         */
+        fun liveLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+            )
+            .build()
         /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
         const val MARKER_TICK_MS = 250L
         const val MIN_INTRO_MARK_MS = 5_000L
