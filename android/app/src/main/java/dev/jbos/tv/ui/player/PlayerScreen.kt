@@ -118,6 +118,7 @@ fun PlayerScreen(
         PlayerViewModel(
             app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online,
             accountStatus = { accountRepository.refreshStatus() },
+            handedOver = if (route.kind == dev.jbos.tv.ui.nav.PlayerKind.LIVE) previewHandoff.take(route.streamId) else previewHandoff.take(-1),
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()

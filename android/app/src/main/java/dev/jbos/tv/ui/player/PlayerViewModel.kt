@@ -153,7 +153,12 @@ class PlayerViewModel(
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     /** Fresh account status (connections in use), to explain a refused stream. Null when unknown. */
     private val accountStatus: suspend () -> AccountStatus? = { null },
+    /** The guide's preview player already playing this channel, to carry on with (TODO 38). */
+    handedOver: ExoPlayer? = null,
 ) : ViewModel() {
+
+    /** Set while [player] is the guide's preview, still playing the channel: its first tune keeps it going. */
+    private var continuingPreview = handedOver != null
 
     /** Set when playback stopped because the connection was down: retried when it comes back. */
     private var waitingForNetwork = false
@@ -174,17 +179,23 @@ class PlayerViewModel(
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+    private val audioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+
+    val player: ExoPlayer = handedOver?.apply {
+        // The preview was muted, capped at 720p and cropped: make it a full-screen player.
+        volume = 1f
+        setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+        setWakeMode(C.WAKE_MODE_NETWORK)
+        setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+        trackSelectionParameters = trackSelectionParameters.buildUpon().clearVideoSizeConstraints().build()
+    } ?: ExoPlayer.Builder(context.applicationContext)
         .setMediaSourceFactory(
             // OkHttp follows http<->https redirects, which IPTV load balancers commonly use.
             DefaultMediaSourceFactory(
                 OkHttpDataSource.Factory(httpClient).setUserAgent(AppContainer.USER_AGENT),
             ),
         )
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-            /* handleAudioFocus = */ true,
-        )
+        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .build()
 
@@ -799,6 +810,19 @@ class PlayerViewModel(
             .setSelectUndeterminedTextLanguage(subs.enabled)
             .build()
         loggedSubtitles = null
+        if (continuingPreview && player.currentMediaItem?.localConfiguration?.uri?.toString() == url) {
+            // Already playing from the guide's preview: carry on without reopening the stream.
+            continuingPreview = false
+            JbosLog.i(TAG, "Carrying on from the guide's preview")
+            if (player.playbackState == Player.STATE_READY) {
+                mediaSetAt = 0L
+                _state.update { it.copy(isBuffering = false) }
+            }
+            listener.onTracksChanged(player.currentTracks) // already known: it won't fire again
+            player.play()
+            return
+        }
+        continuingPreview = false
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)

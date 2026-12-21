@@ -728,9 +728,9 @@ Player).
 **Done when:** the median channel start time is measurably lower on the TV, with no increase
 in rebuffering during normal viewing.
 
-## 38. Live preview in the guide `[ ]`
+## 38. Live preview in the guide `[x]`
 
-**Partly done (2026-12-20, redesign merge, commit 45d8154):** the guide's info panel plays a muted preview of the focused channel when Settings → Live previews is on, and stops it before the player opens. Not done: handing the preview's stream to the full-screen player without a restart.
+**Done:** 2026-12-20. Commit "Guide preview goes full screen without reopening the stream". The preview stays a guide-owned muted player; pressing OK on the channel it is playing hands that ExoPlayer over through `PreviewHandoff` (in AppContainer, keyed by channel, released if nobody takes it within 10 s). `PlayerViewModel` takes it for a live route, unmutes it, lifts the 720p cap, sets audio focus, wake mode and fit scaling, and its first tune carries on (log: "Carrying on from the guide's preview") instead of reopening. Any other OK still stops the preview first, so there's never two streams. Also fixed: after Back from the player, the guide's preview stayed black (also on main). The preview now draws into a TextureView (`res/layout/live_preview_view.xml`), so it shows at once. Checked on JBOS Test: full screen in under a second with no restart, and the preview comes back after Back. Tests: PreviewHandoffTest. Home's preview still stops and reopens; it could use the same hand-over later. Sound in the preview stays off.
 
 **Why:** to see what's on before committing, like a cable box guide.
 

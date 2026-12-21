@@ -159,7 +159,10 @@ fun GuideScreen(
     }
     PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
     val play: (Channel, String) -> Unit = { channel, categoryId ->
-        preview.stop() // free the provider connection before the full-screen player opens
+        // The preview already playing this channel goes full screen as it is (TODO 38);
+        // any other preview stops first, freeing the provider connection.
+        val url = previewUrl.takeIf { channel.id == previewChannel?.id }
+        preview.handOver(url)?.let { container.previewHandoff.put(channel.id, it) }
         previewUrl = null
         onPlay(channel, categoryId)
     }

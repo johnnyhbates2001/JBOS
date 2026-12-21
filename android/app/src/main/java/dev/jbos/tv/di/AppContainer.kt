@@ -85,6 +85,8 @@ class AppContainer(
         dev.jbos.data.repo.MovieGenreRepository(database, accountRepository, catalogRepository, movieGenreLookup)
     }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository) }
+    /** A guide preview on its way to the full-screen player (TODO 38). */
+    val previewHandoff = dev.jbos.tv.ui.player.PreviewHandoff()
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
             epgRepository.refresh()

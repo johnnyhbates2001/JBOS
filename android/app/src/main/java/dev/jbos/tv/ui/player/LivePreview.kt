@@ -21,7 +21,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
@@ -51,6 +50,21 @@ class LivePreviewState internal constructor(private val factory: () -> ExoPlayer
     fun stop() {
         currentUrl = null
         player?.run { stop(); clearMediaItems() }
+    }
+
+    /**
+     * Gives up the player while it keeps playing [url], for the full-screen player to take over
+     * (TODO 38). Null when the preview isn't playing [url] (then it is stopped instead).
+     */
+    fun handOver(url: String?): ExoPlayer? {
+        val p = player
+        if (p == null || url == null || url != currentUrl || p.playbackState == androidx.media3.common.Player.STATE_IDLE) {
+            stop()
+            return null
+        }
+        player = null
+        currentUrl = null
+        return p
     }
 
     internal fun release() {
@@ -85,6 +99,37 @@ fun rememberLivePreview(): LivePreviewState {
     return state
 }
 
+/**
+ * Carries a preview's player from the guide to the full-screen player, so OK doesn't reopen the
+ * stream (TODO 38). Keyed by channel; released if nobody takes it within [TIMEOUT_MS], so the
+ * provider connection is never held by a player nobody shows.
+ */
+class PreviewHandoff {
+    private var pending: Pair<Long, ExoPlayer>? = null
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val expire = Runnable { take(-1) }
+
+    fun put(channelId: Long, player: ExoPlayer) {
+        take(-1) // drop an older one
+        pending = channelId to player
+        handler.postDelayed(expire, TIMEOUT_MS)
+    }
+
+    /** The preview player of [channelId], or null; anything else waiting is released. */
+    fun take(channelId: Long): ExoPlayer? {
+        handler.removeCallbacks(expire)
+        val (id, player) = pending ?: return null
+        pending = null
+        if (id == channelId) return player
+        player.release()
+        return null
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+    }
+}
+
 /** Draws the preview's video; nothing until [LivePreviewState.play] has been called. */
 @OptIn(UnstableApi::class)
 @Composable
@@ -92,12 +137,19 @@ fun LivePreviewVideo(state: LivePreviewState, modifier: Modifier = Modifier) {
     val player = state.player ?: return Box(modifier)
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
-                useController = false
+            // Robolectric can't draw a TextureView: tests get the plain (SurfaceView) one.
+            val view = if (android.os.Build.FINGERPRINT == "robolectric") {
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                }
+            } else {
+                android.view.LayoutInflater.from(ctx).inflate(dev.jbos.tv.R.layout.live_preview_view, null) as PlayerView
+            }
+            view.apply {
                 isFocusable = false
                 descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
             }
         },
         update = { it.player = player },
