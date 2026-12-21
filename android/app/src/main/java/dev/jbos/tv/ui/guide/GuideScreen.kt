@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.common.GuideRowsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -243,7 +244,7 @@ fun GuideScreen(
             TimeRuler(windowStart)
 
             when {
-                list == null || list.categoryId != selectedId -> LoadingState()
+                list == null || list.categoryId != selectedId -> GuideRowsSkeleton(NameWidth, RowHeight)
                 list.channels.isEmpty() -> MessageState(title = "No channels in this category", message = null)
                 else -> {
                     // Keep a favourite that is being moved on screen.

@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import dev.jbos.domain.Movie
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.common.DetailSkeleton
 import dev.jbos.tv.ui.common.CastRow
 import dev.jbos.tv.ui.common.DetailArt
 import dev.jbos.tv.ui.common.ExpandablePlot
@@ -90,7 +91,7 @@ fun MovieDetailScreen(
     val movie = state.movie
     val details = state.details
 
-    if (state.loading && movie == null) return LoadingState()
+    if (state.loading && movie == null) return DetailSkeleton()
     if (movie == null) {
         InitialFocus(retryFocus, key = state.error)
         return MessageState(title = "Couldn't load this movie", message = state.error, isError = true) {

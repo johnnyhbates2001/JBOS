@@ -95,6 +95,18 @@ class ProfilesTest {
         assertEquals(listOf("news1.uk"), ids)
     }
 
+    @Test fun picker_isAFullPage() {
+        val sam = Profile(id = 2, name = "Sam", colorIndex = 1)
+        compose.setContent {
+            dev.jbos.tv.ui.theme.JbosTheme {
+                dev.jbos.tv.ui.profiles.ProfilePicker(listOf(Profile.HOUSEHOLD, sam), Profile.HOUSEHOLD, onPick = {})
+            }
+        }
+        compose.awaitFocusOn("Household")
+        compose.awaitText("Watching now")
+        compose.screenshot("profile_picker")
+    }
+
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun switchFromTheRail() {
         runBlocking { container.profileRepository.add("Sam") }
@@ -108,10 +120,10 @@ class ProfilesTest {
         compose.awaitText("Who's watching?")
         // The dialog is its own window, so the rail's chip still reports focus too: match on the dialog's rows.
         fun focused(text: String) = compose.waitFor { compose.onAllNodes(isFocused() and hasText(text)).fetchSemanticsNodes().isNotEmpty() }
-        assertTrue("the profile in use is focused first", focused("In use"))
-        compose.screenshot("profile_picker")
+        assertTrue("the profile in use is focused first", focused("Watching now"))
+
         // press() goes to the activity's window; the dialog's keys go to its focused row.
-        compose.onNode(isFocused() and hasText("In use")).performKeyInput { pressKey(Key.DirectionDown) }
+        compose.onNode(isFocused() and hasText("Watching now")).performKeyInput { pressKey(Key.DirectionRight) }
         assertTrue(focused("Sam"))
         compose.onNode(isFocused() and hasText("Sam")).performKeyInput { pressKey(Key.DirectionCenter) }
         assertTrue(compose.waitFor { runBlocking { container.profileRepository.active.first().name == "Sam" } })

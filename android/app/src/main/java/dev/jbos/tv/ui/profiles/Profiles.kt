@@ -1,6 +1,10 @@
 package dev.jbos.tv.ui.profiles
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,6 +47,7 @@ import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.focusProgress
 import dev.jbos.tv.ui.components.jbosFocus
 import dev.jbos.tv.ui.theme.JbosFocus
+import dev.jbos.tv.ui.theme.JbosMotion
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosType
@@ -112,7 +121,7 @@ fun ProfileChip(profile: Profile, expanded: Boolean, onClick: () -> Unit, modifi
     }
 }
 
-/** Who's watching? One button per profile, the one in use focused first. */
+/** Who's watching? A full-screen choice: one big avatar per profile, the one in use focused first. */
 @Composable
 fun ProfilePickerDialog(
     profiles: List<Profile>,
@@ -121,22 +130,36 @@ fun ProfilePickerDialog(
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ProfilePicker(profiles, active, onPick)
+    }
+}
+
+/** The picker's page itself (the dialog's content). */
+@Composable
+fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) -> Unit) {
+    run {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(JbosPalette.Base.copy(alpha = 0.96f), Color.Black))),
+            contentAlignment = Alignment.Center,
+        ) {
             val first = remember { FocusRequester() }
             InitialFocus(first)
-            Column(
-                Modifier.width(520.dp).background(JbosPalette.Panel, JbosShapes.Panel).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Who's watching?", style = JbosType.Headline)
-                profiles.forEach { profile ->
-                    ProfileRow(
-                        profile,
-                        inUse = profile.id == active.id,
-                        onClick = { onPick(profile) },
-                        modifier = if (profile.id == active.id) Modifier.focusRequester(first) else Modifier,
-                    )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Who's watching?", style = JbosType.Display, color = JbosPalette.Text)
+                Spacer(Modifier.height(48.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
+                    profiles.forEach { profile ->
+                        ProfileTile(
+                            profile,
+                            inUse = profile.id == active.id,
+                            onClick = { onPick(profile) },
+                            modifier = if (profile.id == active.id) Modifier.focusRequester(first) else Modifier,
+                        )
+                    }
                 }
+                Spacer(Modifier.height(48.dp))
                 Text(
                     if (profiles.size == 1) "Add people in Settings → Profiles. Each has their own favourites and Continue watching."
                     else "Add, rename or remove people in Settings → Profiles.",
@@ -149,31 +172,55 @@ fun ProfilePickerDialog(
 }
 
 @Composable
-private fun ProfileRow(profile: Profile, inUse: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ProfileTile(profile: Profile, inUse: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val p = focusProgress(focused)
+    val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(JbosMotion.FocusInMs), label = "profile")
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.fillMaxWidth().height(56.dp).jbosFocus(JbosFocus.Row, p, JbosShapes.Pill),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
+        modifier = modifier.width(TileSize + 24.dp),
+        shape = ClickableSurfaceDefaults.shape(JbosShapes.Panel),
         scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.06f),
+            containerColor = Color.Transparent,
             contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
+            focusedContainerColor = Color.Transparent,
+            focusedContentColor = JbosPalette.Text,
         ),
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ProfileAvatar(profile, size = 34.dp)
-            Text(profile.name, style = JbosType.BodyStrong, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (inUse) Text("In use", style = JbosType.Meta)
+            Box(
+                Modifier
+                    .size(TileSize)
+                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                    .border(if (focused) 4.dp else 0.dp, if (focused) JbosPalette.Text else Color.Transparent, CircleShape)
+                    .padding(if (focused) 8.dp else 0.dp)
+                    .background(profile.color(), CircleShape)
+                    .alpha(if (focused) 1f else 0.85f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(profile.initial, style = JbosType.Display.copy(fontSize = 56.sp), color = JbosPalette.OnFocus)
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                profile.name,
+                style = JbosType.Headline,
+                color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (inUse) "Watching now" else "",
+                style = JbosType.Meta,
+                color = JbosPalette.Accent,
+                modifier = Modifier.height(20.dp),
+            )
         }
     }
 }
+
+private val TileSize = 132.dp

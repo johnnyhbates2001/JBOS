@@ -3,6 +3,7 @@ package dev.jbos.tv.ui.movies
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.common.PosterGridSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -218,7 +219,7 @@ fun PosterBrowserScreen(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val list = movieList
                 when {
-                    list == null || list.categoryId != selectedId -> LoadingState()
+                    list == null || list.categoryId != selectedId -> PosterGridSkeleton(columns)
                     list.items.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
                         title = "No favourite $noun yet",
                         message = "Hold Select (or press ≡ Menu) on a poster to add it here.",

@@ -49,6 +49,7 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Episode
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.common.DetailSkeleton
 import dev.jbos.tv.ui.common.CastRow
 import dev.jbos.tv.ui.common.DetailArt
 import dev.jbos.tv.ui.common.ExpandablePlot
@@ -127,7 +128,7 @@ fun SeriesDetailScreen(
     val series = state.series
     val details = state.details
 
-    if (state.loading && series == null) return LoadingState()
+    if (state.loading && series == null) return DetailSkeleton()
     if (series == null || (details == null && !state.loading)) {
         InitialFocus(retryFocus, key = state.error)
         return MessageState(title = "Couldn't load this series", message = state.error, isError = true) {

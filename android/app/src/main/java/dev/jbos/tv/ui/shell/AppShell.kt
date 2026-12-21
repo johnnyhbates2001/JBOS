@@ -1,6 +1,9 @@
 package dev.jbos.tv.ui.shell
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -10,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,7 +21,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -44,6 +53,7 @@ import dev.jbos.tv.ui.profiles.ProfileChip
 import dev.jbos.tv.ui.profiles.ProfilePickerDialog
 import dev.jbos.tv.ui.profiles.ProfilesViewModel
 import dev.jbos.tv.ui.settings.SettingsScreen
+import dev.jbos.tv.ui.theme.JbosMotion
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosType
 import kotlinx.coroutines.delay
@@ -129,6 +139,7 @@ fun AppShell(
     CompositionLocalProvider(LocalBackdrop provides { vm.backdropUrl = it }) {
         Box(Modifier.fillMaxSize()) {
             BlurredBackdrop(vm.backdropUrl)
+            SectionTint(vm.selected)
             Row(Modifier.fillMaxSize()) {
                 SideRail(
                     entries = sections.map { it.entry },
@@ -157,7 +168,14 @@ fun AppShell(
                         onFocusRestored = { vm.onRestoreDone() },
                         beforeLeave = { vm.requestRestoreOnReturn() },
                     )
-                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch, onSearchSport)
+                    // A switch of section fades the new one in, quickly; only one is ever composed.
+                    key(vm.selected) {
+                        val shown = remember { Animatable(0f) }
+                        LaunchedEffect(Unit) { shown.animateTo(1f, tween(JbosMotion.CrossfadeMs, easing = JbosMotion.Ease)) }
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
+                            SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch, onSearchSport)
+                        }
+                    }
 
                     if (pickingProfile) {
                         ProfilePickerDialog(
@@ -182,6 +200,29 @@ fun AppShell(
         }
     }
 }
+
+/** A faint glow of the section's own colour over the background, easing between sections. */
+@Composable
+private fun SectionTint(section: Section) {
+    val tint by animateColorAsState(section.tint, tween(600), label = "tint")
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.75f))
+            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.07f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.5f))
+        },
+    )
+}
+
+private val Section.tint: Color
+    get() = when (this) {
+        Section.HOME -> Color(0xFF4A6FB5)
+        Section.LIVE -> Color(0xFFB04848)
+        Section.MOVIES -> Color(0xFFC08A3A)
+        Section.SERIES -> Color(0xFF7A4FC0)
+        Section.SPORT -> Color(0xFF3A9A66)
+        Section.SEARCH -> Color(0xFF3A8AB0)
+        Section.SETTINGS -> Color(0xFF6A707C)
+    }
 
 @Composable
 private fun SectionContent(

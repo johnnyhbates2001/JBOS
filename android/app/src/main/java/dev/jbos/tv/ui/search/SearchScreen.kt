@@ -2,6 +2,7 @@ package dev.jbos.tv.ui.search
 
 import androidx.compose.runtime.getValue
 import dev.jbos.tv.ui.components.JbosInputField
+import dev.jbos.tv.ui.common.ResultsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -176,7 +177,7 @@ fun SearchScreen(
                     }
                 }
             }
-            SearchUi.Searching -> LoadingState()
+            SearchUi.Searching -> ResultsSkeleton()
             is SearchUi.Results -> {
                 val r = state.results
                 if (r.isEmpty) {
