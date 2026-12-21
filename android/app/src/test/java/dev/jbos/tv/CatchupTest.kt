@@ -59,7 +59,7 @@ class CatchupTest {
         }
     }
 
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test fun theGuideKeepsPastDaysOnlyForCatchupChannels() = runBlocking {
         val past = container.epgRepository.programmes(listOf("news1.uk", "news2.uk"), now - 30 * hour, now + 2 * hour).first()

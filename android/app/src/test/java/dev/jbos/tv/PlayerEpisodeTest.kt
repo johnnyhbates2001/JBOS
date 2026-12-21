@@ -29,7 +29,7 @@ class PlayerEpisodeTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test
     fun menu_showsIntroAndRecapControls_forEpisodes() {

@@ -32,7 +32,7 @@ class GenreCategoriesTest {
         runBlocking { container.settingsStore.setProviderCategories(TEST_CREDS.accountId, false) }
     }
 
-    @After fun tearDown() = container.database.close()
+    @After fun tearDown() = compose.closeDatabase(container)
 
     @Test fun listsShowGenres_withTheRightContents() = runBlocking {
         val repo = container.catalogRepository

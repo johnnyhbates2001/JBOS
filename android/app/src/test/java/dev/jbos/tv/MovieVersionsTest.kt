@@ -52,7 +52,7 @@ class MovieVersionsTest {
 
     @After fun tearDown() {
         runBlocking { container.settingsStore.pickMovieVersion(TEST_CREDS.accountId, 0, listOf(8001L, 8002L, 8003L, 8004L)) }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test fun grid_showsOnePosterPerTitle_andThePickedCopy() = runBlocking {

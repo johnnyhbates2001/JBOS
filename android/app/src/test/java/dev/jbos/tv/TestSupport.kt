@@ -37,6 +37,16 @@ object PlainCipher : StringCipher {
 
 val TEST_CREDS = XtreamCredentials.create("http://jbos-test.invalid", "demo", "demo")
 
+/**
+ * Ends a test: destroys the activity first, so its view models stop watching the database,
+ * then closes the database. Closing it under a live screen lets a watching query run after the
+ * close, and its error lands in the next test.
+ */
+fun AndroidComposeTestRule<androidx.test.ext.junit.rules.ActivityScenarioRule<ComponentActivity>, ComponentActivity>.closeDatabase(container: AppContainer) {
+    activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED)
+    container.database.close()
+}
+
 /** A container with fake credentials and a small seeded catalog (all fake data). */
 fun seededContainer(): AppContainer = runBlocking {
     val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)

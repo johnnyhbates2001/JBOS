@@ -37,7 +37,7 @@ class ProfilesTest {
 
     @Before fun setUp() { container = seededContainer() }
 
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun favouriteChannels() = runBlocking { container.catalogRepository.channels(Category.FAVORITES_ID).first().map { it.id } }
     private fun continueMovies() = runBlocking { container.catalogRepository.movies(Category.CONTINUE_WATCHING_ID).first().map { it.id } }

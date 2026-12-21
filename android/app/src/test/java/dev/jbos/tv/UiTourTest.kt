@@ -66,7 +66,7 @@ class UiTourTest {
 
     @After fun tearDown() {
         container.fakeNetwork = null
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     private fun settle(ms: Long = 2_500) {

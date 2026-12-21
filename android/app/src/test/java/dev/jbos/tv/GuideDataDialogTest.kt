@@ -40,7 +40,7 @@ class GuideDataDialogTest {
             )
         }
     }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test fun pickAFeedChannelByHand() {
         compose.showSection(container, Section.LIVE)

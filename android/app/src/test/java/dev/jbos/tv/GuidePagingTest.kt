@@ -28,7 +28,7 @@ class GuidePagingTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     /** The ruler's first label for a window starting at [startMs]: "20:00" or "Tomorrow 00:00". */
     private fun firstLabel(startMs: Long): String =

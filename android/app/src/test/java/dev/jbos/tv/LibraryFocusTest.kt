@@ -34,7 +34,7 @@ class LibraryFocusTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun liveCategoryNames() = runBlocking {
         container.catalogRepository.categories(ContentType.LIVE).first { it.isNotEmpty() }.map { it.name }

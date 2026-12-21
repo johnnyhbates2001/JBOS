@@ -1,7 +1,6 @@
 package dev.jbos.data.store
 
 import android.content.Context
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.jbos.xtream.XtreamCredentials
@@ -45,11 +44,11 @@ class CredentialStore(
             .put("servers", JSONArray((servers + credentials.serverUrl).distinct()))
             .toString()
         val encrypted = cipher.encrypt(json)
-        dataStore.edit { it[key] = encrypted }
+        dataStore.safeEdit { it[key] = encrypted }
     }
 
     suspend fun clear() {
-        dataStore.edit { it.remove(key) }
+        dataStore.safeEdit { it.remove(key) }
     }
 
     /** The last value decoded: every collector of [account] decodes, and Keystore decryption is slow on a Stick. */

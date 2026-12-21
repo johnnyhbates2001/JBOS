@@ -34,7 +34,7 @@ class HomeLayoutTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun layout() = runBlocking { container.catalogRepository.homeLayout().first() }
 

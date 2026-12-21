@@ -37,7 +37,7 @@ class BrowseFeaturesTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun programme(title: String) = runBlocking {
         container.database.epgDao().observeForChannels(TEST_CREDS.accountId, listOf("news1.uk", "news2.uk"), 0, Long.MAX_VALUE)

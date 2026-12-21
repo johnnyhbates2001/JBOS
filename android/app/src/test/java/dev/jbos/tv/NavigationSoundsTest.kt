@@ -46,7 +46,7 @@ class NavigationSoundsTest {
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
         runBlocking { container.settingsStore.setNavigationSounds(true) }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test

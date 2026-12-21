@@ -1,7 +1,6 @@
 package dev.jbos.data.store
 
 import android.content.Context
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.jbos.xtream.trakt.TraktIds
@@ -50,11 +49,11 @@ class TraktStore(
             .apply { session.username?.let { put("user", it) } }
             .toString()
         val encrypted = cipher.encrypt(json)
-        dataStore.edit { it[sessionKey(libraryId)] = encrypted }
+        dataStore.safeEdit { it[sessionKey(libraryId)] = encrypted }
     }
 
     suspend fun clear(libraryId: String) {
-        dataStore.edit { it.remove(sessionKey(libraryId)) }
+        dataStore.safeEdit { it.remove(sessionKey(libraryId)) }
     }
 
     /** [kind] is "movie" or "show"; [key] the title's normalised key and year. */
@@ -71,7 +70,7 @@ class TraktStore(
             title.ids.imdb?.let { json.put("imdb", it) }
             title.ids.tmdb?.let { json.put("tmdb", it) }
         }
-        dataStore.edit { it[matchKey(kind, key)] = json.toString() }
+        dataStore.safeEdit { it[matchKey(kind, key)] = json.toString() }
     }
 
     private fun decodeSession(json: String): TraktSession? = runCatching {

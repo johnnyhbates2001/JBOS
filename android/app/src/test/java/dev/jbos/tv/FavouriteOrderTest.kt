@@ -33,7 +33,7 @@ class FavouriteOrderTest {
         container = seededContainer()
         runBlocking { listOf(1001L, 1002L, 1003L).forEach { container.libraryRepository.setFavorite(ContentType.LIVE, it, true) } }
     }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun favouriteIds() = runBlocking { container.catalogRepository.channels(Category.FAVORITES_ID).first().map { it.id } }
 

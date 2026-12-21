@@ -35,7 +35,7 @@ class PosterSortTest {
             container.catalogRepository.setSortOrder(ContentType.MOVIE, SortOrder.POPULAR)
             container.catalogRepository.setSortOrder(ContentType.SERIES, SortOrder.POPULAR)
         }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test fun sortOrder_isRememberedPerSection() = runBlocking {

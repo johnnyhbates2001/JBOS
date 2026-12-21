@@ -30,7 +30,7 @@ class RecentChannelsTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun watch(vararg ids: Long) = runBlocking { ids.forEach { container.catalogRepository.setLastChannel(it) } }
     private fun recentIds() = runBlocking { container.catalogRepository.recentChannels().first().map { it.id } }

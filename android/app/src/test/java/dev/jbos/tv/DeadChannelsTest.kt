@@ -38,7 +38,7 @@ class DeadChannelsTest {
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
         runBlocking { container.catalogRepository.setHideDeadChannels(false) }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test fun failures_areRemembered_clearedByPlaying_andExpireAfterAWeek() = runBlocking {

@@ -54,7 +54,7 @@ class SportSectionTest {
         }
     }
 
-    @After fun tearDown() = container.database.close()
+    @After fun tearDown() = compose.closeDatabase(container)
 
     @Test fun sportHasItsOwnLists_andLeavesMovies() = runBlocking {
         val repo = container.catalogRepository
