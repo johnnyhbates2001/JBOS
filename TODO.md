@@ -499,8 +499,17 @@ elsewhere shows as watched in JBOS.
   2. Household's own Trakt recommendations.
   3. Trakt's related titles for things everyone rated 👍.
   4. Titles one person rated 👍 that the others haven't seen, with a note ("Sam loved this").
-- **👍 / 👎 ratings:** a quick prompt when a film or episode finishes, sent to that profile's
-  Trakt as a rating (better recommendations, and point 3 above). Skippable.
+- **👍 / 👎 ratings**, sent to the watching profile's Trakt (Household's on Household). They
+  improve recommendations and feed point 3 above. Skipping means "not now", never 👎.
+  - **Films:** the prompt shows after leaving the player (Back), never over the picture, when
+    the film is nearly done: the last 10 minutes or past 90%, whichever comes first. The owner
+    usually stops at the credits, so finishing isn't required. (JBOS's own rule; adjustable.)
+  - **Shows:** no prompt after each episode. A 👍 / 👎 button on the series page rates the whole
+    show and can be changed any time. One prompt after the last episode of a season, only while
+    the show isn't rated yet.
+  - **Watched on Trakt** is separate and is Trakt's rule: JBOS reports the real progress when
+    playback stops; Trakt marks it watched at 80% or more, and saves it as paused below that.
+    Check this against Trakt's current API docs (scrobble) before building.
 - **Proposed, not yet agreed:** an optional "Mark as watched for: ☑ ☑" prompt when something
   finishes on Household, so shared viewing can also reach personal histories. Off by default.
 - **Popularity:** sort genres by TMDB's popularity score, saved during the genre lookup that
