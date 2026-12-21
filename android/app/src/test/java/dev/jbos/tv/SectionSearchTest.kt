@@ -48,9 +48,9 @@ class SectionSearchTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
         // The grid must be there before Right can reach it.
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 1 (2011)")
+        compose.awaitFocusOn("Action Movie 1")
 
         // Up from the posters reaches Sort; Search sits beside it.
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
@@ -61,7 +61,7 @@ class SectionSearchTest {
 
         compose.awaitText("Search movies", 5_000)
         compose.onNode(hasSetTextAction()).performTextReplacement("movie 1")
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
         compose.screenshot("40_movies_search")
         // Channels and series aren't searched here: "news" finds nothing.
         compose.onNode(hasSetTextAction()).performTextReplacement("news")

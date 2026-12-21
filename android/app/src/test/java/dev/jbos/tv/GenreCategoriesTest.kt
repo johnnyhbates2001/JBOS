@@ -100,7 +100,7 @@ class GenreCategoriesTest {
     @Test fun moviesScreen_opensOnAGenre() {
         compose.showSection(container, Section.MOVIES)
         compose.awaitText("Action & Adventure", 10_000)
-        compose.awaitText("Action Movie 12 (2022)", 10_000)
+        compose.awaitText("Action Movie 12", 10_000)
         compose.screenshot("43_genres_movies")
     }
 }

@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.home
 
+import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -601,8 +602,8 @@ fun HomeScreen(
 
 private fun continueTitle(item: ContinueItem): String = when (item) {
     is ContinueItem.LiveChannel -> item.channel.name
-    is ContinueItem.MovieItem -> item.movie.name
-    is ContinueItem.SeriesItem -> item.series.name
+    is ContinueItem.MovieItem -> DisplayTitle.of(item.movie.name)
+    is ContinueItem.SeriesItem -> DisplayTitle.of(item.series.name)
 }
 
 private fun continueArt(item: ContinueItem): String? = when (item) {

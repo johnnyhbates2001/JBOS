@@ -40,8 +40,17 @@ data class SeriesDetailState(
 /** "E6–E10 are in the EN copy": [seriesId] opens it. */
 data class GapCopy(val seriesId: Long, val text: String)
 
-/** What the main button does: carry on where the user left off, or start at the beginning. */
-data class PlayTarget(val episode: Episode, val startPositionMs: Long, val label: String)
+/**
+ * What the main button does: carry on where the user left off, or start at the beginning.
+ * [progress] and [timeLeft] are set when resuming, for the bar beside the button.
+ */
+data class PlayTarget(
+    val episode: Episode,
+    val startPositionMs: Long,
+    val label: String,
+    val progress: Float? = null,
+    val timeLeft: String? = null,
+)
 
 class SeriesDetailViewModel(
     private val seriesId: Long,
@@ -51,7 +60,14 @@ class SeriesDetailViewModel(
     /** The profile's Trakt (TODO 26): ticks to and from it, and 👍 / 👎. Null in tests and without Trakt. */
     private val trakt: dev.jbos.data.repo.TraktRepository? = null,
     private val traktImport: dev.jbos.data.repo.TraktPlaybackImport? = null,
+    /** Cast, logo, backdrop and "More like this" from TMDB; null in tests and without a key. */
+    private val titleExtras: dev.jbos.data.repo.TitleExtrasRepository? = null,
 ) : ViewModel() {
+
+    private val _extras = MutableStateFlow(dev.jbos.data.repo.TitleExtras())
+    /** TMDB's extras: empty until (and unless) they arrive. */
+    val extras: StateFlow<dev.jbos.data.repo.TitleExtras> = _extras.asStateFlow()
+    private var extrasAsked = false
 
     private val _state = MutableStateFlow(SeriesDetailState())
     val state: StateFlow<SeriesDetailState> = _state.asStateFlow()
@@ -103,6 +119,11 @@ class SeriesDetailViewModel(
     fun load() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, series = it.series ?: repo.seriesItem(seriesId)) }
+            val shown = _state.value.series
+            if (shown != null && titleExtras != null && !extrasAsked) {
+                extrasAsked = true
+                launch { titleExtras.series(shown)?.let { _extras.value = it } }
+            }
             // The other copies load beside the details, so the episodes don't wait for them.
             if (_state.value.versions.isEmpty()) launch {
                 val versions = runCatching { repo.seriesVersions(seriesId) }.getOrDefault(emptyList())
@@ -133,13 +154,16 @@ class SeriesDetailViewModel(
      */
     fun playTarget(details: SeriesDetails, progress: SeriesProgress?): PlayTarget? {
         val first = details.episodes.firstOrNull() ?: return null
-        if (progress == null) return PlayTarget(first, 0, "▶  Play ${first.code}")
+        if (progress == null) return PlayTarget(first, 0, "Play ${first.code}")
         val current = details.episodes.firstOrNull { it.id == progress.episodeId }
-            ?: return PlayTarget(first, 0, "▶  Play ${first.code}")
+            ?: return PlayTarget(first, 0, "Play ${first.code}")
         val finished = progress.resumePoint.fraction >= 0.95f
-        if (!finished) return PlayTarget(current, progress.positionMs, "▶  Continue ${current.code}")
-        val next = details.nextAfter(current) ?: return PlayTarget(current, 0, "▶  Watch ${current.code} again")
-        return PlayTarget(next, 0, "▶  Play next: ${next.code}")
+        if (!finished) {
+            val point = progress.resumePoint
+            return PlayTarget(current, progress.positionMs, "Resume ${current.code}", point.fraction, dev.jbos.tv.ui.common.Format.timeLeft(point.positionMs, point.durationMs))
+        }
+        val next = details.nextAfter(current) ?: return PlayTarget(current, 0, "Watch ${current.code} again")
+        return PlayTarget(next, 0, "Play ${next.code}")
     }
 
     /** Compares the seasons with an outside list, then looks for the missing ones in other copies. */

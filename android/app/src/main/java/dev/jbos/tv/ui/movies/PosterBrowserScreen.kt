@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.movies
 
+import dev.jbos.domain.rules.DisplayTitle
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -308,7 +309,7 @@ fun PosterBrowserScreen(
                                             if (delta != 0) { if (down) vm.moveFavorite(movie, delta, list.items); return@onPreviewKeyEvent true }
                                             if (event.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back) && !down) {
                                                 movingId = null
-                                                toast.show("Placed ${movie.name}")
+                                                toast.show("Placed ${DisplayTitle.of(movie.name)}")
                                             }
                                             true
                                         }

@@ -36,9 +36,15 @@ class MovieDetailViewModel(
     private val library: LibraryRepository,
     /** The profile's Trakt, for 👍 / 👎 (TODO 26); null in tests and without Trakt. */
     trakt: dev.jbos.data.repo.TraktRepository? = null,
+    /** Cast, logo, backdrop and "More like this" from TMDB; null in tests and without a key. */
+    private val titleExtras: dev.jbos.data.repo.TitleExtrasRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MovieDetailState())
     val state: StateFlow<MovieDetailState> = _state.asStateFlow()
+
+    private val _extras = MutableStateFlow(dev.jbos.data.repo.TitleExtras())
+    /** TMDB's extras: empty until (and unless) they arrive. */
+    val extras: StateFlow<dev.jbos.data.repo.TitleExtras> = _extras.asStateFlow()
 
     /** The profile's 👍 / 👎 for this film on Trakt. */
     val rating = dev.jbos.tv.ui.common.TraktRating(trakt, viewModelScope, "movie", streamId) {
@@ -67,6 +73,7 @@ class MovieDetailViewModel(
         viewModelScope.launch {
             val cached = runCatching { repo.movie(streamId) }.getOrNull()
             if (cached != null) _state.update { it.copy(movie = it.movie ?: cached) }
+            if (cached != null && titleExtras != null) launch { titleExtras.movie(cached)?.let { _extras.value = it } }
             dev.jbos.data.log.JbosLog.i(TAG, "Film from catalog in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
             launch {
                 val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())

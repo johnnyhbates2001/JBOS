@@ -578,6 +578,10 @@ class CatalogRepository(
     suspend fun tmdbId(streamId: Long): Long? =
         db.movieGenreDao().tmdbId(accounts.currentCredentials().accountId, streamId)
 
+    /** The show's TMDB id, when it has been matched there. */
+    suspend fun seriesTmdbId(seriesId: Long): Long? =
+        db.seriesTmdbDao().tmdbId(accounts.currentCredentials().accountId, seriesId)
+
     /** The films (every copy) surely matched to TMDB's [tmdbId], in categories the user shows. */
     suspend fun moviesWithTmdbId(tmdbId: Long): List<Movie> {
         val visible = visibleCategoryIds(ContentType.MOVIE)

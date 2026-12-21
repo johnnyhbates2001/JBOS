@@ -4,7 +4,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Glass palette. Neutral greys on near-black, so the artwork supplies the colour; focus is a
- * white surface with dark text, as on tvOS. Live red is the only accent.
+ * white surface with dark text, as on tvOS. One brand accent (amber) marks progress and
+ * "for you" touches, used sparingly; red means live and nothing else.
  */
 object JbosPalette {
     /** App background behind everything. */
@@ -29,6 +30,11 @@ object JbosPalette {
     val Focus = Color(0xFFFFFFFF)
     /** …with near-black text. */
     val OnFocus = Color(0xFF0A0B0E)
+
+    /** JBOS amber: progress through films and episodes, the selected tab, "for you" marks. */
+    val Accent = Color(0xFFFFB547)
+    /** Text and icons on [Accent]. */
+    val OnAccent = Color(0xFF1A1205)
 
     val Live = Color(0xFFE5443A)
     val Error = Color(0xFFFF6B6B)

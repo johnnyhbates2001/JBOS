@@ -42,6 +42,7 @@ fun seededContainer(): AppContainer = runBlocking {
     val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)
     container.episodeLookup = { _, _ -> null } // never TVmaze from tests
     container.movieGenreLookup = null // nor TMDB
+    container.titleExtrasLookup = null // no TMDB cast, logos or recommendations either
     // Most tests are about the provider's categories; GenreCategoriesTest switches genres on.
     container.settingsStore.setProviderCategories(TEST_CREDS.accountId, true)
     container.credentialStore.save(TEST_CREDS)

@@ -57,7 +57,7 @@ class HomePageTest {
         showHome()
         compose.awaitFocusOn("Play", 10_000)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.awaitFocusOn("Action Movie 12")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { openedMovie != null })
         assertEquals(5012L, openedMovie?.id)
@@ -69,7 +69,7 @@ class HomePageTest {
         showHome()
         compose.awaitText("Continue watching", 10_000)
         compose.awaitText("47 min left")
-        compose.awaitFocusOn("Action Movie 3 (2013)")
+        compose.awaitFocusOn("Action Movie 3")
         compose.screenshot("21_home_continue_watching")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(3_000) { played != null })
@@ -79,10 +79,10 @@ class HomePageTest {
 
         // Menu removes it from Continue watching; focus moves on, not into nowhere.
         compose.press(KeyEvent.KEYCODE_MENU)
-        compose.awaitText("Removed Action Movie 3 (2013) from Continue watching")
+        compose.awaitText("Removed Action Movie 3 from Continue watching")
         check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.resumePoint(5003) } == null })
         check(compose.waitFor(3_000) { compose.onAllNodes(hasText("Continue watching")).fetchSemanticsNodes().isEmpty() })
-        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.awaitFocusOn("Action Movie 12")
     }
 
     @Test
@@ -90,7 +90,7 @@ class HomePageTest {
         runBlocking { container.libraryRepository.savePosition(5003, 30 * 60_000L, 77 * 60_000L) }
         showHome()
         compose.awaitText("Continue watching", 10_000)
-        compose.awaitFocusOn("Action Movie 3 (2013)")
+        compose.awaitFocusOn("Action Movie 3")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         // Focus is elsewhere: ▶ still resumes the first Continue watching item.
         compose.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)

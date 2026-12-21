@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -190,6 +191,46 @@ fun <T> PillRow(
                     .onFocusChanged { if (it.isFocused) onFocused(item) }
                     .entryFocus(selectedEntry, active = isSelected)
                     .then(itemModifier(item, isSelected)),
+            )
+        }
+    }
+}
+
+/**
+ * A tab (seasons): plain text at rest, the selected one brighter with an accent underline;
+ * focused, a white pill like every other focus in JBOS.
+ */
+@Composable
+fun JbosTab(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val p = focusProgress(focused)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
+        scale = noScale,
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
+            focusedContainerColor = JbosPalette.Focus,
+            focusedContentColor = JbosPalette.OnFocus,
+        ),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text, style = if (selected) JbosType.BodyStrong else JbosType.Body, maxLines = 1)
+            androidx.compose.foundation.layout.Box(
+                Modifier.padding(top = 3.dp).size(width = 22.dp, height = 3.dp)
+                    .background(if (selected && !focused) JbosPalette.Accent else Color.Transparent, JbosShapes.Pill),
             )
         }
     }

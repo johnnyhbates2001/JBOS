@@ -63,6 +63,34 @@ class TmdbClientTest {
         assertNull(tmdb.popularity("movie", 1))
     }
 
+    @Test fun extras_castDirectorsRecommendationsAndArt_inOneRequest() = runTest {
+        val tmdb = client("0123456789abcdef0123456789abcdef")
+        server.enqueue(
+            MockResponse().setBody(
+                """{"id": 7, "backdrop_path": "/bd.jpg",
+                   "credits": {"cast": [{"name": "Ada Marsh", "character": "Nell", "profile_path": "/ada.jpg"}, {"name": "Tomas Reyes"}],
+                               "crew": [{"name": "Lena Okafor", "job": "Director"}, {"name": "Someone", "job": "Editor"}]},
+                   "recommendations": {"results": [{"id": 11}, {"id": 12}]},
+                   "images": {"logos": [{"file_path": "/fr.png", "iso_639_1": "fr"}, {"file_path": "/en.png", "iso_639_1": "en"}]}}""",
+            ),
+        )
+        val extras = tmdb.extras("movie", 7)!!
+        assertEquals(listOf("Ada Marsh", "Tomas Reyes"), extras.cast.map { it.name })
+        assertEquals("/ada.jpg", extras.cast.first().profilePath)
+        assertEquals(listOf("Lena Okafor"), extras.directors)
+        assertEquals(listOf(11L, 12L), extras.recommendations)
+        assertEquals("/en.png", extras.logoPath)
+        assertEquals("/bd.jpg", extras.backdropPath)
+        val path = server.takeRequest().path!!
+        assertTrue(path.startsWith("/3/movie/7?") && "append_to_response=credits%2Crecommendations%2Cimages" in path, path)
+
+        // Shows name their creators instead of a director.
+        server.enqueue(MockResponse().setBody("""{"id": 8, "created_by": [{"name": "Pat Doe"}], "credits": {"cast": [], "crew": []}}"""))
+        assertEquals(listOf("Pat Doe"), tmdb.extras("tv", 8)!!.directors)
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(tmdb.extras("movie", 9))
+    }
+
     @Test fun rateLimitIsReported() = runTest {
         server.enqueue(MockResponse().setResponseCode(429))
         assertThrows<TmdbBusyException> { client("k".repeat(32)).searchMovies("Dune", null) }

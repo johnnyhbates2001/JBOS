@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Items 13 and 48: one poster per title in a category, JBOS picking the copy; the detail page
- * offers the others behind "Other versions".
+ * offers the others as chips under the buttons.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -123,18 +123,12 @@ class MovieVersionsTest {
             }
         }
         compose.awaitFocusOn("Play", 5_000)
-        compose.awaitText("Other versions")
-        // The copies wait behind the button.
-        check(compose.onAllNodes(androidx.compose.ui.test.hasText("IN-CAM  ·  Action")).fetchSemanticsNodes().isEmpty())
-        // Past Favourites and Retry details (details need the network).
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, 3)
-        compose.awaitFocusOn("Other versions")
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        // The copies sit under the buttons as chips, there from the start.
         compose.awaitText("IN-CAM  ·  Action")
         compose.awaitText("UHD  ·  Comedy")
         compose.screenshot("13_movie_versions")
 
-        // Down to the versions row, back to its start (IN), then Right past the current copy to AR-IN-S.
+        // Down to the chips, back to their start (IN), then Right past the current copy to AR-IN-S.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT, 4)
         compose.awaitFocusOn("IN  ·  Action")

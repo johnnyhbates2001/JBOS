@@ -66,9 +66,9 @@ class HomeFocusTest {
 
         // Down reaches Recently added movies, newest first.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.awaitFocusOn("Action Movie 12")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 11 (2021)")
+        compose.awaitFocusOn("Action Movie 11")
         compose.screenshot("00b_home_recently_added")
 
         // Up returns to the banner; Play starts from the beginning.
@@ -93,7 +93,7 @@ class HomeFocusTest {
         compose.showSection(container, Section.HOME, onPlay = { played = it })
 
         compose.awaitText("Continue watching", 10_000)
-        compose.awaitFocusOn("Action Movie 3 (2013)", 10_000)
+        compose.awaitFocusOn("Action Movie 3", 10_000)
         compose.awaitText("Live now")
         compose.awaitText("News 1")
         compose.screenshot("00c_home_continue")
@@ -157,15 +157,15 @@ class HomeFocusTest {
 
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
 
         // Right lands on the selected category; Right again enters the poster grid.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 1 (2011)")
+        compose.awaitFocusOn("Action Movie 1")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 2 (2012)")
+        compose.awaitFocusOn("Action Movie 2")
         compose.screenshot("03_movies_grid")
 
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -236,7 +236,7 @@ class HomeFocusTest {
             }
         }
         // get_vod_info can't reach the (fake) server; the cached catalog entry still allows playback.
-        compose.awaitText("Action Movie 3 (2013)")
+        compose.awaitText("Action Movie 3")
         compose.awaitFocusOn("Play", timeoutMs = 15_000)
         compose.waitFor(15_000) { compose.onAllNodes(hasText("Retry details")).fetchSemanticsNodes().isNotEmpty() }
         compose.screenshot("06_movie_detail")

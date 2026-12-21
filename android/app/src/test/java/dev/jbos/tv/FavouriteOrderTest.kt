@@ -81,9 +81,9 @@ class FavouriteOrderTest {
         fun movieIds() = runBlocking { container.catalogRepository.movies(Category.FAVORITES_ID).first().map { it.id } }
         compose.showSection(container, Section.MOVIES)
         compose.awaitFocusOn("★ Favourites", 5_000)
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 1 (2011)")
+        compose.awaitFocusOn("Action Movie 1")
 
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("↕  Move")
@@ -92,6 +92,6 @@ class FavouriteOrderTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, settleMs = 400)
         check(compose.waitFor(3_000) { movieIds() == listOf(5002L, 5001L) })
         compose.press(KeyEvent.KEYCODE_BACK)
-        compose.awaitText("Placed Action Movie 1 (2011)")
+        compose.awaitText("Placed Action Movie 1")
     }
 }

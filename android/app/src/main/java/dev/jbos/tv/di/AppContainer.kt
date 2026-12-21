@@ -40,8 +40,13 @@ class AppContainer(
     /** Lives as long as the process; used for work that must outlive a screen (sync). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Tests only: answers requests instead of the network (UiTourTest serves made-up replies). */
+    @androidx.annotation.VisibleForTesting
+    var fakeNetwork: okhttp3.Interceptor? = null
+
     val okHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor { chain -> fakeNetwork?.intercept(chain) ?: chain.proceed(chain.request()) }
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -103,6 +108,16 @@ class AppContainer(
     /** TMDB's client, with the owner's key; null without one. */
     private val tmdbClient: dev.jbos.xtream.tmdb.TmdbClient?
         get() = BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, it) }
+    /** Cast, logos, backdrops and "More like this" from TMDB, for detail pages and Home. Tests replace the lookups. */
+    var titleExtrasLookup: (suspend (String, Long) -> dev.jbos.xtream.tmdb.TmdbExtras?)? =
+        tmdbClient?.let { tmdb -> { type, id -> tmdb.extras(type, id) } }
+    val titleExtras: dev.jbos.data.repo.TitleExtrasRepository by lazy {
+        val tmdb = tmdbClient
+        dev.jbos.data.repo.TitleExtrasRepository(
+            catalogRepository, titleExtrasLookup,
+            search = tmdb?.let { t -> { kind, title, year -> if (kind == "tv") t.searchShows(title, year) else t.searchMovies(title, year) } },
+        )
+    }
     val movieGenres: dev.jbos.data.repo.MovieGenreRepository by lazy {
         val tmdb = tmdbClient.takeIf { movieGenreLookup != null }
         dev.jbos.data.repo.MovieGenreRepository(
