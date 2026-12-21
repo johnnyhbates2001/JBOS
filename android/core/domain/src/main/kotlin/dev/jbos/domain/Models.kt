@@ -22,6 +22,8 @@ data class Category(
         private const val VIRTUAL_PREFIX = "jbos:"
         const val FAVORITES_ID = "${VIRTUAL_PREFIX}favorites"
         const val CONTINUE_WATCHING_ID = "${VIRTUAL_PREFIX}continue"
+        /** This week's trending films or shows (TMDB) that the provider has. */
+        const val TRENDING_ID = "${VIRTUAL_PREFIX}trending"
         private const val LIST_PREFIX = "${VIRTUAL_PREFIX}list:"
 
         /** The category id of the user's own channel list [listId]. */

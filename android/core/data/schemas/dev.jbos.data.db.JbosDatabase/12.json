@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 12,
-    "identityHash": "452afa760c6f20404a5f42461f8c1ab5",
+    "identityHash": "481e399edecf91d25bc0dcee330ec7a6",
     "entities": [
       {
         "tableName": "categories",
@@ -964,14 +964,81 @@
             "streamId"
           ]
         },
-        "indices": [],
+        "indices": [
+          {
+            "name": "index_movie_genres_accountId_tmdbId",
+            "unique": false,
+            "columnNames": [
+              "accountId",
+              "tmdbId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_movie_genres_accountId_tmdbId` ON `${TABLE_NAME}` (`accountId`, `tmdbId`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "series_tmdb",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, `tmdbId` INTEGER NOT NULL, `popularity` REAL, `checkedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seriesId",
+            "columnName": "seriesId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tmdbId",
+            "columnName": "tmdbId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "popularity",
+            "columnName": "popularity",
+            "affinity": "REAL",
+            "notNull": false
+          },
+          {
+            "fieldPath": "checkedAtEpochMs",
+            "columnName": "checkedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "seriesId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_series_tmdb_accountId_tmdbId",
+            "unique": false,
+            "columnNames": [
+              "accountId",
+              "tmdbId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_series_tmdb_accountId_tmdbId` ON `${TABLE_NAME}` (`accountId`, `tmdbId`)"
+          }
+        ],
         "foreignKeys": []
       }
     ],
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '452afa760c6f20404a5f42461f8c1ab5')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '481e399edecf91d25bc0dcee330ec7a6')"
     ]
   }
 }

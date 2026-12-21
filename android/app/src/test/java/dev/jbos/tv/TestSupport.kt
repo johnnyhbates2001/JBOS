@@ -84,6 +84,11 @@ fun seededContainer(): AppContainer = runBlocking {
     container.settingsStore.removeRecentChannel(acc, null)
     container.settingsStore.updateHomeLayout(acc) { dev.jbos.domain.rules.HomeLayout.DEFAULT }
     container.settingsStore.setFollows(acc, emptyList())
+    // Nothing trending, and the default sort, whatever an earlier test set.
+    listOf(dev.jbos.domain.ContentType.MOVIE, dev.jbos.domain.ContentType.SERIES).forEach { type ->
+        container.settingsStore.setTrending(type, emptyList(), 0L)
+        container.settingsStore.setSortOrder(acc, type, dev.jbos.domain.rules.SortOrder.POPULAR)
+    }
     // Only the household profile, in use (TODO 10).
     container.settingsStore.updateProfiles(acc) { listOf(dev.jbos.domain.rules.Profile.HOUSEHOLD) }
     container.settingsStore.setActiveProfile(acc, dev.jbos.domain.rules.Profile.HOUSEHOLD_ID)

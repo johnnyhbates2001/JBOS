@@ -33,7 +33,8 @@ import kotlinx.coroutines.channels.Channel
 sealed interface WatchItem {
     /** [tmdbId]: TMDB's id when the film was surely matched there; it finds the film on Trakt exactly. */
     data class Movie(val name: String, val year: Int?, val tmdbId: Long? = null) : WatchItem
-    data class Episode(val seriesName: String, val seriesYear: Int?, val season: Int, val number: Int) : WatchItem
+    /** [showTmdbId]: TMDB's id for the show, when surely matched there. */
+    data class Episode(val seriesName: String, val seriesYear: Int?, val season: Int, val number: Int, val showTmdbId: Long? = null) : WatchItem
 }
 
 /** Signing a profile in to Trakt. */
@@ -240,7 +241,7 @@ class TraktRepository(
 
     private suspend fun target(item: WatchItem): ScrobbleTarget? = when (item) {
         is WatchItem.Movie -> find("movie", item.name, item.year, item.tmdbId)?.let { ScrobbleTarget.Movie(it) }
-        is WatchItem.Episode -> find("show", item.seriesName, item.seriesYear)?.let { ScrobbleTarget.Episode(it, item.season, item.number) }
+        is WatchItem.Episode -> find("show", item.seriesName, item.seriesYear, item.showTmdbId)?.let { ScrobbleTarget.Episode(it, item.season, item.number) }
     }
 
     /**

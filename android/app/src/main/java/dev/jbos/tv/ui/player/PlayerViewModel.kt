@@ -541,7 +541,7 @@ class PlayerViewModel(
                     ?: route.title?.let { dev.jbos.data.repo.WatchItem.Movie(it, null) }
                 PlayerKind.EPISODE -> ep?.number?.let { number ->
                     val series = repo.seriesItem(route.seriesId)
-                    (series?.name ?: route.seriesName)?.let { dev.jbos.data.repo.WatchItem.Episode(it, series?.year, ep.season, number) }
+                    (series?.name ?: route.seriesName)?.let { dev.jbos.data.repo.WatchItem.Episode(it, series?.year, ep.season, number, repo.showTmdbId(route.seriesId)) }
                 }
                 else -> null
             }

@@ -114,6 +114,16 @@ class TraktTest {
         assertTrue(calls.single { it.path == "/scrobble/start" }.body.contains("\"trakt\":287071"))
     }
 
+    @Test fun aShowWithATmdbIdIsFoundByIt() {
+        signIn()
+        replies["/search/tmdb/60625"] = 200 to """[{"type":"show","show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293,"tmdb":60625}}}]"""
+        replies["/scrobble/pause"] = 201 to "{}"
+        container.traktRepository.scrobble(WatchItem.Episode("EN - Rick and Morty (2013) (US)", 2013, 1, 1, showTmdbId = 60625), ScrobbleAction.PAUSE, 7.0)
+        waitUntil("the pause") { calls.any { it.path == "/scrobble/pause" } }
+        assertTrue(calls.any { it.path == "/search/tmdb/60625?type=show" })
+        assertTrue("no title search", calls.none { it.path.startsWith("/search/show") })
+    }
+
     @Test fun anEpisodeIsSentAsShowSeasonAndNumber() {
         signIn()
         replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}}]"""

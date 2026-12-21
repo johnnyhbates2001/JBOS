@@ -353,6 +353,7 @@ internal val SortOrder.label: String
         SortOrder.ADDED_NEWEST -> "Recently added"
         SortOrder.RATING -> "Rating"
         SortOrder.YEAR_NEWEST -> "Year"
+        SortOrder.POPULAR -> "Popular"
     }
 
 /** A poster in the browser or search: the redesign's card, with favourite and move badges. */

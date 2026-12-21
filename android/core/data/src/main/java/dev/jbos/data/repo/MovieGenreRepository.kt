@@ -2,6 +2,7 @@ package dev.jbos.data.repo
 
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.MovieGenreEntity
+import dev.jbos.data.db.SeriesTmdbEntity
 import dev.jbos.data.log.JbosLog
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.Genre
@@ -29,6 +30,12 @@ class MovieGenreRepository(
     /** TMDB's films for a title and year, best first. Null when there is no key. */
     private val lookup: (suspend (title: String, year: Int?) -> List<TmdbMovie>)?,
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    /** TMDB's shows for a title and first-air year. Null when there is no key. */
+    private val showLookup: (suspend (title: String, year: Int?) -> List<TmdbMovie>)? = null,
+    /** TMDB ids of this week's trending films (MOVIE) or shows (SERIES). Null when there is no key. */
+    private val trendingLookup: (suspend (ContentType) -> List<Long>)? = null,
+    private val settings: dev.jbos.data.store.SettingsStore? = null,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     val enabled: Boolean get() = lookup != null
     private val running = Mutex()
@@ -85,6 +92,79 @@ class MovieGenreRepository(
         }
     }
 
+    /**
+     * Looks up to [maxTitles] shows, most recently updated first, for their TMDB id and popularity
+     * (series genres come from the provider). Returns how many got a sure match.
+     */
+    suspend fun fetchShows(maxTitles: Int = MAX_TITLES_PER_RUN): Int {
+        val lookup = showLookup ?: return 0
+        if (!running.tryLock()) return 0
+        try {
+            val id = accounts.currentCredentials().accountId
+            val cats = catalog.providerCategories(ContentType.SERIES).first().filterNot { it.isVirtual }.map { it.id }
+            if (cats.isEmpty()) return 0
+            val dao = db.seriesTmdbDao()
+            val known = HashMap<String, Found>()
+            val retryBefore = System.currentTimeMillis() - RETRY_MISSES_AFTER_MS
+            var looked = 0
+            var sure = 0
+            while (looked < maxTitles) {
+                val batch = cats.chunked(SQL_CHUNK).flatMap { dao.toLookUp(id, it, BATCH, retryBefore) }.take(BATCH)
+                if (batch.isEmpty()) break
+                val rows = batch.map { show ->
+                    val key = TitleDedupe.key(show.name)
+                    val found = known[key] ?: run {
+                        val title = TitleDedupe.plainTitle(show.name)
+                        val year = show.year ?: TitleNormalizer.extractYear(show.name)
+                        val results = try {
+                            lookup(title, year)
+                        } catch (e: TmdbBusyException) {
+                            pause(BUSY_PAUSE_MS)
+                            lookup(title, year)
+                        }
+                        looked++
+                        pause(BETWEEN_LOOKUPS_MS)
+                        found(title, year, results).also { known[key] = it }
+                    }
+                    if (found.tmdbId > 0) sure++
+                    SeriesTmdbEntity(id, show.seriesId, found.tmdbId, found.popularity, System.currentTimeMillis())
+                }
+                dao.upsertAll(rows)
+            }
+            JbosLog.i(TAG, "Looked up $looked shows on TMDB; $sure a sure match")
+            return sure
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JbosLog.w(TAG, "TMDB show lookups stopped", e)
+            return 0
+        } finally {
+            running.unlock()
+        }
+    }
+
+    /** Fetches this week's trending films and shows from TMDB, once a day. Returns true when it did. */
+    suspend fun refreshTrending(): Boolean {
+        val lookup = trendingLookup ?: return false
+        val settings = settings ?: return false
+        var fetched = false
+        for (type in listOf(ContentType.MOVIE, ContentType.SERIES)) {
+            val at = settings.trendingAt(type).first()
+            if (at != null && now() - at < TRENDING_EVERY_MS) continue
+            try {
+                val ids = lookup(type)
+                if (ids.isNotEmpty()) settings.setTrending(type, ids, now())
+                JbosLog.i(TAG, "Fetched ${ids.size} trending ${if (type == ContentType.MOVIE) "films" else "shows"} from TMDB")
+                fetched = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't fetch what's trending", e)
+            }
+        }
+        return fetched
+    }
+
     private class Found(val genres: Set<Genre>, val tmdbId: Long, val popularity: Double?)
 
     /**
@@ -109,5 +189,6 @@ class MovieGenreRepository(
         const val BETWEEN_LOOKUPS_MS = 80L
         const val BUSY_PAUSE_MS = 10_000L
         const val RETRY_MISSES_AFTER_MS = 30L * 24 * 60 * 60 * 1000
+        const val TRENDING_EVERY_MS = 24L * 60 * 60 * 1000
     }
 }

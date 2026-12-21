@@ -150,6 +150,19 @@ data class SeriesEntity(
 )
 
 /**
+ * A show's TMDB id and popularity (TODO 26), as [MovieGenreEntity] keeps them for films: [tmdbId]
+ * is 0 when TMDB had no sure match (same title and first-air year).
+ */
+@Entity(tableName = "series_tmdb", primaryKeys = ["accountId", "seriesId"], indices = [Index("accountId", "tmdbId")])
+data class SeriesTmdbEntity(
+    val accountId: String,
+    val seriesId: Long,
+    val tmdbId: Long,
+    val popularity: Double?,
+    val checkedAtEpochMs: Long,
+)
+
+/**
  * How many episodes a watched or favourite series had when the user last opened it
  * ([seenCount]) and at the last background check ([latestCount]): more means new episodes.
  */
@@ -239,7 +252,7 @@ data class GuideFeedChannelEntity(
  * it on Trakt (TODO 26); 0 when it isn't sure; null for rows from before ids were kept, which
  * are looked up again. [popularity] is TMDB's score, for sorting by popularity.
  */
-@Entity(tableName = "movie_genres", primaryKeys = ["accountId", "streamId"])
+@Entity(tableName = "movie_genres", primaryKeys = ["accountId", "streamId"], indices = [Index("accountId", "tmdbId")])
 data class MovieGenreEntity(
     val accountId: String,
     val streamId: Long,

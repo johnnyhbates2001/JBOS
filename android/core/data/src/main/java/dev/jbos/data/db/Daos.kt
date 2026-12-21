@@ -528,6 +528,25 @@ interface MovieGenreDao {
     )
     suspend fun inGenre(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
 
+    /** As [inGenre], most popular first (TMDB), then newest. */
+    @Query(
+        "SELECT v.*, g.genres AS genres FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
+            "WHERE v.accountId = :accountId AND (v.categoryId IN (:categoryIds) OR g.genres LIKE :pattern) " +
+            "ORDER BY (g.popularity IS NULL), g.popularity DESC, v.addedEpochSec DESC LIMIT :limit",
+    )
+    suspend fun inGenreByPopularity(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
+
+    /** Every copy of the films surely matched to any of [tmdbIds]. */
+    @Query(
+        "SELECT v.*, g.tmdbId AS tmdbId FROM vod_streams v JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
+            "WHERE v.accountId = :accountId AND g.tmdbId IN (:tmdbIds)",
+    )
+    suspend fun withTmdbIdsFull(accountId: String, tmdbIds: List<Long>): List<VodWithTmdb>
+
+    /** How many films are surely matched to any of [tmdbIds]; updates as lookups add more. */
+    @Query("SELECT COUNT(*) FROM movie_genres WHERE accountId = :accountId AND tmdbId IN (:tmdbIds)")
+    fun observeCountWithTmdbIds(accountId: String, tmdbIds: List<Long>): Flow<Int>
+
     /** TMDB's id for a film, when the match was sure. */
     @Query("SELECT tmdbId FROM movie_genres WHERE accountId = :accountId AND streamId = :streamId AND tmdbId > 0")
     suspend fun tmdbId(accountId: String, streamId: Long): Long?
@@ -536,9 +555,57 @@ interface MovieGenreDao {
     @Query("SELECT streamId FROM movie_genres WHERE accountId = :accountId AND tmdbId = :tmdbId")
     suspend fun streamsWithTmdbId(accountId: String, tmdbId: Long): List<Long>
 
+    @Query("SELECT streamId AS id, popularity FROM movie_genres WHERE accountId = :accountId AND popularity IS NOT NULL")
+    suspend fun popularity(accountId: String): List<IdPopularity>
+
     /** The distinct genre sets found so far: which genres have films. */
     @Query("SELECT DISTINCT genres FROM movie_genres WHERE accountId = :accountId AND genres != ''")
     fun observeGenreSets(accountId: String): Flow<List<String>>
+}
+
+/** A film's or show's id with its TMDB popularity. */
+data class IdPopularity(val id: Long, val popularity: Double)
+
+/** A film row with its TMDB id. */
+data class VodWithTmdb(@androidx.room.Embedded val vod: VodStreamEntity, val tmdbId: Long)
+
+/** A show row with its TMDB id. */
+data class SeriesWithTmdb(@androidx.room.Embedded val series: SeriesEntity, val tmdbId: Long)
+
+/** A show to look up on TMDB. */
+data class SeriesToLookUp(val seriesId: Long, val name: String, val year: Int?)
+
+@Dao
+interface SeriesTmdbDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<SeriesTmdbEntity>)
+
+    /** Most recently updated shows in [categoryIds] not looked up yet, or with no sure match last checked before [retryBefore]. */
+    @Query(
+        "SELECT s.seriesId, s.name, s.year FROM series s LEFT JOIN series_tmdb t ON t.accountId = s.accountId AND t.seriesId = s.seriesId " +
+            "WHERE s.accountId = :accountId AND (t.seriesId IS NULL OR (t.tmdbId = 0 AND t.checkedAtEpochMs < :retryBefore)) " +
+            "AND s.categoryId IN (:categoryIds) ORDER BY s.lastModifiedEpochSec DESC LIMIT :limit",
+    )
+    suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int, retryBefore: Long): List<SeriesToLookUp>
+
+    @Query("SELECT tmdbId FROM series_tmdb WHERE accountId = :accountId AND seriesId = :seriesId AND tmdbId > 0")
+    suspend fun tmdbId(accountId: String, seriesId: Long): Long?
+
+    @Query("SELECT seriesId FROM series_tmdb WHERE accountId = :accountId AND tmdbId = :tmdbId")
+    suspend fun seriesWithTmdbId(accountId: String, tmdbId: Long): List<Long>
+
+    /** Every copy of the shows surely matched to any of [tmdbIds]. */
+    @Query(
+        "SELECT s.*, t.tmdbId AS tmdbId FROM series s JOIN series_tmdb t ON t.accountId = s.accountId AND t.seriesId = s.seriesId " +
+            "WHERE s.accountId = :accountId AND t.tmdbId IN (:tmdbIds)",
+    )
+    suspend fun withTmdbIdsFull(accountId: String, tmdbIds: List<Long>): List<SeriesWithTmdb>
+
+    @Query("SELECT COUNT(*) FROM series_tmdb WHERE accountId = :accountId AND tmdbId IN (:tmdbIds)")
+    fun observeCountWithTmdbIds(accountId: String, tmdbIds: List<Long>): Flow<Int>
+
+    @Query("SELECT seriesId AS id, popularity FROM series_tmdb WHERE accountId = :accountId AND popularity IS NOT NULL")
+    suspend fun popularity(accountId: String): List<IdPopularity>
 }
 
 /** Clears one profile's own rows (TODO 10): [libraryId] is "<account>#p<n>", never a plain account id. */

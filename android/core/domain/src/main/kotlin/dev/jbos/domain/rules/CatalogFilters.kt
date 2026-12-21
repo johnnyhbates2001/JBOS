@@ -117,21 +117,23 @@ object QualityDedupe {
 }
 
 object Sorting {
-    fun <T : CatalogItem> sort(items: List<T>, order: SortOrder): List<T> = when (order) {
+    /** [popularity]: TMDB's score by item id, for [SortOrder.POPULAR]. */
+    fun <T : CatalogItem> sort(items: List<T>, order: SortOrder, popularity: Map<Long, Double> = emptyMap()): List<T> = when (order) {
         SortOrder.PROVIDER -> items.sortedBy { it.providerOrder }
         SortOrder.NAME -> items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { TitleNormalizer.sortKey(it.name) })
         // Unknown values sort last; ties keep provider order.
         SortOrder.ADDED_NEWEST -> items.sortedWith(compareByDescending<T, Long?>(nullsFirst()) { it.addedEpochSec }.thenBy { it.providerOrder })
         SortOrder.RATING -> items.sortedWith(compareByDescending<T, Double?>(nullsFirst()) { it.rating }.thenBy { it.providerOrder })
         SortOrder.YEAR_NEWEST -> items.sortedWith(compareByDescending<T, Int?>(nullsFirst()) { it.year }.thenBy { it.providerOrder })
+        SortOrder.POPULAR -> items.sortedWith(compareByDescending<T, Double?>(nullsFirst()) { popularity[it.id] }.thenBy { it.providerOrder })
     }
 }
 
 /** Applies the item-level rules (heading rows, dedupe, then sort). */
-fun <T : CatalogItem> applyItemRules(items: List<T>, rules: CatalogRules): List<T> {
+fun <T : CatalogItem> applyItemRules(items: List<T>, rules: CatalogRules, popularity: Map<Long, Double> = emptyMap()): List<T> {
     val real = if (rules.hideSeparators) items.filterNot { SeparatorRows.isSeparator(it.name) } else items
     val deduped = if (rules.dedupeQualities) QualityDedupe.dedupe(real, rules.qualityPreference) else real
-    return Sorting.sort(deduped, rules.sortOrder)
+    return Sorting.sort(deduped, rules.sortOrder, popularity)
 }
 
 object TitleNormalizer {

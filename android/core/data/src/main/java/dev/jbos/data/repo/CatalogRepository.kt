@@ -86,9 +86,9 @@ class CatalogRepository(
 
     private fun rules(accountId: String, type: ContentType): Flow<CatalogRules> = settings.catalogRules(accountId, type)
 
-    /** Favourites keep the order they were added in, unless the user picked a sort. */
+    /** Favourites keep the order they were added in (or moved to), unless the user picked another sort. */
     private fun <T : dev.jbos.domain.CatalogItem> List<T>.sortedForFavourites(rules: CatalogRules): List<T> =
-        if (rules.sortOrder == SortOrder.PROVIDER) this else Sorting.sort(this, rules.sortOrder)
+        if (rules.sortOrder == SortOrder.PROVIDER || rules.sortOrder == SortOrder.POPULAR) this else Sorting.sort(this, rules.sortOrder)
 
     /**
      * Visible categories, after the user's hide rules and renames, with the virtual ones first.
@@ -106,10 +106,11 @@ class CatalogRepository(
         }
         // Live: the user's own channel lists, under Favourites.
         val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(lib) else flowOf(emptyList())
-        combine(provider, hasResumable, lists) { cats, resumable, own ->
+        combine(provider, hasResumable, lists, hasTrending(id, type)) { cats, resumable, own, trending ->
             buildList {
                 if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
                 add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
+                if (trending) add(Category(Category.TRENDING_ID, type, "Trending"))
                 own.forEach { add(Category(Category.channelListId(it.listId), type, it.name)) }
                 addAll(cats)
             }
@@ -160,6 +161,7 @@ class CatalogRepository(
     fun movies(categoryId: String): Flow<List<Movie>> = perLibrary(emptyList()) { id, lib ->
         val r = rules(id, ContentType.MOVIE)
         if (Genre.isGenreId(categoryId)) return@perLibrary genreMovies(id, categoryId)
+        if (categoryId == Category.TRENDING_ID) return@perLibrary trendingMovies(id)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 // A film favourited in two copies shows once: the first one favourited.
@@ -175,7 +177,7 @@ class CatalogRepository(
             // Grouped before renaming, as the language tags decide the pick.
             else -> combine(db.vodStreamDao().observeByCategory(id, categoryId), r, settings.movieVersionPicks(id)) { rows, rules, picks ->
                 val start = System.nanoTime()
-                val items = applyItemRules(rows.map { it.toDomain() }, rules)
+                val items = applyItemRules(rows.map { it.toDomain() }, rules, popularityFor(id, ContentType.MOVIE, rules))
                 CopyPicker.onePerTitle(items, rules, picks) { it.posterUrl != null }.map { it.renamed(rules) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} movies (${items.size} with copies) in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
@@ -186,6 +188,7 @@ class CatalogRepository(
         val r = rules(id, ContentType.SERIES)
         val dao = db.seriesDao()
         if (Genre.isGenreId(categoryId)) return@perLibrary genreSeries(id, categoryId)
+        if (categoryId == Category.TRENDING_ID) return@perLibrary trendingSeries(id)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 dao.observeFavorites(id, lib).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
@@ -199,7 +202,7 @@ class CatalogRepository(
             // One poster per show (TODO 48), the best copy standing for it.
             else ->
                 dao.observeByCategory(id, categoryId).toCatalog("series", r, { it.toDomain() }) { items, rules ->
-                    CopyPicker.onePerTitle(applyItemRules(items, rules), rules) { it.posterUrl != null }.map { it.renamed(rules) }
+                    CopyPicker.onePerTitle(applyItemRules(items, rules, popularityFor(id, ContentType.SERIES, rules)), rules) { it.posterUrl != null }.map { it.renamed(rules) }
                 }
         }
     }
@@ -817,18 +820,24 @@ class CatalogRepository(
                     } else {
                         // A film's own genres (TMDB) decide when it has them; otherwise its category's name does.
                         val chunks = catIds.toList().chunked(SQL_CHUNK).ifEmpty { listOf(listOf("")) }
-                        chunks.flatMap { db.movieGenreDao().inGenre(id, it, "%|${genre.name}|%", GENRE_LIMIT) }
+                        val popular = r.sortOrder == SortOrder.POPULAR
+                        chunks.flatMap {
+                            // Most popular first when sorting by it, so the cap keeps the popular ones, not just the newest.
+                            if (popular) db.movieGenreDao().inGenreByPopularity(id, it, "%|${genre.name}|%", GENRE_LIMIT)
+                            else db.movieGenreDao().inGenre(id, it, "%|${genre.name}|%", GENRE_LIMIT)
+                        }
                             .distinctBy { it.vod.streamId }
                             .filter { (it.vod.categoryId == null || it.vod.categoryId in visible) }
                             .filter { row ->
                                 if (row.genres.isNullOrEmpty()) row.vod.categoryId in catIds else genre in Genre.decode(row.genres)
                             }
                             .map { it.vod }
-                            .sortedByDescending { it.addedEpochSec ?: 0L }.take(GENRE_LIMIT)
+                            .let { list -> if (popular) list else list.sortedByDescending { it.addedEpochSec ?: 0L } }
+                            .take(GENRE_LIMIT)
                     }
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder)
+                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder, popularityFor(id, ContentType.MOVIE, r))
                 CopyPicker.onePerTitle(sorted, r, picks) { it.posterUrl != null }.map { it.renamed(r) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre movies in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
@@ -843,12 +852,15 @@ class CatalogRepository(
                     db.seriesDao().observeRecent(id, GENRE_LIMIT * 2).first().filter { it.categoryId == null || it.categoryId in visible }
                 } else {
                     val genre = Genre.fromCategoryId(categoryId)?.second
-                    val ids = genre?.let { genreIndexFor(id, ContentType.SERIES, cats).itemIds[it] }.orEmpty().take(GENRE_LIMIT)
+                    val all = genre?.let { genreIndexFor(id, ContentType.SERIES, cats).itemIds[it] }.orEmpty()
+                    // Most popular first when sorting by it, so the cap keeps the popular ones.
+                    val pop = popularityFor(id, ContentType.SERIES, r)
+                    val ids = (if (pop.isEmpty()) all else all.sortedByDescending { pop[it] ?: -1.0 }).take(GENRE_LIMIT)
                     val order = ids.withIndex().associate { it.value to it.index }
                     ids.chunked(SQL_CHUNK).flatMap { db.seriesDao().getByIds(id, it) }.sortedBy { order[it.seriesId] }
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder)
+                val sorted = if (recent) items else Sorting.sort(items, r.sortOrder, popularityFor(id, ContentType.SERIES, r))
                 CopyPicker.onePerTitle(sorted, r) { it.posterUrl != null }.map { it.renamed(r) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre series in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
@@ -867,11 +879,73 @@ class CatalogRepository(
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre channels in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
 
+    // ---------- TMDB: ids, popularity and what's trending (TODO 26) ----------
+
+    /** TMDB's id for a show, when the lookup matched it surely. */
+    suspend fun showTmdbId(seriesId: Long): Long? =
+        db.seriesTmdbDao().tmdbId(accounts.currentCredentials().accountId, seriesId)
+
+    /** The shows (every copy) surely matched to TMDB's [tmdbId], in categories the user shows. */
+    suspend fun seriesWithTmdbId(tmdbId: Long): List<Series> {
+        val visible = visibleCategoryIds(ContentType.SERIES)
+        return db.seriesTmdbDao().seriesWithTmdbId(accounts.currentCredentials().accountId, tmdbId)
+            .mapNotNull { seriesItem(it) }.filter { it.categoryId == null || it.categoryId in visible }
+    }
+
+    private val popularityCache = HashMap<String, Pair<Long, Map<Long, Double>>>()
+    private val popularityLock = Mutex()
+
+    /** TMDB popularity by film or show id when the list is sorted by it, else empty. Re-read every few minutes, as lookups add more. */
+    private suspend fun popularityFor(id: String, type: ContentType, rules: CatalogRules): Map<Long, Double> {
+        if (rules.sortOrder != SortOrder.POPULAR || type == ContentType.LIVE) return emptyMap()
+        return popularityLock.withLock {
+            val key = "$id:$type"
+            popularityCache[key]?.takeIf { System.currentTimeMillis() - it.first < POPULARITY_CACHE_MS }?.let { return@withLock it.second }
+            val rows = if (type == ContentType.MOVIE) db.movieGenreDao().popularity(id) else db.seriesTmdbDao().popularity(id)
+            rows.associate { it.id to it.popularity }.also { popularityCache[key] = System.currentTimeMillis() to it }
+        }
+    }
+
+    /** Whether any of this week's trending films or shows is in the catalog; updates as lookups match more. */
+    private fun hasTrending(id: String, type: ContentType): Flow<Boolean> =
+        if (type == ContentType.LIVE) flowOf(false) else settings.trending(type).distinctUntilChanged().flatMapLatest { ids ->
+            if (ids.isEmpty()) flowOf(false)
+            else if (type == ContentType.MOVIE) db.movieGenreDao().observeCountWithTmdbIds(id, ids.take(SQL_CHUNK)).map { it > 0 }
+            else db.seriesTmdbDao().observeCountWithTmdbIds(id, ids.take(SQL_CHUNK)).map { it > 0 }
+        }.distinctUntilChanged()
+
+    /** This week's trending films the provider has, most trending first, one poster each. */
+    private fun trendingMovies(id: String): Flow<List<Movie>> =
+        combine(settings.trending(ContentType.MOVIE), providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE), settings.movieVersionPicks(id)) { ids, cats, r, picks ->
+            val visible = cats.mapTo(HashSet()) { it.id }
+            val rank = ids.withIndex().associate { it.value to it.index }
+            val rows = db.movieGenreDao().withTmdbIdsFull(id, ids.take(SQL_CHUNK))
+                .filter { it.vod.categoryId == null || it.vod.categoryId in visible }
+                .sortedBy { rank[it.tmdbId] ?: Int.MAX_VALUE }
+            // Copies of one film share its TMDB id: one poster each, in trending order.
+            rows.groupBy { it.tmdbId }.values.mapNotNull { copies ->
+                CopyPicker.onePerTitle(copies.map { it.vod.toDomain() }, r, picks) { it.posterUrl != null }.firstOrNull()
+            }.map { it.renamed(r) }
+        }.flowOn(Dispatchers.Default)
+
+    /** This week's trending shows the provider has, most trending first. */
+    private fun trendingSeries(id: String): Flow<List<Series>> =
+        combine(settings.trending(ContentType.SERIES), providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { ids, cats, r ->
+            val visible = cats.mapTo(HashSet()) { it.id }
+            val rank = ids.withIndex().associate { it.value to it.index }
+            val rows = db.seriesTmdbDao().withTmdbIdsFull(id, ids.take(SQL_CHUNK))
+                .filter { it.series.categoryId == null || it.series.categoryId in visible }
+                .sortedBy { rank[it.tmdbId] ?: Int.MAX_VALUE }
+            rows.groupBy { it.tmdbId }.values.mapNotNull { copies ->
+                CopyPicker.onePerTitle(copies.map { it.series.toDomain() }, r) { it.posterUrl != null }.firstOrNull()
+            }.map { it.renamed(r) }
+        }.flowOn(Dispatchers.Default)
+
     private fun <E, T> Flow<List<E>>.toCatalog(
         what: String,
         rules: Flow<CatalogRules>,
         convert: (E) -> T,
-        applyRules: (List<T>, CatalogRules) -> List<T>,
+        applyRules: suspend (List<T>, CatalogRules) -> List<T>,
     ): Flow<List<T>> = combine(this, rules) { rows, r ->
         val start = System.nanoTime()
         applyRules(rows.map(convert), r).also {
@@ -887,6 +961,7 @@ class CatalogRepository(
         const val GENRE_LIMIT = 2000
         /** Under SQLite's 999 bound parameters. */
         const val SQL_CHUNK = 500
+        const val POPULARITY_CACHE_MS = 5 * 60_000L
         const val VERSION_CANDIDATES = 50
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L

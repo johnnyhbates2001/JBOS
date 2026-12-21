@@ -199,7 +199,8 @@ data class RenameRule(
     val isValid: Boolean get() = regex != null
 }
 
-enum class SortOrder { PROVIDER, NAME, ADDED_NEWEST, RATING, YEAR_NEWEST }
+/** [POPULAR]: by TMDB's popularity score, titles without one after the rest. */
+enum class SortOrder { PROVIDER, NAME, ADDED_NEWEST, RATING, YEAR_NEWEST, POPULAR }
 
 enum class Quality(val tokens: List<String>) {
     SD(listOf("SD", "480P", "LQ")),

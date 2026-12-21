@@ -65,7 +65,7 @@ class TraktPlaybackImport(
             show != null && p.season != null && p.number != null -> {
                 val key = show.ids.trakt ?: return false
                 if (!shows.add(key)) return false
-                importEpisode(p, show.title, show.year, p.season!!, p.number!!)
+                importEpisode(p, show.title, show.year, show.ids.tmdb, p.season!!, p.number!!)
             }
             else -> false
         }
@@ -92,10 +92,12 @@ class TraktPlaybackImport(
         return true
     }
 
-    private suspend fun importEpisode(p: TraktPlayback, title: String, year: Int?, season: Int, number: Int): Boolean {
-        val hits = catalog.search(TitleDedupe.plainTitle(title)).series
-        val found = TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })
-            ?.let { hits[it] } ?: return false.also { JbosLog.i(TAG, "No sure match here for a show paused on Trakt") }
+    private suspend fun importEpisode(p: TraktPlayback, title: String, year: Int?, tmdbId: Long?, season: Int, number: Int): Boolean {
+        // By TMDB id when the provider's copy was matched there; else by title and year.
+        val found = tmdbId?.let { catalog.seriesWithTmdbId(it).firstOrNull() } ?: run {
+            val hits = catalog.search(TitleDedupe.plainTitle(title)).series
+            TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })?.let { hits[it] }
+        } ?: return false.also { JbosLog.i(TAG, "No sure match here for a show paused on Trakt") }
         // The copy already in Continue watching, if any, is the one to compare with (and update).
         val copies = catalog.seriesVersions(found.id).map { it.series.id }.ifEmpty { listOf(found.id) }
         val saved = copies.mapNotNull { id -> library.seriesSavedAt(id)?.let { id to it } }.maxByOrNull { it.second }

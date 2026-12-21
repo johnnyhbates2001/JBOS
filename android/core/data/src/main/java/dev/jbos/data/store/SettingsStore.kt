@@ -273,17 +273,20 @@ class SettingsStore(context: Context) {
             pinnedCategoryIds = prefs[pinnedKey(accountId, type)].toIdList(),
             hideSeparators = prefs[showSeparatorsKey(accountId)] != true,
             sortOrder = prefs[sortOrderKey(accountId, type)]
-                ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: SortOrder.PROVIDER,
+                ?.let { runCatching { SortOrder.valueOf(it) }.getOrNull() } ?: defaultSort(type),
         )
     }.distinctUntilChanged()
 
-    /** How a section's categories are sorted (Movies or TV Shows); provider order is the default and is not stored. */
+    /** How a section's categories are sorted (Movies or TV Shows); the default ([defaultSort]) is not stored. */
     suspend fun setSortOrder(accountId: String, type: ContentType, order: SortOrder) {
         dataStore.edit { prefs ->
-            if (order == SortOrder.PROVIDER) prefs.remove(sortOrderKey(accountId, type))
+            if (order == defaultSort(type)) prefs.remove(sortOrderKey(accountId, type))
             else prefs[sortOrderKey(accountId, type)] = order.name
         }
     }
+
+    /** Films and shows: most popular first (TODO 26). Channels: the provider's order. */
+    private fun defaultSort(type: ContentType) = if (type == ContentType.LIVE) SortOrder.PROVIDER else SortOrder.POPULAR
 
     /** Whether the guide hides channels that failed to play recently (otherwise they are greyed out). */
     /** Browse by the provider's own categories instead of JBOS's genres (TODO 43). Off by default. */
@@ -385,6 +388,21 @@ class SettingsStore(context: Context) {
 
     suspend fun clearRecentSearches(accountId: String) {
         dataStore.edit { it.remove(recentSearchesKey(accountId)) }
+    }
+
+    /** This week's trending films or shows on TMDB (their TMDB ids, most trending first); the same for every account. */
+    fun trending(type: ContentType): Flow<List<Long>> = dataStore.data.map { prefs ->
+        prefs[stringPreferencesKey("tmdb_trending:${type.name}")]?.split(',')?.mapNotNull { it.toLongOrNull() }.orEmpty()
+    }
+
+    /** When [trending] was last fetched, or null. */
+    fun trendingAt(type: ContentType): Flow<Long?> = dataStore.data.map { it[longPreferencesKey("tmdb_trending_at:${type.name}")] }
+
+    suspend fun setTrending(type: ContentType, tmdbIds: List<Long>, atMs: Long) {
+        dataStore.edit {
+            it[stringPreferencesKey("tmdb_trending:${type.name}")] = tmdbIds.joinToString(",")
+            it[longPreferencesKey("tmdb_trending_at:${type.name}")] = atMs
+        }
     }
 
     fun epgImportedAt(accountId: String): Flow<Long?> = dataStore.data.map { it[epgImportedKey(accountId)] }

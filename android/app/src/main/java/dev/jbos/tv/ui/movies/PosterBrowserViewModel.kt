@@ -78,12 +78,12 @@ class PosterBrowserViewModel(
 
     /** How every category in this section is sorted; remembered per section. */
     val sortOrder: StateFlow<SortOrder> = repo.catalogRules(type).map { it.sortOrder }.distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.PROVIDER)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.POPULAR)
 
     /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
     var scrollToTop by mutableStateOf(false)
 
-    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year. */
+    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year, Popular. */
     fun cycleSort(): SortOrder {
         val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
         lastFocusedId = null

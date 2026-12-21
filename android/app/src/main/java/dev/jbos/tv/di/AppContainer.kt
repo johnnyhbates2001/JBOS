@@ -95,12 +95,18 @@ class AppContainer(
     }
     /** TMDB's films for a title and year (only those are sent); null without the owner's key. Tests replace it. */
     var movieGenreLookup: (suspend (String, Int?) -> List<dev.jbos.xtream.tmdb.TmdbMovie>)? =
-        BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { key ->
-            val tmdb = dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, key)
-            ({ title, year -> tmdb.searchMovies(title, year) })
-        }
+        tmdbClient?.let { tmdb -> { title, year -> tmdb.searchMovies(title, year) } }
+    /** TMDB's client, with the owner's key; null without one. */
+    private val tmdbClient: dev.jbos.xtream.tmdb.TmdbClient?
+        get() = BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, it) }
     val movieGenres: dev.jbos.data.repo.MovieGenreRepository by lazy {
-        dev.jbos.data.repo.MovieGenreRepository(database, accountRepository, catalogRepository, movieGenreLookup)
+        val tmdb = tmdbClient.takeIf { movieGenreLookup != null }
+        dev.jbos.data.repo.MovieGenreRepository(
+            database, accountRepository, catalogRepository, movieGenreLookup,
+            showLookup = tmdb?.let { t -> { title, year -> t.searchShows(title, year) } },
+            trendingLookup = tmdb?.let { t -> { type -> t.trending(if (type == dev.jbos.domain.ContentType.SERIES) "tv" else "movie") } },
+            settings = settingsStore,
+        )
     }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository, profileRepository) }
     /** A guide preview on its way to the full-screen player (TODO 38). */

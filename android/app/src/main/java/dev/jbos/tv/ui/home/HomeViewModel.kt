@@ -221,7 +221,7 @@ class HomeViewModel(
                 }
                 is ContinueItem.SeriesItem -> {
                     library.clearSeriesProgress(item.series.id)
-                    trakt?.forgetProgress("show", item.series.name, item.series.year)
+                    trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
                 }
             }
         }

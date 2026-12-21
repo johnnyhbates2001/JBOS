@@ -16,7 +16,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** A film in TMDB's search results. */
+/** A film or show in TMDB's results (for shows, [title] is its name and [year] its first air year). */
 data class TmdbMovie(
     val id: Long,
     val title: String,
@@ -37,18 +37,30 @@ class TmdbClient(
     private val baseUrl: String = "https://api.themoviedb.org/3",
 ) {
     /** Films matching [title] ([year] when known), best first; empty when nothing matches. */
-    suspend fun searchMovies(title: String, year: Int?): List<TmdbMovie> = withContext(Dispatchers.IO) {
-        val url = "$baseUrl/search/movie".toHttpUrl().newBuilder()
-            .addQueryParameter("query", title)
-            .addQueryParameter("include_adult", "false")
-            .apply { if (year != null) addQueryParameter("year", year.toString()) }
+    suspend fun searchMovies(title: String, year: Int?): List<TmdbMovie> =
+        TmdbParser.movies(get("search/movie", "query" to title, "include_adult" to "false", "year" to year?.toString()))
+
+    /** Shows matching [title] (first aired in [year] when known), best first. */
+    suspend fun searchShows(title: String, year: Int?): List<TmdbMovie> =
+        TmdbParser.movies(get("search/tv", "query" to title, "include_adult" to "false", "first_air_date_year" to year?.toString()))
+
+    /**
+     * TMDB ids of this week's trending films ([type] "movie") or shows ("tv"), most trending first,
+     * from the first [pages] pages (20 a page).
+     */
+    suspend fun trending(type: String, pages: Int = 5): List<Long> =
+        (1..pages).flatMap { page -> TmdbParser.movies(get("trending/$type/week", "page" to page.toString())).map { it.id } }.distinct()
+
+    private suspend fun get(path: String, vararg params: Pair<String, String?>): String = withContext(Dispatchers.IO) {
+        val url = "$baseUrl/$path".toHttpUrl().newBuilder()
+            .apply { params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v) } }
             .apply { if (!isReadToken) addQueryParameter("api_key", key) }
             .build()
         val request = Request.Builder().url(url).apply { if (isReadToken) header("Authorization", "Bearer $key") }.build()
         http.newCall(request).execute().use { response ->
             if (response.code == 429) throw TmdbBusyException()
             if (!response.isSuccessful) throw java.io.IOException("TMDB answered ${response.code}")
-            TmdbParser.movies(response.body?.string().orEmpty())
+            response.body?.string().orEmpty()
         }
     }
 
@@ -69,9 +81,9 @@ object TmdbParser {
             fun str(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
             TmdbMovie(
                 id = (o["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null,
-                title = str("title") ?: return@mapNotNull null,
-                originalTitle = str("original_title"),
-                year = str("release_date")?.take(4)?.toIntOrNull(),
+                title = str("title") ?: str("name") ?: return@mapNotNull null,
+                originalTitle = str("original_title") ?: str("original_name"),
+                year = (str("release_date") ?: str("first_air_date"))?.take(4)?.toIntOrNull(),
                 genreIds = (o["genre_ids"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.intOrNull }.orEmpty(),
                 popularity = (o["popularity"] as? JsonPrimitive)?.doubleOrNull,
             )
