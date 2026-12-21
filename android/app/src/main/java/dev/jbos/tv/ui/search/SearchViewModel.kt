@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.SearchResults
+import dev.jbos.data.repo.SportSearch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,8 @@ sealed interface SearchUi {
     data object Idle : SearchUi
     data object Searching : SearchUi
     data class Results(val results: SearchResults) : SearchUi
+    /** Sport search: matches and teams. */
+    data class Sport(val results: SportSearch) : SearchUi
 }
 
 /** Search as you type: results follow the text field after a short pause. */
@@ -32,7 +35,17 @@ class SearchViewModel(
     private val repo: CatalogRepository,
     /** Only this kind of result (Movies, Series or Live: channels and programmes), or everything. */
     private val scope: ContentType? = null,
+    /** Search only sport replays and teams (from the Sport section). */
+    private val sport: Boolean = false,
 ) : ViewModel() {
+
+    /** Sport: the teams the profile follows (their keys). */
+    val followedTeams: StateFlow<Set<String>> = (if (sport) repo.followedSportTeams() else kotlinx.coroutines.flow.flowOf(emptySet()))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setTeamFollowed(key: String, followed: Boolean) {
+        viewModelScope.launch { repo.setSportTeamFollowed(key, followed) }
+    }
 
     val query = MutableStateFlow("")
 
@@ -49,6 +62,13 @@ class SearchViewModel(
                     emit(SearchUi.Idle)
                 } else {
                     emit(SearchUi.Searching)
+                    if (sport) {
+                        val found = runCatching { repo.searchSport(q) }
+                            .onFailure { JbosLog.w(TAG, "Sport search failed", it) }
+                            .getOrDefault(SportSearch(q, emptyList(), emptyList()))
+                        emit(SearchUi.Sport(found))
+                        return@flow
+                    }
                     val results = runCatching { repo.search(q).only(scope) }
                         .onFailure { JbosLog.w(TAG, "Search failed", it) }
                         .getOrDefault(SearchResults.EMPTY.copy(query = q))

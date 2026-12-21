@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.SportTeam
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
@@ -60,6 +61,17 @@ class PosterBrowserViewModel(
         val pin = categoryId !in pinnedCategoryIds.value
         viewModelScope.launch { repo.updateHomeLayout { if (pin) it.pin(type, categoryId) else it.unpin(type, categoryId) } }
         return pin
+    }
+
+    /** The teams the profile follows in Sport (their keys); empty elsewhere. */
+    val followedTeams: StateFlow<Set<String>> = (if (sport) repo.followedSportTeams() else flowOf(emptySet()))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** The two sides of a sport replay, when its name says. */
+    suspend fun teamsOf(item: PosterItem): List<SportTeam> = repo.sportTeamsOf(item.id)
+
+    fun setTeamFollowed(key: String, followed: Boolean) {
+        viewModelScope.launch { repo.setSportTeamFollowed(key, followed) }
     }
 
     /** Series with new episodes (always empty for movies). */

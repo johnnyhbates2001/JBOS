@@ -34,11 +34,73 @@ enum class Sport(val label: String, internal val words: List<String>) {
         /** Every sport replay, newest first. */
         const val LATEST_ID = "${PREFIX}LATEST"
 
+        /** Every replay with one of the user's teams, newest first. */
+        const val MY_TEAMS_ID = "${PREFIX}MYTEAMS"
+
+        private const val TEAM_PREFIX = "${PREFIX}team:"
+
+        /** The list of one of the user's teams, by its [teamKey]. */
+        fun teamCategoryId(teamKey: String): String = TEAM_PREFIX + teamKey
+
+        /** The team key behind a [teamCategoryId], else null. */
+        fun teamKeyOf(categoryId: String?): String? = categoryId?.takeIf { it.startsWith(TEAM_PREFIX) }?.removePrefix(TEAM_PREFIX)
+
+        /**
+         * Who a team is, across spellings that differ only in case or accents, within one sport
+         * (rugby's Newcastle isn't football's): "FOOTBALL:atletico madrid".
+         */
+        fun teamKey(sport: Sport, team: String): String {
+            val plain = TitleNormalizer.normalize(team)
+            return sport.name + ":" + (if (sport == FOOTBALL) footballAliases[plain] else null).orEmpty().ifEmpty { plain }
+        }
+
+        // Big clubs the provider spells more than one way, to one name each.
+        private val footballAliases = mapOf(
+            "bayern munich" to "bayern munchen", "fc bayern munchen" to "bayern munchen", "fc bayern" to "bayern munchen", "bayern" to "bayern munchen",
+            "inter" to "internazionale", "inter milan" to "internazionale", "fc internazionale" to "internazionale",
+            "ac milan" to "milan", "as roma" to "roma", "ss lazio" to "lazio", "napoli" to "napoli", "ssc napoli" to "napoli",
+            "paris saint germain" to "psg", "paris sg" to "psg", "paris st germain" to "psg",
+            "atletico de madrid" to "atletico madrid", "athletic bilbao" to "athletic club", "fc barcelona" to "barcelona",
+            "newcastle" to "newcastle united", "tottenham" to "tottenham hotspur", "spurs" to "tottenham hotspur",
+            "man city" to "manchester city", "man utd" to "manchester united", "man united" to "manchester united", "manchester utd" to "manchester united",
+            "wolves" to "wolverhampton wanderers", "wolverhampton" to "wolverhampton wanderers",
+            "west ham" to "west ham united", "brighton" to "brighton hove albion", "brighton and hove albion" to "brighton hove albion",
+            "nottm forest" to "nottingham forest", "leeds" to "leeds united", "leicester" to "leicester city",
+            "borussia dortmund" to "borussia dortmund", "dortmund" to "borussia dortmund", "bvb" to "borussia dortmund",
+            "leverkusen" to "bayer leverkusen", "rb leipzig" to "rb leipzig", "leipzig" to "rb leipzig",
+            "marseille" to "olympique marseille", "olympique de marseille" to "olympique marseille",
+            "lyon" to "olympique lyonnais", "olympique lyon" to "olympique lyonnais",
+        )
+
+        // "A vs B", "A vs. B", "A v B", "A at B", "A @ B", "A - B".
+        private val sides = Regex("""\s+(?:vs\.?|v\.?|at|@|-|–)\s+""", RegexOption.IGNORE_CASE)
+        private val ranking = Regex("""^(?:#?\d{1,2}\s+)""")
+        private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
+        // Leftovers after a side's name: a half ("1H") or a stray day and month ("29.10").
+        private val leftover = Regex("""\s+(?:[12]h|\d{1,2}[./]\d{1,2})$""", RegexOption.IGNORE_CASE)
+
+        /**
+         * The two sides of a match, from a title without its date ("Arsenal - Chelsea",
+         * "20 Clemson Tigers at 4 Duke Blue Devils", "UFC 300: Pereira vs Hill"), or nothing when
+         * it isn't one match between two ("WWE Raw", "Bundesliga - Highlights Show - Matchweek 10").
+         */
+        fun teams(title: String): List<String> {
+            val plain = title.replace(bracketed, "").substringAfterLast(": ").trim()
+            val parts = plain.split(sides)
+            if (parts.size != 2) return emptyList()
+            val names = parts.map { it.trim().trim('/', ' ').replace(ranking, "").replace(leftover, "").trim().trimEnd('.', ',').trim() }
+            return if (names.all { n -> n.length in 2..40 && n.any { it.isLetter() } } &&
+                !names[0].equals(names[1], ignoreCase = true)) names else emptyList()
+        }
+
         fun isSportId(categoryId: String?): Boolean = categoryId != null && categoryId.startsWith(PREFIX)
 
         /** The sport behind a list id (null for [LATEST_ID] or anything else). */
         fun fromCategoryId(categoryId: String?): Sport? =
             if (isSportId(categoryId)) entries.firstOrNull { it.name == categoryId!!.removePrefix(PREFIX) } else null
+
+        /** The sport a [teamKey] belongs to. */
+        fun ofTeamKey(teamKey: String): Sport? = entries.firstOrNull { it.name == teamKey.substringBefore(':') }
 
         // Words in a film category's name that make it a sport category.
         private val categoryWords = listOf(
@@ -95,11 +157,11 @@ enum class Sport(val label: String, internal val words: List<String>) {
             val title = (if (found != null) untagged.removeRange(found.second) else untagged)
                 .replace(Regex("""\s+"""), " ").trim().trimEnd('-', '–', ':', ',').trim()
                 .ifBlank { name.trim() }
-            val date = found?.first ?: return SportTitle(title, null)
-            return SportTitle("$title · ${date.dayOfMonth} ${months[date.monthValue - 1]} ${date.year}", date.toEpochDay())
+            val date = found?.first ?: return SportTitle(title, null, teams(title))
+            return SportTitle("$title · ${date.dayOfMonth} ${months[date.monthValue - 1]} ${date.year}", date.toEpochDay(), teams(title))
         }
     }
 }
 
-/** A sport replay's tidied [title] and the day it was played ([epochDay]), when its name says. */
-data class SportTitle(val title: String, val epochDay: Long?)
+/** A sport replay's tidied [title], the day it was played ([epochDay]) and its two [teams], when its name says. */
+data class SportTitle(val title: String, val epochDay: Long?, val teams: List<String> = emptyList())

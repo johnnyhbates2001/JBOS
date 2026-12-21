@@ -56,6 +56,9 @@ import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
 import dev.jbos.domain.rules.SortOrder
+import dev.jbos.domain.rules.Sport
+import dev.jbos.data.repo.SportTeam
+import dev.jbos.data.repo.labelled
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
@@ -93,9 +96,12 @@ fun PosterBrowserScreen(
     restoreKey: Int,
     onFocusRestored: () -> Unit,
     onOpen: (PosterItem) -> Unit,
-    /** Opens search for this section's type. */
+    /** Opens search for this section's type (or sport). */
     onSearch: () -> Unit = {},
-    /** The Sport section (TODO 50): sport replays by sport, newest first, so no sort or search buttons. */
+    /**
+     * The Sport section (TODO 50): sport replays by sport, newest first (so no sort button), and
+     * the teams the profile follows. Hold OK on a replay to follow either side.
+     */
     sport: Boolean = false,
 ) {
     val vm = jbosViewModel(key = if (sport) "posters-SPORT" else "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository, sport) }
@@ -110,6 +116,9 @@ fun PosterBrowserScreen(
     val pinnedCategoryIds by vm.pinnedCategoryIds.collectAsStateWithLifecycle()
     var favouriteMenu by remember { mutableStateOf<Pair<PosterItem, () -> Unit>?>(null) }
     var movingId by remember { mutableStateOf<Long?>(null) }
+    /** Sport: hold OK on a replay to follow (or stop following) either team. */
+    var teamMenu by remember { mutableStateOf<Pair<PosterItem, List<SportTeam>>?>(null) }
+    val followedTeams by vm.followedTeams.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val movieList by vm.items.collectAsStateWithLifecycle()
@@ -198,6 +207,7 @@ fun PosterBrowserScreen(
                         title = "No favourite $noun yet",
                         message = "Hold Select (or press ≡ Menu) on a poster to add it here.",
                     )
+                    list.items.isEmpty() && sport -> MessageState(title = "No replays here now", message = "Replays come and go as your provider adds and removes them.")
                     list.items.isEmpty() -> MessageState(title = "No $noun in this category", message = null)
                     else -> {
                         LaunchedEffect(list) {
@@ -222,8 +232,8 @@ fun PosterBrowserScreen(
                         }
                         Column(Modifier.fillMaxSize()) {
                         // Sort button: Up from the top row of posters. Cycles the order for every category here.
-                        if (!sport) Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ListItem(
+                        Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (!sport) ListItem(
                                 onClick = {
                                     val next = vm.cycleSort()
                                     toast.show("Sorted by ${next.label}")
@@ -238,6 +248,10 @@ fun PosterBrowserScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
+                            if (sport) Text(
+                                if (followedTeams.isEmpty()) "Hold OK on a match to follow a team" else "Hold OK on a match to follow or unfollow a team",
+                                style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1,
+                            )
                         }
                         LazyVerticalGrid(
                             state = gridState,
@@ -263,12 +277,17 @@ fun PosterBrowserScreen(
                                 }
                                 // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
                                 val toggleFavorite: () -> Unit = {
-                                    if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = movie to removeFavorite else removeFavorite()
+                                    if (sport) scope.launch {
+                                        val teams = vm.teamsOf(movie)
+                                        if (teams.isEmpty()) toast.show("This one isn't a match between two teams")
+                                        else teamMenu = movie to teams
+                                    }
+                                    else if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = movie to removeFavorite else removeFavorite()
                                 }
                                 val moving = movingId == movie.id
                                 PosterTile(
                                     movie = movie,
-                                    isFavorite = movie.id in favoriteIds,
+                                    isFavorite = !sport && movie.id in favoriteIds,
                                     newEpisodes = movie.id in newEpisodeIds,
                                     moving = moving,
                                     progress = progress[movie.id],
@@ -326,6 +345,22 @@ fun PosterBrowserScreen(
                 },
             ),
             onDismiss = { categoryMenu = null },
+        )
+    }
+    teamMenu?.let { (item, teams) ->
+        ChannelMenu(
+            name = item.name,
+            actions = teams.labelled().map { (team, label) ->
+                val following = team.key in followedTeams
+                ChannelMenuAction(if (following) "Stop following $label" else "★ Follow $label") {
+                    teamMenu = null
+                    // Unfollowing from a team list can take this match (and the list) away: leave the grid first.
+                    if (following && (selectedId == Sport.MY_TEAMS_ID || Sport.teamKeyOf(selectedId) != null)) categoryEntry.tryFocus()
+                    vm.setTeamFollowed(team.key, !following)
+                    toast.show(if (following) "Stopped following $label" else "★ Following $label: its matches are in My teams")
+                }
+            },
+            onDismiss = { teamMenu = null },
         )
     }
     favouriteMenu?.let { (item, remove) ->

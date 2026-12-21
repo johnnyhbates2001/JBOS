@@ -160,6 +160,7 @@ class SettingsStore(context: Context) {
             it.remove(lastChannelKey(libraryId))
             it.remove(recentChannelsKey(libraryId))
             it.remove(recentSearchesKey(libraryId))
+            it.remove(sportTeamsKey(libraryId))
         }
     }
 
@@ -235,6 +236,7 @@ class SettingsStore(context: Context) {
     private fun versionPicksKey(accountId: String) = stringSetPreferencesKey("movie_version_picks:$accountId")
     private fun sortOrderKey(accountId: String, type: ContentType) = stringPreferencesKey("sort_order:${type.name}:$accountId")
     private fun recentSearchesKey(accountId: String) = stringPreferencesKey("recent_searches:$accountId")
+    private fun sportTeamsKey(libraryId: String) = stringPreferencesKey("sport_teams:$libraryId")
     private fun epgImportedKey(accountId: String) = longPreferencesKey("epg_imported_ms:$accountId")
     private fun homeLayoutKey(accountId: String) = stringPreferencesKey("home_layout:$accountId")
 
@@ -388,6 +390,20 @@ class SettingsStore(context: Context) {
 
     suspend fun clearRecentSearches(accountId: String) {
         dataStore.edit { it.remove(recentSearchesKey(accountId)) }
+    }
+
+    /** The teams a profile follows in Sport (TODO 50): their team keys, in the order picked. */
+    fun sportTeams(libraryId: String): Flow<List<String>> = dataStore.data.map { prefs ->
+        prefs[sportTeamsKey(libraryId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+    }.distinctUntilChanged()
+
+    /** Follows the team [key] in Sport, or stops following it. */
+    suspend fun setSportTeam(libraryId: String, key: String, followed: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[sportTeamsKey(libraryId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            val updated = if (followed) (current - key) + key else current - key
+            if (updated.isEmpty()) prefs.remove(sportTeamsKey(libraryId)) else prefs[sportTeamsKey(libraryId)] = updated.joinToString("\n")
+        }
     }
 
     /** This week's trending films or shows on TMDB (their TMDB ids, most trending first); the same for every account. */

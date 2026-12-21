@@ -24,6 +24,7 @@ import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.store.StringCipher
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.xtream.XtreamCredentials
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.robolectric.RuntimeEnvironment
 import java.io.File
@@ -89,6 +90,8 @@ fun seededContainer(): AppContainer = runBlocking {
         container.settingsStore.setTrending(type, emptyList(), 0L)
         container.settingsStore.setSortOrder(acc, type, dev.jbos.domain.rules.SortOrder.POPULAR)
     }
+    // No teams followed in Sport (TODO 50).
+    for (team in container.settingsStore.sportTeams(acc).first()) container.settingsStore.setSportTeam(acc, team, false)
     // Only the household profile, in use (TODO 10).
     container.settingsStore.updateProfiles(acc) { listOf(dev.jbos.domain.rules.Profile.HOUSEHOLD) }
     container.settingsStore.setActiveProfile(acc, dev.jbos.domain.rules.Profile.HOUSEHOLD_ID)

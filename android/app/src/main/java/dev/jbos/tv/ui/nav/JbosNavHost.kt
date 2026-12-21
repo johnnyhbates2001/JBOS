@@ -53,8 +53,13 @@ import kotlinx.serialization.Serializable
 /** [type] is a [ContentType] name: LIVE, MOVIE or SERIES. */
 @Serializable data class CategoryManagerRoute(val type: String)
 
-/** Search limited to one kind; [type] is a [ContentType] name. */
-@Serializable data class SearchRoute(val type: String)
+/** Search limited to one kind; [type] is a [ContentType] name, or [SPORT]. */
+@Serializable data class SearchRoute(val type: String) {
+    companion object {
+        /** Sport replays and teams only. */
+        const val SPORT = "SPORT"
+    }
+}
 
 @Serializable
 data class PlayerRoute(
@@ -145,6 +150,7 @@ private fun JbosNavGraph(container: AppContainer) {
                 onManageCategories = { type -> nav.navigate(CategoryManagerRoute(type.name)) },
                 onSignedOut = { nav.resetTo(OnboardingRoute()) },
                 onSearch = { type -> nav.navigate(SearchRoute(type.name)) },
+                onSearchSport = { nav.navigate(SearchRoute(SearchRoute.SPORT)) },
             )
         }
         composable<SearchRoute> { entry ->
@@ -155,7 +161,8 @@ private fun JbosNavGraph(container: AppContainer) {
             }
             SearchScreen(
                 entry = focus,
-                scope = ContentType.valueOf(entry.toRoute<SearchRoute>().type),
+                scope = entry.toRoute<SearchRoute>().type.takeIf { it != SearchRoute.SPORT }?.let { ContentType.valueOf(it) },
+                sport = entry.toRoute<SearchRoute>().type == SearchRoute.SPORT,
                 onPlayChannel = { channel -> nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
                 onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },

@@ -891,14 +891,22 @@ class CatalogRepository(
 
     // ---------- Sport replays (TODO 50) ----------
 
-    /** A sport replay, sorted into its sport, with its tidied name and when it was played (or added). */
-    private class SportEntry(val movie: Movie, val sport: Sport, val sortKey: Long)
+    /** A sport replay, sorted into its sport, with its tidied name, when it was played (or added) and its two sides' team keys. */
+    private class SportEntry(val movie: Movie, val sport: Sport, val sortKey: Long, val teamKeys: List<String>) {
+        /** Its tidied name, normalized for search. */
+        val searchText: String by lazy { TitleNormalizer.normalize(movie.name) }
+    }
 
-    private var sportCache: Pair<Any, List<SportEntry>>? = null
+    /** Every replay, newest first, and every team: its name as most often spelled, and how many replays it has. */
+    private class SportIndex(val entries: List<SportEntry>, val teams: Map<String, SportTeam>) {
+        val byId: Map<Long, SportEntry> by lazy { entries.associateBy { it.movie.id } }
+    }
+
+    private var sportCache: Pair<Any, SportIndex>? = null
     private val sportLock = Mutex()
 
     /** Every sport replay in the categories the user shows, newest first; rebuilt when those or the films change. */
-    private fun sportIndex(id: String): Flow<List<SportEntry>> =
+    private fun sportIndex(id: String): Flow<SportIndex> =
         combine(shownCategoriesOf(id, ContentType.MOVIE), db.vodStreamDao().observeCount(id)) { cats, count -> cats to count }
             .distinctUntilChanged()
             .mapLatest { (cats, count) ->
@@ -910,38 +918,101 @@ class CatalogRepository(
                     val names = sportCats.associate { it.id to it.rawName }
                     val rows = if (names.isEmpty()) emptyList() else db.vodStreamDao().newestIn(id, names.keys.toList(), SPORT_LIMIT)
                     val r = rules(id, ContentType.MOVIE).first()
-                    rows.map { row ->
+                    // How often each team key is spelled each way, to name it as it's most often spelled.
+                    val spellings = HashMap<String, HashMap<String, Int>>()
+                    val entries = rows.map { row ->
                         val tidy = Sport.tidy(row.name)
+                        val sport = Sport.of(names[row.categoryId], row.name)
+                        val keys = tidy.teams.map { team ->
+                            Sport.teamKey(sport, team).also { k -> spellings.getOrPut(k) { HashMap() }.merge(team, 1, Int::plus) }
+                        }
                         SportEntry(
                             movie = row.toDomain().copy(name = tidy.title),
-                            sport = Sport.of(names[row.categoryId], row.name),
+                            sport = sport,
                             sortKey = tidy.epochDay?.let { it * 86_400 } ?: (row.addedEpochSec ?: 0L),
+                            teamKeys = keys,
                         )
                     }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.movie.name) }
                         .sortedByDescending { it.sortKey }
-                        .also {
-                            sportCache = key to it
-                            JbosLog.i(TAG, "Sorted ${it.size} sport replays in ${JbosLog.msSince(start)} ms")
-                        }
+                    val teams = spellings.mapValues { (k, names) ->
+                        SportTeam(k, names.maxBy { it.value }.key, Sport.ofTeamKey(k)?.label.orEmpty(), names.values.sum())
+                    }
+                    SportIndex(entries, teams).also {
+                        sportCache = key to it
+                        JbosLog.i(TAG, "Sorted ${entries.size} sport replays (${teams.size} teams) in ${JbosLog.msSince(start)} ms")
+                    }
                 }
             }.flowOn(Dispatchers.Default)
 
-    /** The Sport section's lists: Latest, then each sport that has replays. */
-    fun sportCategories(): Flow<List<Category>> = perAccount(emptyList()) { id ->
-        sportIndex(id).map { entries ->
-            if (entries.isEmpty()) emptyList()
+    /**
+     * The Sport section's lists: My teams (and each of them, when there are two or more) once the
+     * profile follows a team, then Latest, then each sport that has replays.
+     */
+    fun sportCategories(): Flow<List<Category>> = perLibrary(emptyList()) { id, lib ->
+        combine(sportIndex(id), settings.sportTeams(lib)) { index, followed ->
+            if (index.entries.isEmpty()) emptyList()
             else {
-                val sports = entries.mapTo(HashSet()) { it.sport }
-                listOf(Category(Sport.LATEST_ID, ContentType.MOVIE, "Latest")) +
+                val sports = index.entries.mapTo(HashSet()) { it.sport }
+                val mine = followed.map { teamOf(index, it) }
+                val teamLists = if (mine.size < 2) emptyList() else mine.labelled().map { (team, label) ->
+                    Category(Sport.teamCategoryId(team.key), ContentType.MOVIE, label)
+                }
+                (if (mine.isEmpty()) emptyList() else listOf(Category(Sport.MY_TEAMS_ID, ContentType.MOVIE, "★ My teams"))) +
+                    teamLists +
+                    Category(Sport.LATEST_ID, ContentType.MOVIE, "Latest") +
                     Sport.entries.filter { it in sports }.map { Category(it.categoryId, ContentType.MOVIE, it.label) }
             }
         }.distinctUntilChanged()
     }
 
     private fun sportMovies(id: String, categoryId: String): Flow<List<Movie>> {
+        if (categoryId == Sport.MY_TEAMS_ID) return perLibrary(emptyList()) { _, lib ->
+            combine(sportIndex(id), settings.sportTeams(lib)) { index, followed ->
+                val keys = followed.toHashSet()
+                index.entries.asSequence().filter { e -> e.teamKeys.any { it in keys } }.take(GENRE_LIMIT).map { it.movie }.toList()
+            }
+        }
+        Sport.teamKeyOf(categoryId)?.let { team ->
+            return sportIndex(id).map { index -> index.entries.filter { team in it.teamKeys }.take(GENRE_LIMIT).map { it.movie } }
+        }
         val sport = Sport.fromCategoryId(categoryId)
-        return sportIndex(id).map { entries ->
-            (if (sport == null) entries else entries.filter { it.sport == sport }).take(GENRE_LIMIT).map { it.movie }
+        return sportIndex(id).map { index ->
+            (if (sport == null) index.entries else index.entries.filter { it.sport == sport }).take(GENRE_LIMIT).map { it.movie }
+        }
+    }
+
+    /** [key]'s team, also when it has no replays now (named from its key). */
+    private fun teamOf(index: SportIndex, key: String): SportTeam =
+        index.teams[key] ?: SportTeam(key, key.substringAfter(':').split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }, Sport.ofTeamKey(key)?.label.orEmpty(), 0)
+
+    /** The team keys the current profile follows in Sport, in the order picked. */
+    fun followedSportTeams(): Flow<Set<String>> = perLibrary(emptySet()) { _, lib -> settings.sportTeams(lib).map { it.toSet() } }
+
+    /** Follows the team [key] in Sport, or stops following it. */
+    suspend fun setSportTeamFollowed(key: String, followed: Boolean) = settings.setSportTeam(libraryId(), key, followed)
+
+    /** The two sides of the sport replay [streamId], when its name says (empty otherwise). */
+    suspend fun sportTeamsOf(streamId: Long): List<SportTeam> {
+        val index = sportIndex(accounts.currentCredentials().accountId).first()
+        return index.byId[streamId]?.teamKeys.orEmpty().map { teamOf(index, it) }
+    }
+
+    /**
+     * Sport search: the replays whose tidied names have every word of [query] (newest first), and
+     * the teams whose names do (those with the most replays first).
+     */
+    suspend fun searchSport(query: String, limit: Int = SPORT_SEARCH_LIMIT): SportSearch {
+        val words = TitleNormalizer.normalize(query).split(' ').filter { it.isNotBlank() }
+        if (words.joinToString("").length < 2) return SportSearch(query, emptyList(), emptyList())
+        val index = sportIndex(accounts.currentCredentials().accountId).first()
+        return withContext(Dispatchers.Default) {
+            fun matches(text: String) = words.all { w -> (" $text").contains(" $w") }
+            SportSearch(
+                query = query,
+                games = index.entries.asSequence().filter { matches(it.searchText) }.take(limit).map { it.movie }.toList(),
+                teams = index.teams.values.filter { matches(TitleNormalizer.normalize(it.name)) }
+                    .sortedByDescending { it.games }.take(TEAM_SEARCH_LIMIT),
+            )
         }
     }
 
@@ -1030,6 +1101,12 @@ class CatalogRepository(
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000
+
+        /** Most teams a sport search shows. */
+        const val TEAM_SEARCH_LIMIT = 24
+
+        /** Most replays a sport search shows (a club plays 50 a season). */
+        const val SPORT_SEARCH_LIMIT = 100
         const val VERSION_CANDIDATES = 50
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
@@ -1060,6 +1137,20 @@ data class MovieVersion(val movie: Movie, val label: String, val categoryName: S
 data class SeriesVersion(val series: Series, val label: String, val categoryName: String?)
 
 /** Search hits per type, already filtered to what the user can browse. */
+/** A team in Sport: its [key] ([Sport.teamKey]), [name], [sport]'s label and how many replays it has. */
+data class SportTeam(val key: String, val name: String, val sport: String, val games: Int)
+
+/** Names [this] teams for lists, adding the sport where two share a name (Real Madrid in football and basketball). */
+fun List<SportTeam>.labelled(): List<Pair<SportTeam, String>> {
+    val shared = groupingBy { it.name.lowercase() }.eachCount()
+    return map { it to if ((shared[it.name.lowercase()] ?: 0) > 1) "${it.name} (${it.sport})" else it.name }
+}
+
+/** What a sport search found: replays and teams. */
+data class SportSearch(val query: String, val games: List<Movie>, val teams: List<SportTeam>) {
+    val isEmpty: Boolean get() = games.isEmpty() && teams.isEmpty()
+}
+
 data class SearchResults(
     val query: String,
     val channels: List<Channel>,
