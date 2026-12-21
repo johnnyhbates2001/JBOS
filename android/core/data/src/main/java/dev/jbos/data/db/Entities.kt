@@ -32,7 +32,7 @@ data class CategoryEntity(
 @Entity(
     tableName = "live_streams",
     primaryKeys = ["accountId", "streamId"],
-    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "epgChannelId")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "epgChannelId"), Index("accountId", "normalizedName", "sortIndex")],
 )
 data class LiveStreamEntity(
     val accountId: String,
@@ -55,7 +55,7 @@ data class LiveStreamEntity(
 @Entity(
     tableName = "vod_streams",
     primaryKeys = ["accountId", "streamId"],
-    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "addedEpochSec"), Index("accountId", "titleKey")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "addedEpochSec"), Index("accountId", "titleKey"), Index("accountId", "normalizedName", "sortIndex")],
 )
 data class VodStreamEntity(
     val accountId: String,
@@ -136,7 +136,7 @@ data class EpgProgrammeEntity(
 @Entity(
     tableName = "series",
     primaryKeys = ["accountId", "seriesId"],
-    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "titleKey")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "titleKey"), Index("accountId", "normalizedName", "sortIndex")],
 )
 data class SeriesEntity(
     val accountId: String,

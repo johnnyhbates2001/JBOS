@@ -281,9 +281,11 @@ class CatalogRepository(
         val movieRules = rules(id, ContentType.MOVIE).first()
         val seriesRules = rules(id, ContentType.SERIES).first()
         val picks = settings.movieVersionPicks(id).first()
+        val prepared = System.nanoTime()
         val channels = db.searchDao().channels(id, pattern, prefix, wordStart, fetch)
         val movies = db.searchDao().movies(id, pattern, prefix, wordStart, fetch)
         val series = db.seriesDao().search(id, pattern, prefix, wordStart, fetch)
+        val queried = System.nanoTime()
         return withContext(Dispatchers.Default) {
             fun visible(categoryId: String?, ids: Set<String>) = categoryId == null || categoryId in ids
             SearchResults(
@@ -298,7 +300,8 @@ class CatalogRepository(
                     .map { it.renamed(seriesRules) }.take(limitPerType),
                 programmes = searchProgrammes(query, limitPerType / 2),
             ).also {
-                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms")
+                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms " +
+                    "(setup ${(prepared - started) / 1_000_000}, names ${(queried - prepared) / 1_000_000})")
             }
         }
     }

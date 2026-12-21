@@ -48,7 +48,11 @@ class PosterBrowserViewModel(
     val categories: StateFlow<List<Category>?> = (if (sport) repo.sportCategories() else repo.categories(type))
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
+    /** Null until the favourites have loaded, so an empty Favourites isn't assumed before then. */
+    private val loadedFavoriteIds: StateFlow<Set<Long>?> = library.favoriteIds(type)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val favoriteIds: StateFlow<Set<Long>> = loadedFavoriteIds.map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Categories of this type pinned to Home. */
@@ -108,9 +112,13 @@ class PosterBrowserViewModel(
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
-    /** The focused category, else the first one, skipping an empty Favourites. */
-    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, favoriteIds) { cats, requested, favs ->
-        if (cats.isNullOrEmpty()) null
+    /**
+     * The focused category, else the first one, skipping an empty Favourites. Null until the
+     * categories and favourites have both loaded: deciding earlier skipped a Favourites that
+     * just hadn't loaded yet.
+     */
+    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, loadedFavoriteIds) { cats, requested, favs ->
+        if (cats.isNullOrEmpty() || favs == null) null
         else requested?.takeIf { r -> cats.any { it.id == r } }
             ?: cats.firstOrNull { !(it.id == Category.FAVORITES_ID && favs.isEmpty()) }?.id
             ?: cats.first().id
