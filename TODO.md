@@ -948,6 +948,8 @@ the background without slowing browsing, with tests for the genre mapping.
 
 **Why:** the JBOS tile on the Fire TV home screen is often blank.
 
+**Tried 2026-12-21 (owner's OK):** clearing the launcher's data over ADB (`pm clear com.amazon.tv.launcher`) and force-stopping it are both refused: Fire OS marks the launcher as a protected package. Reinstalling the release build didn't change the tile either: JBOS (first on the apps row) and JBOS Test (in All apps) both still show the placeholder. Still to try: a full restart of the TV from Settings → My Fire TV → Restart, and if that doesn't help, Settings → Applications → Manage installed applications → JBOS → Clear cache before restarting.
+
 **What we know (December 2026):**
 - The icons are ordinary mipmaps (`mipmap-*/ic_launcher.png`) with an `android:banner`
   (`drawable-xhdpi/banner.png`). Moving them to `drawable` (commit 2d5e3bd) did not help and was
