@@ -273,6 +273,28 @@ class TraktTest {
         assertTrue(!nearlyDone(2 * 60_000L, 8 * 60_000L)) // a short video, barely started
     }
 
+    @Test fun watchingOnHousehold_countsForEveryoneSignedIn() = runBlocking {
+        signIn() // Household: "tok"
+        val sam = container.profileRepository.add("Sam")!!
+        val alex = container.profileRepository.add("Alex")!! // not signed in
+        container.traktStore.save(dev.jbos.domain.rules.Profiles.libraryId(TEST_CREDS.accountId, sam.id),
+            TraktSession(TraktTokens("samtok", "ref", System.currentTimeMillis() + 7 * 86_400_000L), "sam"))
+        replies["/search/tmdb/329865"] = 200 to """[{"type":"movie","movie":{"title":"Arrival","year":2016,"ids":{"trakt":200000,"tmdb":329865}}}]"""
+        replies["/scrobble/stop"] = 201 to "{}"
+        container.traktRepository.scrobble(WatchItem.Movie("Arrival", 2016, tmdbId = 329865), ScrobbleAction.STOP, 96.0)
+        waitUntil("both stops") { calls.count { it.path == "/scrobble/stop" } == 2 }
+        assertEquals(listOf("Bearer tok", "Bearer samtok"), calls.filter { it.path == "/scrobble/stop" }.map { it.auth })
+
+        // Watching on Sam's own profile is Sam's alone.
+        calls.clear()
+        container.profileRepository.switchTo(sam.id)
+        container.traktRepository.scrobble(WatchItem.Movie("Arrival", 2016, tmdbId = 329865), ScrobbleAction.STOP, 96.0)
+        waitUntil("the stop") { calls.any { it.path == "/scrobble/stop" } }
+        Thread.sleep(300)
+        assertEquals(listOf("Bearer samtok"), calls.filter { it.path == "/scrobble/stop" }.map { it.auth })
+        assertTrue(alex.name == "Alex")
+    }
+
     @Test fun aProfileThatIsntSignedInSendsNothing() = runBlocking {
         signIn() // Household only
         val sam = container.profileRepository.add("Sam")!!

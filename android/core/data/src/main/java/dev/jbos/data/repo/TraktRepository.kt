@@ -159,34 +159,54 @@ class TraktRepository(
     fun scrobble(item: WatchItem, action: ScrobbleAction, progress: Double) = scrobble({ item }, action, progress)
 
     /**
+     * Whose Trakt hears about what's watched now: the profile in use, and on Household (watching
+     * together) everyone's own too, as they all watched it (owner's decision, 21 December 2026).
+     */
+    private suspend fun watchers(): List<String> {
+        val library = profiles.currentLibrary()
+        if (library.id != library.accountId) return listOf(library.id)
+        val people = profiles.profiles.first().filter { !it.isHousehold }.map { dev.jbos.domain.rules.Profiles.libraryId(library.accountId, it.id) }
+        return listOf(library.id) + people.filter { store.session(it).first() != null }
+    }
+
+    /**
      * Tells Trakt that [item] started, paused or stopped at [progress] percent, for the profile
-     * in use now. Events go in order, in the background; never throws.
+     * in use now (on Household, everyone's Trakt). Events go in order, in the background; never throws.
      */
     fun scrobble(item: suspend () -> WatchItem?, action: ScrobbleAction, progress: Double) {
         val client = client ?: return
         events.trySend {
-            try {
-                val libraryId = profiles.currentLibrary().id
-                val token = accessToken(libraryId) ?: return@trySend
-                val target = item()?.let { target(it) } ?: return@trySend
-                // Trakt allows one POST a second.
-                val wait = lastPostAt + POST_GAP_MS - now()
-                if (wait > 0) pause(wait)
-                val result = client.scrobble(token, action, target, progress).also { lastPostAt = now() }
-                when (result) {
-                    ScrobbleResult.Ok -> JbosLog.i(TAG, "Told Trakt: ${action.name.lowercase()} at ${progress.toInt()} %")
-                    ScrobbleResult.Duplicate -> JbosLog.i(TAG, "Trakt already had that")
-                    ScrobbleResult.NotFound -> JbosLog.w(TAG, "Trakt didn't know that ${if (target is ScrobbleTarget.Movie) "film" else "episode"}")
-                    ScrobbleResult.TooEarly -> JbosLog.i(TAG, "Too early for Trakt (under 1 %)")
-                    ScrobbleResult.Unauthorized -> {
-                        JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
-                        store.clear(libraryId)
-                    }
-                }
+            val target = try {
+                item()?.let { target(it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                JbosLog.w(TAG, "Couldn't tell Trakt", e)
+                JbosLog.w(TAG, "Couldn't find that on Trakt", e)
+                null
+            }
+            for (libraryId in watchers()) {
+                try {
+                    val token = accessToken(libraryId) ?: continue
+                    target ?: continue
+                    // Trakt allows one POST a second.
+                    val wait = lastPostAt + POST_GAP_MS - now()
+                    if (wait > 0) pause(wait)
+                    val result = client.scrobble(token, action, target, progress).also { lastPostAt = now() }
+                    when (result) {
+                        ScrobbleResult.Ok -> JbosLog.i(TAG, "Told Trakt: ${action.name.lowercase()} at ${progress.toInt()} %")
+                        ScrobbleResult.Duplicate -> JbosLog.i(TAG, "Trakt already had that")
+                        ScrobbleResult.NotFound -> JbosLog.w(TAG, "Trakt didn't know that ${if (target is ScrobbleTarget.Movie) "film" else "episode"}")
+                        ScrobbleResult.TooEarly -> JbosLog.i(TAG, "Too early for Trakt (under 1 %)")
+                        ScrobbleResult.Unauthorized -> {
+                            JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
+                            store.clear(libraryId)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    JbosLog.w(TAG, "Couldn't tell Trakt", e)
+                }
             }
         }
     }
@@ -283,10 +303,16 @@ class TraktRepository(
     fun setEpisodeWatched(item: WatchItem.Episode, watched: Boolean) {
         if (client == null) return
         events.trySend {
-            withToken("update Trakt's history") { c, t ->
-                val show = find("show", item.seriesName, item.seriesYear, item.showTmdbId) ?: return@withToken
-                c.setEpisodesWatched(t, listOf(TraktEpisodeRef(show, item.season, item.number, if (watched) now() else null)), add = watched)
-                JbosLog.i(TAG, if (watched) "Ticked an episode on Trakt" else "Unticked an episode on Trakt")
+            // On Household, everyone's history too.
+            for (libraryId in watchers()) {
+                withToken("update Trakt's history", libraryId) { c, t ->
+                    val show = find("show", item.seriesName, item.seriesYear, item.showTmdbId) ?: return@withToken
+                    val wait = lastPostAt + POST_GAP_MS - now()
+                    if (wait > 0) pause(wait)
+                    c.setEpisodesWatched(t, listOf(TraktEpisodeRef(show, item.season, item.number, if (watched) now() else null)), add = watched)
+                    lastPostAt = now()
+                    JbosLog.i(TAG, if (watched) "Ticked an episode on Trakt" else "Unticked an episode on Trakt")
+                }
             }
         }
     }
