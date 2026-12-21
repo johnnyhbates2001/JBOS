@@ -966,6 +966,8 @@ the background without slowing browsing, with tests for the genre mapping.
    `com.amazon.device.*` metadata some Fire OS versions read for tiles.
 3. Try fixes one at a time on JBOS Test first (it has its own banner and icon).
 
+**Findings, 2026-12-21:** both tiles are blank now: JBOS (first on the home row) and JBOS Test (last in Your Apps & Channels), shown as the launcher's grid placeholder. So it isn't only the most recently installed app. The APK side looks right: banner 640×360 in `drawable-xhdpi` (320×180 dp) on `<application>`, icons in every mipmap density. AFTVnews traces the known Fire OS bug to the launcher not reading icons from `mipmap` ([article](https://www.aftvnews.com/how-to-fix-missing-or-broken-icons-for-sideloaded-apps-on-amazon-fire-tv/)), but moving the icon to `drawable` was already tried here (2d5e3bd, reverted). Its image-loading lines in logcat are rate-limited away ("chatty … expire"). Each install moves the code path (`…-1` → `…-2`), which a launcher caching by path would lose. Next: with the owner's OK, clear the launcher's data once, see whether both tiles come back, then install JBOS Test again and see whether its tile breaks.
+
 **Done when:** after an update and a restart, the JBOS tile shows its picture.
 
 ## 45. Live channel logos look squished `[x]`
