@@ -64,7 +64,6 @@ import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.components.AppTile
 import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.ChannelTile
-import dev.jbos.tv.ui.components.FeatureBanner
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.JbosRow
@@ -91,7 +90,7 @@ private object NoBringIntoView : BringIntoViewSpec {
 }
 
 /**
- * Home: a featured film, Continue watching, Live now (the last channel as a small preview, then
+ * Home: a rotating banner, Continue watching, Live now (the last channel as a small preview, then
  * favourite channels), Recent channels, recently added movies and TV shows, and the apps row.
  * Rows without data are left out.
  *
@@ -113,10 +112,11 @@ fun HomeScreen(
     onOpenSeries: (Long) -> Unit,
 ) {
     val vm = jbosViewModel {
-        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available })
+        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available }, titleExtras)
     }
     val loaded by vm.continueWatching.collectAsStateWithLifecycle()
-    val featured by vm.featured.collectAsStateWithLifecycle()
+    val heroSlides by vm.heroSlides.collectAsStateWithLifecycle()
+    val heroArt by vm.heroArt.collectAsStateWithLifecycle()
     val ready by vm.ready.collectAsStateWithLifecycle()
     val favourites by vm.favouriteChannels.collectAsStateWithLifecycle()
     val recentChannels by vm.recentChannels.collectAsStateWithLifecycle()
@@ -183,7 +183,10 @@ fun HomeScreen(
     // The first is where focus lands by default: Continue watching (if shown), else the banner.
     val keys = buildList {
         if (continueSlot in layout.visible) addAll(rowKeys(continueSlot))
-        featured?.let { add("feature:play"); add("feature:details") }
+        heroSlides.getOrNull(vm.heroIndex.coerceIn(0, (heroSlides.size - 1).coerceAtLeast(0)))?.let { s ->
+            add("feature:play")
+            if (s.item is Movie) add("feature:details")
+        }
         layout.visible.filterNot { it == continueSlot }.forEach { addAll(rowKeys(it)) }
     }
     if (loaded == null || !ready) return
@@ -242,7 +245,7 @@ fun HomeScreen(
         .onGloballyPositioned { rowTops[id] = it.positionInParent().y.toInt() }
         .onFocusChanged { state ->
             if (state.hasFocus) {
-                val top = if (featured != null && id == firstRow) 0 else rowTops[id] ?: return@onFocusChanged
+                val top = if (heroSlides.isNotEmpty() && id == firstRow) 0 else rowTops[id] ?: return@onFocusChanged
                 scope.launch { scroll.animateScrollTo(top, JbosMotion.scroll()) }
             }
         }
@@ -280,37 +283,30 @@ fun HomeScreen(
                     )
                 }
 
-                featured?.let { f ->
-                    val art = f.details?.backdropUrl ?: f.movie.posterUrl
-                    val meta = listOfNotNull(
-                        (f.details?.year ?: f.movie.year)?.toString(),
-                        f.details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
-                        f.details?.genre,
-                    ).joinToString("  ·  ").ifEmpty { null }
-                    FeatureBanner(
-                        title = f.details?.title ?: f.movie.name,
-                        imageUrl = art,
-                        kicker = "New film",
-                        meta = meta,
-                        description = f.details?.plot,
+                if (heroSlides.isNotEmpty()) {
+                    val heroBackdrop = { s: HeroSlide -> heroArt[s.key]?.backdropUrl ?: s.item.posterUrl }
+                    val currentSlide = heroSlides[vm.heroIndex.coerceIn(0, heroSlides.lastIndex)]
+                    HomeHero(
+                        slides = heroSlides,
+                        art = heroArt,
+                        index = vm.heroIndex,
+                        onIndex = { vm.heroIndex = it; setBackdrop(heroBackdrop(heroSlides[it])) },
+                        onLoad = vm::loadHeroArt,
+                        onPlay = { s -> (s.item as? Movie)?.let { leave(); onPlay(vm.movieRoute(it)) } },
+                        onDetails = { s ->
+                            leave()
+                            when (val item = s.item) {
+                                is Movie -> onOpenMovie(item)
+                                is Series -> onOpenSeries(item.id)
+                                else -> Unit
+                            }
+                        },
+                        primary = Modifier.homeItem("feature:play") { setBackdrop(heroBackdrop(currentSlide)) },
+                        secondary = Modifier.homeItem("feature:details") { setBackdrop(heroBackdrop(currentSlide)) },
                         modifier = Modifier
                             .homeRow("feature")
                             .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
-                    ) {
-                        JbosButton(
-                            text = "Play",
-                            icon = JbosIcons.Play,
-                            primary = true,
-                            onClick = { leave(); onPlay(vm.movieRoute(f.movie)) },
-                            modifier = Modifier.homeItem("feature:play") { setBackdrop(art) },
-                        )
-                        JbosButton(
-                            text = "Details",
-                            icon = JbosIcons.Info,
-                            onClick = { leave(); onOpenMovie(f.movie) },
-                            modifier = Modifier.homeItem("feature:details") { setBackdrop(art) },
-                        )
-                    }
+                    )
                 }
 
                 layout.visible.forEach { slot ->

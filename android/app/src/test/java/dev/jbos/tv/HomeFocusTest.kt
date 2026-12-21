@@ -48,6 +48,35 @@ class HomeFocusTest {
         compose.awaitFocusOn("Home")
     }
 
+    /** The banner turns over with Right from its last button, and back with Left from its first. */
+    @Test
+    fun banner_rightAndLeft_stepThroughTheTitles() {
+        var opened: Movie? = null
+        compose.showSection(container, Section.HOME, onOpenMovie = { opened = it })
+        compose.awaitFocusOn("Play", 10_000)
+        compose.awaitText("NEW FILM")
+
+        // Play → Details → the next title (the second newest film); focus stays on Details.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { opened != null })
+        assertEquals(5011L, opened?.id)
+
+        // Back to Play, then Left: the first title again, and Details opens it.
+        opened = null
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Play")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Play")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { opened != null })
+        assertEquals(5012L, opened?.id)
+    }
+
     @Test
     fun home_featuredFilmAndRecentlyAdded() {
         var opened: Movie? = null

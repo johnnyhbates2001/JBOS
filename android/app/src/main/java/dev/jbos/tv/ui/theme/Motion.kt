@@ -6,6 +6,16 @@ import androidx.compose.animation.core.tween
 
 /** Motion tokens (full-speed values). */
 object JbosMotion {
+    /**
+     * Motion that runs by itself: the banner turning over and its slow zoom. Off in tests, whose
+     * clock would otherwise never settle.
+     */
+    @Volatile var ambient: Boolean = true
+    /** How long each banner slide shows before the next. */
+    const val HeroSlideMs = 9_000L
+    /** Page and slide crossfades: short, so moving around never waits on them. */
+    const val CrossfadeMs = 280
+
     /** Fast out, gentle settle: tvOS-like. */
     val Ease = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
