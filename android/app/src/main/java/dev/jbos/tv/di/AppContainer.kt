@@ -93,11 +93,11 @@ class AppContainer(
     val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
         dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
     }
-    /** TMDB genre ids for a film (title and year only); null without the owner's key. Tests replace it. */
-    var movieGenreLookup: (suspend (String, Int?) -> List<Int>?)? =
+    /** TMDB's films for a title and year (only those are sent); null without the owner's key. Tests replace it. */
+    var movieGenreLookup: (suspend (String, Int?) -> List<dev.jbos.xtream.tmdb.TmdbMovie>)? =
         BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { key ->
             val tmdb = dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, key)
-            ({ title, year -> tmdb.movieGenreIds(title, year) })
+            ({ title, year -> tmdb.searchMovies(title, year) })
         }
     val movieGenres: dev.jbos.data.repo.MovieGenreRepository by lazy {
         dev.jbos.data.repo.MovieGenreRepository(database, accountRepository, catalogRepository, movieGenreLookup)

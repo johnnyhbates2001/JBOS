@@ -56,7 +56,15 @@ class GenreCategoriesTest {
         val sent = mutableListOf<Pair<String, Int?>>()
         val lookups = dev.jbos.data.repo.MovieGenreRepository(
             container.database, container.accountRepository, container.catalogRepository,
-            lookup = { title, year -> sent += title to year; if (title == "Action Movie 1") listOf(35) else null },
+            lookup = { title, year ->
+                sent += title to year
+                when (title) {
+                    "Action Movie 1" -> listOf(dev.jbos.xtream.tmdb.TmdbMovie(101, "Action Movie 1", null, 2011, listOf(35), 12.5))
+                    // TMDB's best guess is another film: its genres are used, but not its id.
+                    "Action Movie 2" -> listOf(dev.jbos.xtream.tmdb.TmdbMovie(102, "Action Movie 2: The Return", null, 2012, listOf(28), 3.0))
+                    else -> emptyList()
+                }
+            },
             pause = {},
         )
         lookups.fetch()
@@ -68,9 +76,19 @@ class GenreCategoriesTest {
         val action = repo.movies(Genre.ACTION.categoryId(ContentType.MOVIE)).first().map { it.name }
         assertEquals(11, action.size) // the comedy left; films TMDB didn't know stay by their category
         assertTrue("Action Movie 1 (2011)" !in action)
+        // Only the sure match keeps TMDB's id (for Trakt) and popularity.
+        val dao = container.database.movieGenreDao()
+        assertEquals(101L, dao.tmdbId(TEST_CREDS.accountId, 5001L))
+        assertEquals(null, dao.tmdbId(TEST_CREDS.accountId, 5002L))
+        assertEquals(listOf(5001L), dao.streamsWithTmdbId(TEST_CREDS.accountId, 101L))
         // Nothing is looked up twice.
         lookups.fetch()
         assertEquals(12, sent.size)
+        // A film looked up before ids were kept is looked up once more.
+        dao.upsertAll(listOf(dev.jbos.data.db.MovieGenreEntity(TEST_CREDS.accountId, 5003L, "|ACTION|", 0L)))
+        lookups.fetch()
+        assertEquals(13, sent.size)
+        assertEquals("Action Movie 3" to 2013, sent.last())
     }
 
     @Test fun settingsSwitchBringsBackTheProvidersCategories() = runBlocking {

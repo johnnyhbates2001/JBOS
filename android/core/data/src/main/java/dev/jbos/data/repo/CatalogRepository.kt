@@ -517,6 +517,17 @@ class CatalogRepository(
         return db.liveStreamDao().get(id, streamId)?.toDomain()?.renamed(rules(id, ContentType.LIVE).first())
     }
 
+    /** TMDB's id for a film, when the genre lookup matched it surely (TODO 26). */
+    suspend fun tmdbId(streamId: Long): Long? =
+        db.movieGenreDao().tmdbId(accounts.currentCredentials().accountId, streamId)
+
+    /** The films (every copy) surely matched to TMDB's [tmdbId], in categories the user shows. */
+    suspend fun moviesWithTmdbId(tmdbId: Long): List<Movie> {
+        val visible = visibleCategoryIds(ContentType.MOVIE)
+        return db.movieGenreDao().streamsWithTmdbId(accounts.currentCredentials().accountId, tmdbId)
+            .mapNotNull { movie(it) }.filter { it.categoryId == null || it.categoryId in visible }
+    }
+
     suspend fun movie(streamId: Long): Movie? {
         val id = accounts.currentCredentials().accountId
         return db.vodStreamDao().get(id, streamId)?.toDomain()?.renamed(rules(id, ContentType.MOVIE).first())

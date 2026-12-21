@@ -7,6 +7,8 @@ import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.Genre
 import dev.jbos.domain.rules.TitleDedupe
 import dev.jbos.domain.rules.TitleNormalizer
+import dev.jbos.domain.rules.TraktMatch
+import dev.jbos.xtream.tmdb.TmdbMovie
 import dev.jbos.xtream.tmdb.TmdbBusyException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -14,7 +16,9 @@ import kotlinx.coroutines.sync.Mutex
 
 /**
  * Looks films up on TMDB in the background and stores their genres (TODO 43), so the genre
- * lists go by the film rather than the provider's category. Only films in categories the user
+ * lists go by the film rather than the provider's category. When the match is sure (same title
+ * and year) it also keeps TMDB's id, which finds the film on Trakt exactly (TODO 26), and its
+ * popularity. Only films in categories the user
  * shows are looked up, newest first, one title per set of copies; only the title and year are
  * sent. Does nothing without the owner's TMDB key ([lookup] null).
  */
@@ -22,8 +26,8 @@ class MovieGenreRepository(
     private val db: JbosDatabase,
     private val accounts: AccountRepository,
     private val catalog: CatalogRepository,
-    /** TMDB genre ids for a title and year; null when TMDB has no match. Null when there is no key. */
-    private val lookup: (suspend (title: String, year: Int?) -> List<Int>?)?,
+    /** TMDB's films for a title and year, best first. Null when there is no key. */
+    private val lookup: (suspend (title: String, year: Int?) -> List<TmdbMovie>)?,
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     val enabled: Boolean get() = lookup != null
@@ -38,21 +42,22 @@ class MovieGenreRepository(
             val cats = catalog.providerCategories(ContentType.MOVIE).first().filterNot { it.isVirtual }.map { it.id }
             if (cats.isEmpty()) return 0
             val dao = db.movieGenreDao()
-            val known = HashMap<String, Set<Genre>>()
+            val known = HashMap<String, Found>()
             // TMDB keeps adding films: ones it didn't know are asked about again after a while.
             val retryBefore = System.currentTimeMillis() - RETRY_MISSES_AFTER_MS
             var looked = 0
             var stored = 0
+            var sure = 0
             while (looked < maxTitles) {
                 val batch = cats.chunked(SQL_CHUNK).flatMap { dao.toLookUp(id, it, BATCH, retryBefore) }.take(BATCH)
                 if (batch.isEmpty()) break
                 val rows = mutableListOf<MovieGenreEntity>()
                 for (film in batch) {
                     val key = TitleDedupe.key(film.name)
-                    val genres = known[key] ?: run {
+                    val found = known[key] ?: run {
                         val title = TitleDedupe.plainTitle(film.name)
                         val year = film.year ?: TitleNormalizer.extractYear(film.name)
-                        val ids = try {
+                        val results = try {
                             lookup(title, year)
                         } catch (e: TmdbBusyException) {
                             pause(BUSY_PAUSE_MS)
@@ -60,14 +65,15 @@ class MovieGenreRepository(
                         }
                         looked++
                         pause(BETWEEN_LOOKUPS_MS)
-                        Genre.fromTmdb(ids.orEmpty()).also { known[key] = it }
+                        found(title, year, results).also { known[key] = it }
                     }
-                    rows += MovieGenreEntity(id, film.streamId, Genre.encode(genres), System.currentTimeMillis())
-                    if (genres.isNotEmpty()) stored++
+                    rows += MovieGenreEntity(id, film.streamId, Genre.encode(found.genres), System.currentTimeMillis(), found.tmdbId, found.popularity)
+                    if (found.genres.isNotEmpty()) stored++
+                    if (found.tmdbId > 0) sure++
                 }
                 dao.upsertAll(rows)
             }
-            JbosLog.i(TAG, "Looked up $looked films on TMDB; $stored got genres")
+            JbosLog.i(TAG, "Looked up $looked films on TMDB; $stored got genres, $sure a sure match")
             return stored
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -77,6 +83,20 @@ class MovieGenreRepository(
         } finally {
             running.unlock()
         }
+    }
+
+    private class Found(val genres: Set<Genre>, val tmdbId: Long, val popularity: Double?)
+
+    /**
+     * The sure match (same title, English or original, and year) gives the id; genres come from
+     * it, else from TMDB's best guess as before.
+     */
+    private fun found(title: String, year: Int?, results: List<TmdbMovie>): Found {
+        val sure = TraktMatch.pick(title, year, results.map { it.title to it.year })
+            ?: TraktMatch.pick(title, year, results.map { (it.originalTitle ?: "") to it.year })
+        val best = sure?.let { results[it] }
+        val genreSource = best ?: results.firstOrNull()
+        return Found(Genre.fromTmdb(genreSource?.genreIds.orEmpty()), best?.id ?: 0L, best?.popularity)
     }
 
     private companion object {

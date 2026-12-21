@@ -103,6 +103,17 @@ class TraktTest {
         assertTrue("start goes before stop", calls.indexOf(start) < calls.indexOfFirst { it.path == "/scrobble/stop" })
     }
 
+    @Test fun aFilmWithATmdbIdIsFoundByIt_notByTitle() {
+        signIn()
+        replies["/search/tmdb/438631"] = 200 to """[{"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071,"tmdb":438631}}}]"""
+        replies["/scrobble/start"] = 201 to "{}"
+        container.traktRepository.scrobble(WatchItem.Movie("4K-TOP - Dune (2021)", 2021, tmdbId = 438631), ScrobbleAction.START, 3.0)
+        waitUntil("the start") { calls.any { it.path == "/scrobble/start" } }
+        assertTrue(calls.any { it.path == "/search/tmdb/438631?type=movie" })
+        assertTrue("no title search", calls.none { it.path.startsWith("/search/movie") })
+        assertTrue(calls.single { it.path == "/scrobble/start" }.body.contains("\"trakt\":287071"))
+    }
+
     @Test fun anEpisodeIsSentAsShowSeasonAndNumber() {
         signIn()
         replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}}]"""

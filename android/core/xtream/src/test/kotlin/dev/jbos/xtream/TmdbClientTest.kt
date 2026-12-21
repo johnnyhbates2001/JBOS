@@ -21,8 +21,11 @@ class TmdbClientTest {
     @AfterEach fun tearDown() = server.shutdown()
 
     @Test fun searchesByTitleAndYear_withAV3Key() = runTest {
-        server.enqueue(MockResponse().setBody("""{"page":1,"results":[{"id":438631,"title":"Dune","genre_ids":[878,12]},{"id":841,"genre_ids":[28]}]}"""))
-        assertEquals(listOf(878, 12), client("0123456789abcdef0123456789abcdef").movieGenreIds("Dune", 2021))
+        server.enqueue(MockResponse().setBody("""{"page":1,"results":[{"id":438631,"title":"Dune","original_title":"Dune","release_date":"2021-09-15","popularity":61.5,"genre_ids":[878,12]},{"id":841,"title":"Dune","release_date":"1984-12-14","genre_ids":[28]}]}"""))
+        val found = client("0123456789abcdef0123456789abcdef").searchMovies("Dune", 2021)
+        assertEquals(listOf(438631L, 841L), found.map { it.id })
+        assertEquals(dev.jbos.xtream.tmdb.TmdbMovie(438631, "Dune", "Dune", 2021, listOf(878, 12), 61.5), found.first())
+        assertEquals(1984, found[1].year)
         val path = server.takeRequest().path!!
         assertTrue(path.startsWith("/3/search/movie?query=Dune"), path)
         assertTrue("year=2021" in path && "api_key=0123456789abcdef0123456789abcdef" in path, path)
@@ -31,7 +34,7 @@ class TmdbClientTest {
     @Test fun aReadTokenGoesInTheHeader_andNoMatchIsNull() = runTest {
         server.enqueue(MockResponse().setBody("""{"page":1,"results":[]}"""))
         val token = "eyJ" + "a".repeat(60)
-        assertNull(client(token).movieGenreIds("Nothing", null))
+        assertEquals(emptyList<Any>(), client(token).searchMovies("Nothing", null))
         val request = server.takeRequest()
         assertEquals("Bearer $token", request.getHeader("Authorization"))
         assertTrue("api_key" !in request.path!!)
@@ -39,6 +42,6 @@ class TmdbClientTest {
 
     @Test fun rateLimitIsReported() = runTest {
         server.enqueue(MockResponse().setResponseCode(429))
-        assertThrows<TmdbBusyException> { client("k".repeat(32)).movieGenreIds("Dune", null) }
+        assertThrows<TmdbBusyException> { client("k".repeat(32)).searchMovies("Dune", null) }
     }
 }

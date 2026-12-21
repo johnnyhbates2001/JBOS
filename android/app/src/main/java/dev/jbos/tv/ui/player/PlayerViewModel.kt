@@ -537,7 +537,7 @@ class PlayerViewModel(
         val ep = episode
         trakt.scrobble({
             when (route.kind) {
-                PlayerKind.MOVIE -> repo.movie(route.streamId)?.let { dev.jbos.data.repo.WatchItem.Movie(it.name, it.year) }
+                PlayerKind.MOVIE -> repo.movie(route.streamId)?.let { dev.jbos.data.repo.WatchItem.Movie(it.name, it.year, repo.tmdbId(it.id)) }
                     ?: route.title?.let { dev.jbos.data.repo.WatchItem.Movie(it, null) }
                 PlayerKind.EPISODE -> ep?.number?.let { number ->
                     val series = repo.seriesItem(route.seriesId)

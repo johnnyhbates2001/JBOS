@@ -31,7 +31,8 @@ import kotlinx.coroutines.channels.Channel
 
 /** Something being watched, as the provider names it. */
 sealed interface WatchItem {
-    data class Movie(val name: String, val year: Int?) : WatchItem
+    /** [tmdbId]: TMDB's id when the film was surely matched there; it finds the film on Trakt exactly. */
+    data class Movie(val name: String, val year: Int?, val tmdbId: Long? = null) : WatchItem
     data class Episode(val seriesName: String, val seriesYear: Int?, val season: Int, val number: Int) : WatchItem
 }
 
@@ -198,13 +199,13 @@ class TraktRepository(
      * Takes a film, or every episode of a show, off Trakt's paused list for the profile in use
      * now ([kind] "movie" or "show"), after any events still waiting to be sent. Never throws.
      */
-    fun forgetProgress(kind: String, name: String, year: Int?) {
+    fun forgetProgress(kind: String, name: String, year: Int?, tmdbId: Long? = null) {
         val client = client ?: return
         events.trySend {
             try {
                 val libraryId = profiles.currentLibrary().id
                 val token = accessToken(libraryId) ?: return@trySend
-                val traktId = find(kind, name, year)?.ids?.trakt ?: return@trySend
+                val traktId = find(kind, name, year, tmdbId)?.ids?.trakt ?: return@trySend
                 val paused = client.playback(token).filter { p ->
                     (if (kind == "movie") p.movie else p.show)?.ids?.trakt == traktId
                 }
@@ -238,13 +239,33 @@ class TraktRepository(
     }
 
     private suspend fun target(item: WatchItem): ScrobbleTarget? = when (item) {
-        is WatchItem.Movie -> find("movie", item.name, item.year)?.let { ScrobbleTarget.Movie(it) }
+        is WatchItem.Movie -> find("movie", item.name, item.year, item.tmdbId)?.let { ScrobbleTarget.Movie(it) }
         is WatchItem.Episode -> find("show", item.seriesName, item.seriesYear)?.let { ScrobbleTarget.Episode(it, item.season, item.number) }
     }
 
-    /** Trakt's film or show for a provider title, remembered once found. */
-    suspend fun find(kind: String, name: String, year: Int?): TraktTitle? {
+    /**
+     * Trakt's film or show for a provider title, remembered once found: by [tmdbId] when known
+     * (exact), else by title and year.
+     */
+    suspend fun find(kind: String, name: String, year: Int?, tmdbId: Long? = null): TraktTitle? {
         val client = client ?: return null
+        if (tmdbId != null && tmdbId > 0) {
+            val idKey = "tmdb:$tmdbId"
+            store.match(kind, idKey)?.let { cached ->
+                if (cached.title != null) return cached.title
+                if (now() - cached.checkedAtMs < RETRY_MISSES_AFTER_MS) return findByTitle(client, kind, name, year)
+            }
+            val byId = client.byTmdbId(kind, tmdbId)
+            store.saveMatch(kind, idKey, byId, now())
+            if (byId != null) {
+                JbosLog.i(TAG, "Matched a $kind on Trakt by its TMDB id")
+                return byId
+            }
+        }
+        return findByTitle(client, kind, name, year)
+    }
+
+    private suspend fun findByTitle(client: TraktClient, kind: String, name: String, year: Int?): TraktTitle? {
         val title = TitleDedupe.plainTitle(name)
         val y = year ?: TitleNormalizer.extractYear(name)
         val key = "${TitleDedupe.key(name)}|${y ?: ""}"

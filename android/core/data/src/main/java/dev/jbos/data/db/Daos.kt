@@ -510,10 +510,13 @@ interface MovieGenreDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<MovieGenreEntity>)
 
-    /** Newest films in [categoryIds] not looked up yet, or with no match last checked before [retryBefore]. */
+    /**
+     * Newest films in [categoryIds] not looked up yet, looked up before TMDB ids were kept, or with
+     * no match last checked before [retryBefore].
+     */
     @Query(
         "SELECT v.streamId, v.name, v.year FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
-            "WHERE v.accountId = :accountId AND (g.streamId IS NULL OR (g.genres = '' AND g.checkedAtEpochMs < :retryBefore)) " +
+            "WHERE v.accountId = :accountId AND (g.streamId IS NULL OR g.tmdbId IS NULL OR (g.genres = '' AND g.checkedAtEpochMs < :retryBefore)) " +
             "AND v.categoryId IN (:categoryIds) ORDER BY v.addedEpochSec DESC LIMIT :limit",
     )
     suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int, retryBefore: Long): List<MovieToLookUp>
@@ -524,6 +527,14 @@ interface MovieGenreDao {
             "WHERE v.accountId = :accountId AND (v.categoryId IN (:categoryIds) OR g.genres LIKE :pattern) ORDER BY v.addedEpochSec DESC LIMIT :limit",
     )
     suspend fun inGenre(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
+
+    /** TMDB's id for a film, when the match was sure. */
+    @Query("SELECT tmdbId FROM movie_genres WHERE accountId = :accountId AND streamId = :streamId AND tmdbId > 0")
+    suspend fun tmdbId(accountId: String, streamId: Long): Long?
+
+    /** The films TMDB's [tmdbId] was surely matched to (every copy). */
+    @Query("SELECT streamId FROM movie_genres WHERE accountId = :accountId AND tmdbId = :tmdbId")
+    suspend fun streamsWithTmdbId(accountId: String, tmdbId: Long): List<Long>
 
     /** The distinct genre sets found so far: which genres have films. */
     @Query("SELECT DISTINCT genres FROM movie_genres WHERE accountId = :accountId AND genres != ''")

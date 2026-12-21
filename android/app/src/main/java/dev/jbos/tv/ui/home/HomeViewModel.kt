@@ -217,7 +217,7 @@ class HomeViewModel(
                 is ContinueItem.LiveChannel -> repo.forgetLastChannel()
                 is ContinueItem.MovieItem -> {
                     library.clearPosition(item.movie.id)
-                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year)
+                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
                 }
                 is ContinueItem.SeriesItem -> {
                     library.clearSeriesProgress(item.series.id)

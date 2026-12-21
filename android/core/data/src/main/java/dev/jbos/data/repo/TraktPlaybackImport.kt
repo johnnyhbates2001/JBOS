@@ -61,7 +61,7 @@ class TraktPlaybackImport(
         val movie = p.movie
         val show = p.show
         return when {
-            movie != null -> importMovie(p, movie.title, movie.year)
+            movie != null -> importMovie(p, movie.title, movie.year, movie.ids.tmdb)
             show != null && p.season != null && p.number != null -> {
                 val key = show.ids.trakt ?: return false
                 if (!shows.add(key)) return false
@@ -71,10 +71,12 @@ class TraktPlaybackImport(
         }
     }
 
-    private suspend fun importMovie(p: TraktPlayback, title: String, year: Int?): Boolean {
-        val hits = catalog.search(TitleDedupe.plainTitle(title)).movies
-        val found = TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })
-            ?.let { hits[it] } ?: return false.also { JbosLog.i(TAG, "No sure match here for a film paused on Trakt") }
+    private suspend fun importMovie(p: TraktPlayback, title: String, year: Int?, tmdbId: Long?): Boolean {
+        // By TMDB id when the provider's copy was matched there; else by title and year.
+        val found = tmdbId?.let { catalog.moviesWithTmdbId(it).firstOrNull() } ?: run {
+            val hits = catalog.search(TitleDedupe.plainTitle(title)).movies
+            TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })?.let { hits[it] }
+        } ?: return false.also { JbosLog.i(TAG, "No sure match here for a film paused on Trakt") }
         // A resume point on any copy of the film is the one to compare with (and update).
         val copies = catalog.movieVersions(found.id).map { it.movie.id }.ifEmpty { listOf(found.id) }
         val saved = library.movieSavedAt(copies)

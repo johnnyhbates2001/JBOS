@@ -234,6 +234,10 @@ data class GuideFeedChannelEntity(
 /**
  * A film's genres from TMDB (TODO 43), stored as [dev.jbos.domain.rules.Genre.encode] gives them:
  * "|ACTION|COMEDY|", or "" when TMDB has no match (so it isn't looked up again).
+ *
+ * [tmdbId] is TMDB's id for the film when the match is sure (same title and year), for finding
+ * it on Trakt (TODO 26); 0 when it isn't sure; null for rows from before ids were kept, which
+ * are looked up again. [popularity] is TMDB's score, for sorting by popularity.
  */
 @Entity(tableName = "movie_genres", primaryKeys = ["accountId", "streamId"])
 data class MovieGenreEntity(
@@ -241,4 +245,6 @@ data class MovieGenreEntity(
     val streamId: Long,
     val genres: String,
     val checkedAtEpochMs: Long,
+    val tmdbId: Long? = null,
+    val popularity: Double? = null,
 )

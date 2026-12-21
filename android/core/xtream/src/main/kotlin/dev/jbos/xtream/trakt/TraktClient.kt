@@ -164,6 +164,13 @@ class TraktClient(
         }
     }
 
+    /** The film ([type] "movie") or show ("show") with TMDB id [tmdbId], or null. */
+    suspend fun byTmdbId(type: String, tmdbId: Long): TraktTitle? {
+        val url = "$apiUrl/search/tmdb/$tmdbId".toHttpUrl().newBuilder().addQueryParameter("type", type).build()
+        return (get(url.toString(), token = null) as? JsonArray).orEmpty()
+            .firstNotNullOfOrNull { hit -> (hit as? JsonObject)?.obj(type)?.let(::title) }
+    }
+
     // ---- Watching ----
 
     /** Reports playback starting, pausing or stopping at [progress] percent. */
