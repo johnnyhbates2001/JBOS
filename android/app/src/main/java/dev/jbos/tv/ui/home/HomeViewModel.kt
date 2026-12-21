@@ -193,6 +193,8 @@ class HomeViewModel(
         viewModelScope.launch { recentMoviesOrNull.first { it != null }; JbosLog.i(TAG, "Recent films ready at ${since()} ms") }
         viewModelScope.launch { ready.first { it }; JbosLog.i(TAG, "Home ready at ${since()} ms after the app started") }
         // Once the page is up (so it never slows it down) and online.
+        // Titles saved before they had keys get them, once (database version 13).
+        viewModelScope.launch { ready.first { it }; runCatching { repo.keyTitles() } }
         traktImport?.let { import -> viewModelScope.launch { ready.first { it }; online.first { it }; import.run(); traktRecs?.refresh() } }
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
         // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.

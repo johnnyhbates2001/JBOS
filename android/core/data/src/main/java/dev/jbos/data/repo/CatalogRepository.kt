@@ -1,5 +1,7 @@
 package dev.jbos.data.repo
 
+import androidx.room.withTransaction
+import dev.jbos.data.db.IdAndName
 import dev.jbos.data.db.JbosDatabase
 import dev.jbos.data.db.SeriesEpisodeCountEntity
 import dev.jbos.data.db.SeriesToCheck
@@ -44,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -297,6 +300,39 @@ class CatalogRepository(
             ).also {
                 JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms")
             }
+        }
+    }
+
+    /**
+     * Films whose title contains [query], one per title, in the categories the user shows: what
+     * [search] finds among films, without searching channels, shows and the guide too. For
+     * matching titles from elsewhere (Trakt), which runs in the background.
+     */
+    suspend fun searchMovies(query: String, limit: Int = SEARCH_LIMIT): List<Movie> {
+        val q = TitleNormalizer.normalize(query)
+        if (q.length < 2) return emptyList()
+        val id = accounts.currentCredentials().accountId
+        val visible = visibleCategoryIds(ContentType.MOVIE)
+        val r = rules(id, ContentType.MOVIE).first()
+        val picks = settings.movieVersionPicks(id).first()
+        val rows = db.searchDao().movies(id, "%$q%", "$q%", "% $q%", limit * 4)
+        return withContext(Dispatchers.Default) {
+            CopyPicker.onePerTitle(rows.filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }, r, picks) { it.posterUrl != null }
+                .map { it.renamed(r) }.take(limit)
+        }
+    }
+
+    /** Shows whose title contains [query], one per title: [searchMovies] for shows. */
+    suspend fun searchSeries(query: String, limit: Int = SEARCH_LIMIT): List<Series> {
+        val q = TitleNormalizer.normalize(query)
+        if (q.length < 2) return emptyList()
+        val id = accounts.currentCredentials().accountId
+        val visible = visibleCategoryIds(ContentType.SERIES)
+        val r = rules(id, ContentType.SERIES).first()
+        val rows = db.seriesDao().search(id, "%$q%", "$q%", "% $q%", limit * 4)
+        return withContext(Dispatchers.Default) {
+            CopyPicker.onePerTitle(rows.filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }, r) { it.posterUrl != null }
+                .map { it.renamed(r) }.take(limit)
         }
     }
 
@@ -563,7 +599,10 @@ class CatalogRepository(
         val cats = visibleCats.associateBy { it.id }
         val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
         val r = rules(id, ContentType.MOVIE).first()
-        val copies = db.vodStreamDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+        // By the stored key when the row has one (and it is still what the key would be), else by name.
+        val candidates = if (self.titleKey == key) db.vodStreamDao().findByTitleKey(id, key, VERSION_CANDIDATES)
+        else db.vodStreamDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+        val copies = candidates
             .filter { it.streamId == streamId || (TitleDedupe.key(it.name) == key && (it.categoryId == null || it.categoryId in cats)) }
             // Only copies in languages the user shows (TODO 48).
             .filter { it.streamId == streamId || !CopyPicker.isLanguageHidden(it.name, r) }
@@ -591,7 +630,9 @@ class CatalogRepository(
         val cats = visibleCats.associateBy { it.id }
         val catOrder = visibleCats.withIndex().associate { (i, c) -> c.id to i }
         val r = rules(id, ContentType.SERIES).first()
-        val copies = db.seriesDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+        val candidates = if (self.titleKey == key) db.seriesDao().findByTitleKey(id, key, VERSION_CANDIDATES)
+        else db.seriesDao().findByNormalizedName(id, "%$key%", VERSION_CANDIDATES)
+        val copies = candidates
             .filter { it.seriesId == seriesId || (TitleDedupe.key(it.name) == key && (it.categoryId == null || it.categoryId in cats)) }
             .filter { it.seriesId == seriesId || !CopyPicker.isLanguageHidden(it.name, r) }
             .let { if (it.none { c -> c.seriesId == seriesId }) listOf(self) + it else it }
@@ -603,6 +644,29 @@ class CatalogRepository(
                 categoryName = row.categoryId?.let { cats[it]?.name },
             )
         }
+    }
+
+    /**
+     * Keys the films and shows saved before titles had keys (database version 13), a batch at a
+     * time with a pause between, so the screens being browsed keep the database. Does nothing
+     * once every row has its key; a sync keys the rows it writes.
+     */
+    suspend fun keyTitles() {
+        val id = accounts.currentCredentials().accountId
+        val started = System.nanoTime()
+        var keyed = 0
+        suspend fun keyAll(next: suspend () -> List<IdAndName>, save: suspend (Long, String) -> Unit) {
+            while (true) {
+                val batch = next().ifEmpty { return }
+                val keys = withContext(Dispatchers.Default) { batch.map { it.id to TitleDedupe.key(it.name) } }
+                db.withTransaction { keys.forEach { (rowId, key) -> save(rowId, key) } }
+                keyed += batch.size
+                delay(KEY_PAUSE_MS)
+            }
+        }
+        keyAll({ db.vodStreamDao().unkeyed(id, KEY_BATCH) }) { rowId, key -> db.vodStreamDao().setTitleKey(id, rowId, key) }
+        keyAll({ db.seriesDao().unkeyed(id, KEY_BATCH) }) { rowId, key -> db.seriesDao().setTitleKey(id, rowId, key) }
+        if (keyed > 0) JbosLog.i(TAG, "Keyed $keyed titles in ${JbosLog.msSince(started)} ms")
     }
 
     /** The user picked [picked] among [versions]: the Movies grid shows that copy for the title from now on. */
@@ -1148,6 +1212,8 @@ class CatalogRepository(
         /** Most replays a sport search shows (a club plays 50 a season). */
         const val SPORT_SEARCH_LIMIT = 100
         const val VERSION_CANDIDATES = 50
+        const val KEY_BATCH = 2000
+        const val KEY_PAUSE_MS = 100L
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
         /** How far ahead "Coming up for you" looks. */

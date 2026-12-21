@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MovieGenreEntity::class,
         SeriesTmdbEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -190,7 +190,21 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+        /**
+         * 12 → 13: films' and shows' title keys, indexed, so a page finds the other copies of its
+         * title by lookup rather than by scanning every name. Existing rows start unkeyed: the next
+         * sync keys them, and CatalogRepository.keyTitles does so sooner.
+         */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `vod_streams` ADD COLUMN `titleKey` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_vod_streams_accountId_titleKey` ON `vod_streams` (`accountId`, `titleKey`)")
+                db.execSQL("ALTER TABLE `series` ADD COLUMN `titleKey` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_series_accountId_titleKey` ON `series` (`accountId`, `titleKey`)")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

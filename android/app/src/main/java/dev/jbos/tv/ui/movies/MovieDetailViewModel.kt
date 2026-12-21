@@ -61,13 +61,22 @@ class MovieDetailViewModel(
 
     fun load() {
         _state.update { it.copy(loading = true, error = null) }
+        val started = System.nanoTime()
+        // The catalog row first, so the page shows at once; the other copies and get_vod_info
+        // then arrive side by side, neither waiting for the other.
         viewModelScope.launch {
             val cached = runCatching { repo.movie(streamId) }.getOrNull()
-            val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())
-            _state.update { it.copy(movie = cached, versions = versions) }
+            if (cached != null) _state.update { it.copy(movie = it.movie ?: cached) }
+            dev.jbos.data.log.JbosLog.i(TAG, "Film from catalog in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
+            launch {
+                val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())
+                _state.update { it.copy(versions = versions) }
+                dev.jbos.data.log.JbosLog.i(TAG, "${versions.size} versions in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
+            }
             try {
                 val details = repo.movieDetails(streamId)
                 _state.update { it.copy(details = details, movie = details.movie, loading = false) }
+                dev.jbos.data.log.JbosLog.i(TAG, "Details in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = Format.error(e)) }
             }
@@ -79,6 +88,8 @@ class MovieDetailViewModel(
         val versions = _state.value.versions
         viewModelScope.launch { repo.pickMovieVersion(version.movie.id, versions) }
     }
+
+    private companion object { const val TAG = "MovieDetail" }
 
     /** Returns whether the movie is now a favourite. */
     fun toggleFavorite(): Boolean {

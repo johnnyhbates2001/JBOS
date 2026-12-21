@@ -166,14 +166,14 @@ class TraktPlaybackImport(
     /** The provider's film: by TMDB id when its copy was matched there, else by title and year. */
     private suspend fun findMovie(title: String, year: Int?, tmdbId: Long?): Movie? =
         tmdbId?.let { catalog.moviesWithTmdbId(it).firstOrNull() } ?: run {
-            val hits = catalog.search(TitleDedupe.plainTitle(title)).movies
+            val hits = catalog.searchMovies(TitleDedupe.plainTitle(title))
             TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })?.let { hits[it] }
         }
 
     /** The provider's show: by TMDB id when its copy was matched there, else by title and year. */
     private suspend fun findShow(title: String, year: Int?, tmdbId: Long?): Series? =
         tmdbId?.let { catalog.seriesWithTmdbId(it).firstOrNull() } ?: run {
-            val hits = catalog.search(TitleDedupe.plainTitle(title)).series
+            val hits = catalog.searchSeries(TitleDedupe.plainTitle(title))
             TraktMatch.pick(title, year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })?.let { hits[it] }
         }
 

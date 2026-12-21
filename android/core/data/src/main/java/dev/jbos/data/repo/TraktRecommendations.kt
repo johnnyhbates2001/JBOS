@@ -134,11 +134,11 @@ class TraktRecommendations(
                 if (searches++ >= MAX_SEARCHES) return@ifEmpty emptyList()
                 val plain = TitleDedupe.plainTitle(t.title)
                 if (type == ContentType.MOVIE) {
-                    val hits = catalog.search(plain).movies
+                    val hits = catalog.searchMovies(plain).also { kotlinx.coroutines.delay(SEARCH_PAUSE_MS) }
                     TraktMatch.pick(t.title, t.year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })
                         ?.let { hits[it] }?.let { found -> catalog.movieVersions(found.id).map { it.movie.id }.ifEmpty { listOf(found.id) } }.orEmpty()
                 } else {
-                    val hits = catalog.search(plain).series
+                    val hits = catalog.searchSeries(plain).also { kotlinx.coroutines.delay(SEARCH_PAUSE_MS) }
                     TraktMatch.pick(t.title, t.year, hits.map { it.name to (it.year ?: TitleNormalizer.extractYear(it.name)) })
                         ?.let { hits[it] }?.let { found -> catalog.seriesVersions(found.id).map { it.series.id }.ifEmpty { listOf(found.id) } }.orEmpty()
                 }
@@ -155,6 +155,8 @@ class TraktRecommendations(
         const val MAX_PICKS = 40
         /** Titles looked for by name (without a TMDB match) per list: each is a catalog search. */
         const val MAX_SEARCHES = 120
+        /** A breather after each of those searches, so the screens being browsed get the database and CPU. */
+        const val SEARCH_PAUSE_MS = 250L
         const val RELATED_SEEDS = 5
         const val LOVED_EACH = 10
     }
