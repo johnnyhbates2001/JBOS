@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
  */
 class JbosApp : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
-    /** WorkManager starts on first use with this (it also starts itself at launch). */
+    /** WorkManager starts on first use with this (its own start-up entry is removed in the manifest). */
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
     lateinit var container: AppContainer
