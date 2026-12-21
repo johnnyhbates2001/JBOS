@@ -20,6 +20,17 @@ object NameCleaner {
     }
 }
 
+/**
+ * Adult content: the provider's "FOR ADULTS" categories (films and live channels) are never shown,
+ * whatever the user's hide settings, and never listed to show again. "Adult Swim" is cartoons.
+ */
+object AdultContent {
+    private val words = Regex("""(?<![a-z0-9])(?:adults?|xxx|porn\w*|erotic\w*|erotik|18\s*\+|\+\s*18)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val adultSwim = Regex("""adult[\s_-]*swim""", RegexOption.IGNORE_CASE)
+
+    fun isAdultCategory(name: String): Boolean = words.containsMatchIn(name) && !adultSwim.containsMatchIn(name)
+}
+
 object CategoryFilter {
     /**
      * Hides categories by id, group, format or raw-name pattern, applies rename rules to the
@@ -39,6 +50,7 @@ object CategoryFilter {
     /** Hidden by its own id, its format ("ʰᵉᵛᶜ" copies), or its whole group (directly or by "show only"). */
     fun isHidden(category: Category, rules: CatalogRules): Boolean {
         if (category.id in rules.hiddenCategoryIds) return true
+        if (AdultContent.isAdultCategory(category.rawName)) return true
         if (rules.hiddenFormats.isNotEmpty() && CategoryFormats.of(category.rawName).any { it in rules.hiddenFormats }) return true
         if (rules.hiddenGroups.isEmpty() && rules.onlyGroups.isEmpty()) return false
         val group = CategoryGroups.groupOf(category.rawName) ?: return false

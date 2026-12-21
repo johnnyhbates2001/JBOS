@@ -31,6 +31,7 @@ import dev.jbos.domain.rules.QualityDedupe
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.SortOrder
 import dev.jbos.domain.rules.Sport
+import dev.jbos.domain.rules.AdultContent
 import dev.jbos.domain.rules.Sorting
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.ShowMarkers
@@ -141,9 +142,9 @@ class CatalogRepository(
                 CategoryFilter.apply(cats, r)
             }
 
-    /** Every provider category of [type] with no hide rules applied (for the category manager). */
+    /** Every provider category of [type] with no hide rules applied (for the category manager), except adult ones: those stay hidden. */
     fun allCategories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
-        db.categoryDao().observe(id, type.name).map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
+        db.categoryDao().observe(id, type.name).map { rows -> rows.map { it.toDomain() }.filterNot { AdultContent.isAdultCategory(it.rawName) } }.flowOn(Dispatchers.Default)
     }
 
     fun channels(categoryId: String): Flow<List<Channel>> = perLibrary(emptyList()) { id, lib ->
@@ -839,7 +840,8 @@ class CatalogRepository(
                             .distinctBy { it.vod.streamId }
                             .filter { (it.vod.categoryId == null || it.vod.categoryId in visible) }
                             .filter { row ->
-                                if (row.genres.isNullOrEmpty()) row.vod.categoryId in catIds else genre in Genre.decode(row.genres)
+                                if (row.genres.isNullOrEmpty()) row.vod.categoryId in catIds
+                                else genre in Genre.decode(row.genres) || (genre.byCategory && row.vod.categoryId in catIds)
                             }
                             .map { it.vod }
                             .let { list -> if (popular) list else list.sortedByDescending { it.addedEpochSec ?: 0L } }

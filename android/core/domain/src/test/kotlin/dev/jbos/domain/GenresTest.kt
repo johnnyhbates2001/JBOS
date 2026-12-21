@@ -1,5 +1,6 @@
 package dev.jbos.domain
 
+import dev.jbos.domain.rules.AdultContent
 import dev.jbos.domain.rules.Genre
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -15,13 +16,30 @@ class GenresTest {
         assertEquals(setOf(Genre.ACTION), movie("EN - ACTION"))
         assertEquals(setOf(Genre.KIDS), movie("ENGLISH KIDS"))
         assertEquals(setOf(Genre.DOCUMENTARY), movie("NETFLIX DOCU-SERIES"))
-        assertEquals(setOf(Genre.COMEDY), movie("NETFLIX STAND-UP COMEDY"))
+        assertEquals(setOf(Genre.COMEDY, Genre.STAGE), movie("NETFLIX STAND-UP COMEDY"))
         assertEquals(setOf(Genre.ANIMATION, Genre.COMEDY, Genre.SCIFI, Genre.ACTION), movie("HBO MAX (ADULT SWIM)", "Animation / Comedy / Sci-Fi & Fantasy / Action & Adventure"))
         // Translations.
         assertEquals(setOf(Genre.ANIMATION, Genre.COMEDY, Genre.CRIME), movie(null, "Animation, Komödie, Krimi"))
         // Sources and countries name no genre; whole words only.
         assertTrue(movie("NETFLIX MOVIES").isEmpty())
         assertTrue(movie("WARNER BROS").isEmpty())
+    }
+
+    @Test fun concertsAndStandUpHaveGenresOfTheirOwn() {
+        listOf("EN - CONCERTS", "NORDIC MUSIC", "NETFLIX MUSIC", "FR - MUSIQUE", "EN - MUSICAL")
+            .forEach { assertTrue(Genre.MUSIC in movie(it), it) }
+        listOf("NETFLIX STAND-UP COMEDY", "DISNEY+ STAND-UP COMEDY", "GR - GREEK THEATER", "QC - SPECTACLES")
+            .forEach { assertTrue(Genre.STAGE in movie(it), it) }
+        // Plain comedy isn't stand-up; the category decides for these kinds, not TMDB.
+        assertEquals(setOf(Genre.COMEDY), movie("EN - COMEDY"))
+        assertTrue(Genre.MUSIC.byCategory && Genre.STAGE.byCategory && !Genre.COMEDY.byCategory)
+    }
+
+    @Test fun adultCategoriesAreSpotted_adultSwimIsNot() {
+        listOf("FOR ADULTS", "XXX MOVIES", "Adult 18+", "EROTIC", "+18 CHANNELS")
+            .forEach { assertTrue(AdultContent.isAdultCategory(it), it) }
+        listOf("NETFLIX ADULT-SWIM", "DISNEY+ ADULT SWIM", "HBO MAX (ADULT SWIM)", "EN - DOCUMENTARIES", "UK| 4K SPORTS", "EN - ACTION")
+            .forEach { assertTrue(!AdultContent.isAdultCategory(it), it) }
     }
 
     @Test fun liveChannelsByNameThenCategory() {
@@ -48,7 +66,7 @@ class GenresTest {
         assertTrue(Category(id, ContentType.SERIES, "Comedy").isVirtual)
         assertNull(Genre.fromCategoryId("10"))
         assertTrue(Genre.isRecent(Genre.recentId(ContentType.MOVIE)))
-        assertEquals(12, Genre.forType(ContentType.SERIES).size)
+        assertEquals(14, Genre.forType(ContentType.SERIES).size)
         assertEquals(9, Genre.forType(ContentType.LIVE).size)
     }
 }
