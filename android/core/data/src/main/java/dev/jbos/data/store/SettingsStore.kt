@@ -1,6 +1,8 @@
 package dev.jbos.data.store
 
 import dev.jbos.domain.rules.HomeLayout
+import dev.jbos.domain.rules.Profile
+import dev.jbos.domain.rules.Profiles
 import dev.jbos.domain.rules.ShowMarkers
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -60,6 +62,8 @@ class SettingsStore(context: Context) {
     private fun pictureModeKey(scope: String) = stringPreferencesKey("picture_mode:$scope")
     private fun showMarkersKey(accountId: String, seriesId: Long) = stringPreferencesKey("show_markers:$accountId:$seriesId")
     private fun lastSyncKey(accountId: String) = longPreferencesKey("last_sync_ms:$accountId")
+    private fun profilesKey(accountId: String) = stringPreferencesKey("profiles:$accountId") // see Profiles.encode
+    private fun activeProfileKey(accountId: String) = longPreferencesKey("active_profile:$accountId")
 
     val liveFormat: Flow<LiveFormat> = dataStore.data.map { prefs ->
         prefs[liveFormatKey]?.let { runCatching { LiveFormat.valueOf(it) }.getOrNull() } ?: LiveFormat.TS
@@ -131,6 +135,35 @@ class SettingsStore(context: Context) {
     suspend fun setSubtitleSize(size: SubtitleSize) {
         dataStore.edit { it[subtitleSizeKey] = size.name }
     }
+
+    // ---- Profiles (TODO 10) ----
+
+    /** The account's profiles, Household first. */
+    fun profiles(accountId: String): Flow<List<Profile>> =
+        dataStore.data.map { Profiles.decode(it[profilesKey(accountId)]) }.distinctUntilChanged()
+
+    suspend fun updateProfiles(accountId: String, change: (List<Profile>) -> List<Profile>) {
+        dataStore.edit { it[profilesKey(accountId)] = Profiles.encode(change(Profiles.decode(it[profilesKey(accountId)]))) }
+    }
+
+    /** The profile in use, Household until another is picked. */
+    fun activeProfileId(accountId: String): Flow<Long> =
+        dataStore.data.map { it[activeProfileKey(accountId)] ?: Profile.HOUSEHOLD_ID }.distinctUntilChanged()
+
+    suspend fun setActiveProfile(accountId: String, profileId: Long) {
+        dataStore.edit { it[activeProfileKey(accountId)] = profileId }
+    }
+
+    /** Forgets a deleted profile's own settings: its last and recent channels and recent searches. */
+    suspend fun forgetLibrary(libraryId: String) {
+        dataStore.edit {
+            it.remove(lastChannelKey(libraryId))
+            it.remove(recentChannelsKey(libraryId))
+            it.remove(recentSearchesKey(libraryId))
+        }
+    }
+
+    // [accountId] in the next few is a profile's library id (Profiles.libraryId): each person has their own.
 
     /** The last live channel watched and when, for Continue watching; null when none or removed. */
     fun lastChannel(accountId: String): Flow<Pair<Long, Long>?> = dataStore.data.map { prefs ->

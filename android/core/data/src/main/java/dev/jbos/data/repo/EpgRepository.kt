@@ -292,12 +292,12 @@ class EpgRepository(
     private suspend fun visibleLiveCategoryIds(): List<String> =
         catalog.providerCategories(ContentType.LIVE).first().filterNot { it.isVirtual }.map { it.id }
 
-    /** Guide ids of channels in visible live categories and of favourite channels. */
+    /** Guide ids of channels in visible live categories, and of every profile's favourite and listed channels. */
     private suspend fun wantedChannelIds(accountId: String): Set<String> {
         val categoryIds = visibleLiveCategoryIds()
         val ids = HashSet<String>()
         categoryIds.chunked(SQL_CHUNK).forEach { ids += db.epgDao().epgIdsInCategories(accountId, it) }
-        db.favoriteDao().getChannels(accountId).mapNotNullTo(ids) { it.epgChannelId?.takeIf { id -> id.isNotBlank() } }
+        ids += db.favoriteDao().epgIdsOfAnyProfile(accountId)
         ids += db.channelListDao().epgIdsInLists(accountId)
         return ids
     }

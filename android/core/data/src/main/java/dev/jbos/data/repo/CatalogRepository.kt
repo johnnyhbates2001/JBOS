@@ -67,12 +67,22 @@ class CatalogRepository(
     private val db: JbosDatabase,
     private val accounts: AccountRepository,
     private val settings: SettingsStore,
+    /** Whose favourites and Continue watching to show (TODO 10); without it, the household's. */
+    private val profiles: ProfileRepository? = null,
 ) {
     /** Emits the current account id, or nothing useful until one is configured. */
     private val accountId: Flow<String?> = accounts.credentials.map { it?.accountId }
 
     private fun <T> perAccount(empty: T, block: (String) -> Flow<T>): Flow<T> =
         accountId.flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
+
+    private val library: Flow<Library?> = profiles?.library ?: accountId.map { id -> id?.let { Library(it, it) } }
+
+    /** Like [perAccount], also giving the current profile's library id ([Library.id]) for its own rows. */
+    private fun <T> perLibrary(empty: T, block: (String, String) -> Flow<T>): Flow<T> =
+        library.distinctUntilChanged().flatMapLatest { l -> if (l == null) flowOf(empty) else block(l.accountId, l.id) }
+
+    private suspend fun libraryId(): String = profiles?.currentLibrary()?.id ?: accounts.currentCredentials().accountId
 
     private fun rules(accountId: String, type: ContentType): Flow<CatalogRules> = settings.catalogRules(accountId, type)
 
@@ -84,18 +94,18 @@ class CatalogRepository(
      * Visible categories, after the user's hide rules and renames, with the virtual ones first.
      * Live: Favourites. Movies: Continue watching (when there is something to resume), then Favourites.
      */
-    fun categories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
+    fun categories(type: ContentType): Flow<List<Category>> = perLibrary(emptyList()) { id, lib ->
         // JBOS's genres (TODO 43), or the provider's own categories when the user prefers them.
         val provider = settings.providerCategories(id).flatMapLatest { useProvider ->
             if (useProvider) providerCategoriesOf(id, type) else genreCategories(id, type)
         }
         val hasResumable = when (type) {
-            ContentType.MOVIE -> db.playbackPositionDao().observeMovies(id, limit = 1).map { it.isNotEmpty() }
-            ContentType.SERIES -> db.seriesDao().observeInProgress(id, limit = 1).map { it.isNotEmpty() }
+            ContentType.MOVIE -> db.playbackPositionDao().observeMovies(id, lib, limit = 1).map { it.isNotEmpty() }
+            ContentType.SERIES -> db.seriesDao().observeInProgress(id, lib, limit = 1).map { it.isNotEmpty() }
             ContentType.LIVE -> flowOf(false)
         }
         // Live: the user's own channel lists, under Favourites.
-        val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(id) else flowOf(emptyList())
+        val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(lib) else flowOf(emptyList())
         combine(provider, hasResumable, lists) { cats, resumable, own ->
             buildList {
                 if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
@@ -127,17 +137,17 @@ class CatalogRepository(
         db.categoryDao().observe(id, type.name).map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
     }
 
-    fun channels(categoryId: String): Flow<List<Channel>> = perAccount(emptyList()) { id ->
+    fun channels(categoryId: String): Flow<List<Channel>> = perLibrary(emptyList()) { id, lib ->
         val r = rules(id, ContentType.LIVE)
         val listId = Category.channelListOf(categoryId)
         if (Genre.isGenreId(categoryId)) {
             genreChannels(id, categoryId)
         } else if (categoryId == Category.FAVORITES_ID) {
-            db.favoriteDao().observeChannels(id).toCatalog("favourite channels", r, { it.toDomain() }) { items, rules ->
+            db.favoriteDao().observeChannels(id, lib).toCatalog("favourite channels", r, { it.toDomain() }) { items, rules ->
                 items.map { it.renamed(rules) }
             }
         } else if (listId != null) {
-            db.channelListDao().observeChannels(id, listId).toCatalog("list channels", r, { it.toDomain() }) { items, rules ->
+            db.channelListDao().observeChannels(id, lib, listId).toCatalog("list channels", r, { it.toDomain() }) { items, rules ->
                 items.map { it.renamed(rules) }
             }
         } else {
@@ -147,17 +157,17 @@ class CatalogRepository(
         }
     }
 
-    fun movies(categoryId: String): Flow<List<Movie>> = perAccount(emptyList()) { id ->
+    fun movies(categoryId: String): Flow<List<Movie>> = perLibrary(emptyList()) { id, lib ->
         val r = rules(id, ContentType.MOVIE)
-        if (Genre.isGenreId(categoryId)) return@perAccount genreMovies(id, categoryId)
+        if (Genre.isGenreId(categoryId)) return@perLibrary genreMovies(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 // A film favourited in two copies shows once: the first one favourited.
-                db.favoriteDao().observeMovies(id).toCatalog("favourite movies", r, { it.toDomain() }) { items, rules ->
+                db.favoriteDao().observeMovies(id, lib).toCatalog("favourite movies", r, { it.toDomain() }) { items, rules ->
                     TitleDedupe.distinct(items.asSequence()).toList().sortedForFavourites(rules).map { it.renamed(rules) }
                 }
             Category.CONTINUE_WATCHING_ID ->
-                db.playbackPositionDao().observeMovies(id, CONTINUE_WATCHING_LIMIT)
+                db.playbackPositionDao().observeMovies(id, lib, CONTINUE_WATCHING_LIMIT)
                     .toCatalog("movies to continue", r, { it.vod.toDomain() }) { items, rules ->
                         TitleDedupe.distinct(items.asSequence()).map { it.renamed(rules) }.toList()
                     }
@@ -172,17 +182,17 @@ class CatalogRepository(
         }
     }
 
-    fun series(categoryId: String): Flow<List<Series>> = perAccount(emptyList()) { id ->
+    fun series(categoryId: String): Flow<List<Series>> = perLibrary(emptyList()) { id, lib ->
         val r = rules(id, ContentType.SERIES)
         val dao = db.seriesDao()
-        if (Genre.isGenreId(categoryId)) return@perAccount genreSeries(id, categoryId)
+        if (Genre.isGenreId(categoryId)) return@perLibrary genreSeries(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
-                dao.observeFavorites(id).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
+                dao.observeFavorites(id, lib).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
                     TitleDedupe.distinct(items.asSequence()).toList().sortedForFavourites(rules).map { it.renamed(rules) }
                 }
             Category.CONTINUE_WATCHING_ID ->
-                dao.observeInProgress(id, CONTINUE_WATCHING_LIMIT)
+                dao.observeInProgress(id, lib, CONTINUE_WATCHING_LIMIT)
                     .toCatalog("series to continue", r, { it.toDomain() }) { items, rules ->
                         TitleDedupe.distinct(items.asSequence()).map { it.renamed(rules) }.toList()
                     }
@@ -286,7 +296,7 @@ class CatalogRepository(
         val rows = db.epgDao().searchTitles(id, "%$q%", now, now + withinMs, limit * 4)
         if (rows.isEmpty()) return emptyList()
         val visible = visibleCategoryIds(ContentType.LIVE)
-        val favourites = db.favoriteDao().observeIds(id, ContentType.LIVE.name).first().toSet()
+        val favourites = db.favoriteDao().observeIds(libraryId(), ContentType.LIVE.name).first().toSet()
         val r = rules(id, ContentType.LIVE).first()
         val channelFor = db.epgDao().channelsForGuideIds(id, rows.map { it.channelId }.distinct())
             .filter { it.streamId in favourites || it.categoryId == null || it.categoryId in visible }
@@ -330,12 +340,12 @@ class CatalogRepository(
      * Continue watching for the home page, newest first: the last live channel, unfinished movies
      * and series in progress.
      */
-    fun continueWatching(limit: Int = CONTINUE_WATCHING_LIMIT): Flow<List<ContinueItem>> = perAccount(emptyList()) { id ->
-        val lastChannel = settings.lastChannel(id).map { last ->
+    fun continueWatching(limit: Int = CONTINUE_WATCHING_LIMIT): Flow<List<ContinueItem>> = perLibrary(emptyList()) { id, lib ->
+        val lastChannel = settings.lastChannel(lib).map { last ->
             last?.let { (channelId, at) -> db.liveStreamDao().get(id, channelId)?.let { ContinueItem.LiveChannel(it.toDomain(), at) } }
         }
-        val movies = db.playbackPositionDao().observeMovies(id, limit)
-        val series = combine(db.seriesDao().observeInProgress(id, limit), db.seriesProgressDao().observeAll(id)) { list, progress ->
+        val movies = db.playbackPositionDao().observeMovies(id, lib, limit)
+        val series = combine(db.seriesDao().observeInProgress(id, lib, limit), db.seriesProgressDao().observeAll(lib)) { list, progress ->
             val byId = progress.associateBy { it.seriesId }
             list.mapNotNull { s -> byId[s.seriesId]?.let { p -> ContinueItem.SeriesItem(s.toDomain(), p.toDomain(), p.updatedAtEpochMs) } }
         }
@@ -354,17 +364,17 @@ class CatalogRepository(
      * The recently watched channels after the latest one (which Continue watching shows),
      * newest first.
      */
-    fun recentChannels(): Flow<List<Channel>> = perAccount(emptyList()) { id ->
-        combine(settings.recentChannels(id), settings.lastChannel(id), rules(id, ContentType.LIVE)) { recent, last, r ->
+    fun recentChannels(): Flow<List<Channel>> = perLibrary(emptyList()) { id, lib ->
+        combine(settings.recentChannels(lib), settings.lastChannel(lib), rules(id, ContentType.LIVE)) { recent, last, r ->
             // While the latest channel is on Continue watching, it isn't repeated here.
             recent.filter { it != last?.first }.mapNotNull { db.liveStreamDao().get(id, it)?.toDomain()?.renamed(r) }
         }.flowOn(Dispatchers.Default)
     }
 
-    suspend fun removeRecentChannel(channelId: Long) = settings.removeRecentChannel(accounts.currentCredentials().accountId, channelId)
+    suspend fun removeRecentChannel(channelId: Long) = settings.removeRecentChannel(libraryId(), channelId)
 
     /** Remembers the live channel just tuned, for Continue watching. */
-    suspend fun setLastChannel(channelId: Long) = settings.setLastChannel(accounts.currentCredentials().accountId, channelId)
+    suspend fun setLastChannel(channelId: Long) = settings.setLastChannel(libraryId(), channelId)
 
     /** What has been learned about a show's intro and credits. */
     suspend fun showMarkers(seriesId: Long): ShowMarkers = settings.showMarkers(accounts.currentCredentials().accountId, seriesId)
@@ -381,11 +391,11 @@ class CatalogRepository(
         if (channelId == null) "vod" else "live:${accounts.currentCredentials().accountId}:$channelId"
 
     /** The live channel watched last, if any. */
-    suspend fun lastChannelId(): Long? = settings.lastChannel(accounts.currentCredentials().accountId).first()?.first
+    suspend fun lastChannelId(): Long? = settings.lastChannel(libraryId()).first()?.first
 
     /** Removes the last channel from Continue watching (and from the recent channels, so it doesn't just move there). */
     suspend fun forgetLastChannel() {
-        val id = accounts.currentCredentials().accountId
+        val id = libraryId()
         settings.lastChannel(id).first()?.first?.let { settings.removeRecentChannel(id, it) }
         settings.setLastChannel(id, null)
     }
@@ -407,8 +417,8 @@ class CatalogRepository(
     // ---------- New episodes ----------
 
     /** Series with more episodes than when the user last opened them. */
-    fun seriesWithNewEpisodes(): Flow<List<Series>> = perAccount(emptyList()) { id ->
-        combine(db.seriesEpisodeCountDao().observeWithNew(id), rules(id, ContentType.SERIES)) { rows, r ->
+    fun seriesWithNewEpisodes(): Flow<List<Series>> = perLibrary(emptyList()) { id, lib ->
+        combine(db.seriesEpisodeCountDao().observeWithNew(id, lib), rules(id, ContentType.SERIES)) { rows, r ->
             rows.map { it.toDomain().renamed(r) }
         }.flowOn(Dispatchers.Default)
     }
@@ -470,11 +480,11 @@ class CatalogRepository(
         }.flowOn(Dispatchers.Default)
     }
 
-    fun recentSearches(): Flow<List<String>> = perAccount(emptyList()) { settings.recentSearches(it) }
+    fun recentSearches(): Flow<List<String>> = perLibrary(emptyList()) { _, lib -> settings.recentSearches(lib) }
 
-    suspend fun addRecentSearch(query: String) = settings.addRecentSearch(accounts.currentCredentials().accountId, query)
+    suspend fun addRecentSearch(query: String) = settings.addRecentSearch(libraryId(), query)
 
-    suspend fun clearRecentSearches() = settings.clearRecentSearches(accounts.currentCredentials().accountId)
+    suspend fun clearRecentSearches() = settings.clearRecentSearches(libraryId())
 
     private suspend fun visibleCategoryIds(type: ContentType): Set<String> =
         providerCategories(type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
@@ -493,7 +503,8 @@ class CatalogRepository(
         val listId = Category.channelListOf(categoryId)
         if (Genre.isGenreId(categoryId)) return channels(categoryId).first()
         return if (categoryId == Category.FAVORITES_ID || listId != null) {
-            val rows = if (listId != null) db.channelListDao().getChannels(id, listId) else db.favoriteDao().getChannels(id)
+            val lib = libraryId()
+            val rows = if (listId != null) db.channelListDao().getChannels(id, lib, listId) else db.favoriteDao().getChannels(id, lib)
             withContext(Dispatchers.Default) { rows.map { it.toDomain().renamed(r) } }
         } else {
             val rows = db.liveStreamDao().getByCategory(id, categoryId)

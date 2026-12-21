@@ -84,6 +84,9 @@ fun seededContainer(): AppContainer = runBlocking {
     container.settingsStore.removeRecentChannel(acc, null)
     container.settingsStore.updateHomeLayout(acc) { dev.jbos.domain.rules.HomeLayout.DEFAULT }
     container.settingsStore.setFollows(acc, emptyList())
+    // Only the household profile, in use (TODO 10).
+    container.settingsStore.updateProfiles(acc) { listOf(dev.jbos.domain.rules.Profile.HOUSEHOLD) }
+    container.settingsStore.setActiveProfile(acc, dev.jbos.domain.rules.Profile.HOUSEHOLD_ID)
     // Hidden categories are kept in DataStore too: show every seeded one again.
     listOf("LIVE" to "1", "LIVE" to "2", "LIVE" to "3", "MOVIE" to "10", "MOVIE" to "11", "SERIES" to "20").forEach { (type, id) ->
         container.catalogRepository.setCategoryHidden(dev.jbos.domain.ContentType.valueOf(type), id, false)

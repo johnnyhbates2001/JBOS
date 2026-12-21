@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -39,6 +40,9 @@ import dev.jbos.tv.ui.movies.PosterBrowserScreen
 import dev.jbos.tv.ui.nav.PlayerKind
 import dev.jbos.tv.ui.nav.PlayerRoute
 import dev.jbos.tv.ui.search.SearchScreen
+import dev.jbos.tv.ui.profiles.ProfileChip
+import dev.jbos.tv.ui.profiles.ProfilePickerDialog
+import dev.jbos.tv.ui.profiles.ProfilesViewModel
 import dev.jbos.tv.ui.settings.SettingsScreen
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosType
@@ -89,6 +93,10 @@ fun AppShell(
     var contentHasFocus by remember { mutableStateOf(false) }
     val contentEntry = rememberEntryFocus()
     val railFocus = { railRequesters[vm.selected.ordinal] }
+    val profilesVm = jbosViewModel { ProfilesViewModel(profileRepository) }
+    val profiles by profilesVm.profiles.collectAsStateWithLifecycle()
+    val activeProfile by profilesVm.active.collectAsStateWithLifecycle()
+    var pickingProfile by remember { mutableStateOf(false) }
 
     // The shell's visibility (RESUMED) drives focus decisions, so they also run on every return
     // from the player or a detail screen, however Navigation keeps it composed during transitions.
@@ -131,6 +139,8 @@ fun AppShell(
                     onClickEntry = { contentEntry.tryFocus() },
                     contentEntry = { contentEntry.orDefault() },
                     footer = { Clock() },
+                    // Who is watching (TODO 10): Up from the top section, then OK.
+                    header = { expanded -> ProfileChip(activeProfile, expanded, onClick = { pickingProfile = true }) },
                 )
                 Box(
                     Modifier
@@ -146,6 +156,14 @@ fun AppShell(
                         beforeLeave = { vm.requestRestoreOnReturn() },
                     )
                     SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch)
+
+                    if (pickingProfile) {
+                        ProfilePickerDialog(
+                            profiles, activeProfile,
+                            onPick = { profilesVm.switchTo(it); pickingProfile = false },
+                            onDismiss = { pickingProfile = false },
+                        )
+                    }
 
                     // Safety net: if a section couldn't restore focus after we came back, use the rail.
                     LaunchedEffect(vm.resumeCount) {

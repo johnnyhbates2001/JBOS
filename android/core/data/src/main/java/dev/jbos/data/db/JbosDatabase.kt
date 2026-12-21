@@ -49,6 +49,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun channelListDao(): ChannelListDao
     abstract fun seriesEpisodeCountDao(): SeriesEpisodeCountDao
     abstract fun movieGenreDao(): MovieGenreDao
+    abstract fun profileDao(): ProfileDao
 
     companion object {
         /** 1 → 2: series catalog and series progress (new tables only; existing data is kept). */

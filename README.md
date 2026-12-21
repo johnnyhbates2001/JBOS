@@ -160,6 +160,12 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Favourites stay in the order you add them. Inside Favourites, hold OK (or press ☰) for
   **Move**, then use the arrows and press OK to place it, or **Remove**. The order applies to
   the guide, Live now and zapping.
+- **Profiles.** Each person can have their own favourites, channel lists, Continue watching,
+  watched ticks, recent channels and recent searches. The chip at the top of the side rail
+  shows who is watching: Up from Home, then OK, opens **Who's watching?**. **Household** is
+  always there and has everything saved before profiles existed. Add, rename, recolour or
+  delete people in **Settings → Profiles** (no PINs). The catalog, hidden categories, the
+  guide and picture and subtitle settings are shared. The app opens on the profile used last.
 - **Continue watching.** Movies remember where you stopped, from 1 minute in until 95 %
   watched. They appear on the home page and in a "Continue watching" category, with a
   progress bar and the time left. The detail screen offers **Resume** and **Play from

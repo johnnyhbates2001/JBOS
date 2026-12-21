@@ -31,22 +31,33 @@ import kotlinx.coroutines.flow.map
 class LibraryRepository(
     private val db: JbosDatabase,
     private val accounts: AccountRepository,
+    /** Whose library this is (TODO 10); without it everything is the household's. */
+    private val profiles: ProfileRepository? = null,
 ) {
     private fun <T> perAccount(empty: T, block: (String) -> Flow<T>): Flow<T> =
         accounts.credentials.map { it?.accountId }.distinctUntilChanged()
             .flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
 
+    private val libraryIds: Flow<String?> =
+        profiles?.library?.map { it?.id } ?: accounts.credentials.map { it?.accountId }
+
+    /** Like [perAccount], with the current profile's library id: its own favourites, lists and progress. */
+    private fun <T> perLibrary(empty: T, block: (String) -> Flow<T>): Flow<T> =
+        libraryIds.distinctUntilChanged().flatMapLatest { id -> if (id == null) flowOf(empty) else block(id) }
+
     private suspend fun accountId() = accounts.currentCredentials().accountId
+
+    private suspend fun libraryId() = profiles?.currentLibrary()?.id ?: accountId()
 
     // ---- Favourites ----
 
     /** Ids of favourite channels or movies, for drawing stars in lists. */
-    fun favoriteIds(type: ContentType): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+    fun favoriteIds(type: ContentType): Flow<Set<Long>> = perLibrary(emptySet()) { id ->
         db.favoriteDao().observeIds(id, type.name).map { it.toSet() }
     }
 
     suspend fun setFavorite(type: ContentType, contentId: Long, favorite: Boolean) {
-        val id = accountId()
+        val id = libraryId()
         if (favorite) {
             val dao = db.favoriteDao()
             if (dao.exists(id, type.name, contentId)) return
@@ -67,7 +78,7 @@ class LibraryRepository(
         val to = (from + delta).coerceIn(0, order.lastIndex)
         if (to == from) return false
         val updated = order.toMutableList().apply { add(to, removeAt(from)) }
-        val id = accountId()
+        val id = libraryId()
         db.withTransaction {
             updated.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
         }
@@ -77,23 +88,23 @@ class LibraryRepository(
     // ---- The user's own channel lists ----
 
     /** The user's channel lists, in their order. */
-    fun channelLists(): Flow<List<ChannelList>> = perAccount(emptyList()) { id ->
+    fun channelLists(): Flow<List<ChannelList>> = perLibrary(emptyList()) { id ->
         db.channelListDao().observeLists(id).map { rows -> rows.map { ChannelList(it.listId, it.name, it.channelCount) } }
     }
 
     /** Creates a list at the end; returns its id. */
     suspend fun createChannelList(name: String): Long {
-        val id = accountId()
+        val id = libraryId()
         val dao = db.channelListDao()
         val listId = dao.insertList(ChannelListEntity(accountId = id, name = name.trim(), sortIndex = dao.getLists(id).size))
         JbosLog.i(TAG, "Channel list $listId created")
         return listId
     }
 
-    suspend fun renameChannelList(listId: Long, name: String) = db.channelListDao().rename(accountId(), listId, name.trim())
+    suspend fun renameChannelList(listId: Long, name: String) = db.channelListDao().rename(libraryId(), listId, name.trim())
 
     suspend fun deleteChannelList(listId: Long) {
-        val id = accountId()
+        val id = libraryId()
         db.withTransaction {
             db.channelListDao().deleteItems(id, listId)
             db.channelListDao().deleteList(id, listId)
@@ -103,7 +114,7 @@ class LibraryRepository(
 
     /** Moves list [listId] by [delta] places (−1 = up). */
     suspend fun moveChannelList(listId: Long, delta: Int): Boolean {
-        val id = accountId()
+        val id = libraryId()
         val dao = db.channelListDao()
         val order = dao.getLists(id).map { it.listId }
         val from = order.indexOf(listId)
@@ -115,11 +126,11 @@ class LibraryRepository(
     }
 
     /** The lists [streamId] is in. */
-    suspend fun listsContaining(streamId: Long): Set<Long> = db.channelListDao().listsContaining(accountId(), streamId).toSet()
+    suspend fun listsContaining(streamId: Long): Set<Long> = db.channelListDao().listsContaining(libraryId(), streamId).toSet()
 
     /** Adds [streamId] to the end of list [listId], or removes it. */
     suspend fun setInChannelList(listId: Long, streamId: Long, inList: Boolean) {
-        val id = accountId()
+        val id = libraryId()
         val dao = db.channelListDao()
         if (inList) dao.insertItem(ChannelListItemEntity(listId, id, streamId, dao.nextItemIndex(listId)))
         else dao.deleteItem(id, listId, streamId)
@@ -140,13 +151,13 @@ class LibraryRepository(
     // ---- Resume points (movies) ----
 
     /** Saved resume points for movies, by movie id. */
-    fun resumePoints(): Flow<Map<Long, ResumePoint>> = perAccount(emptyMap()) { id ->
+    fun resumePoints(): Flow<Map<Long, ResumePoint>> = perLibrary(emptyMap()) { id ->
         db.playbackPositionDao().observeAll(id, ContentType.MOVIE.name)
             .map { rows -> rows.associate { it.contentId to ResumePoint(it.positionMs, it.durationMs) } }
     }
 
     suspend fun resumePoint(movieId: Long): ResumePoint? =
-        db.playbackPositionDao().get(accountId(), ContentType.MOVIE.name, movieId)
+        db.playbackPositionDao().get(libraryId(), ContentType.MOVIE.name, movieId)
             ?.let { ResumePoint(it.positionMs, it.durationMs) }
 
     /**
@@ -154,7 +165,7 @@ class LibraryRepository(
      * and near the end the movie counts as watched: both clear the resume point instead.
      */
     suspend fun savePosition(movieId: Long, positionMs: Long, durationMs: Long) {
-        val id = accountId()
+        val id = libraryId()
         val dao = db.playbackPositionDao()
         if (!isResumable(positionMs, durationMs)) {
             dao.delete(id, ContentType.MOVIE.name, movieId)
@@ -164,23 +175,23 @@ class LibraryRepository(
     }
 
     suspend fun clearPosition(movieId: Long) {
-        db.playbackPositionDao().delete(accountId(), ContentType.MOVIE.name, movieId)
+        db.playbackPositionDao().delete(libraryId(), ContentType.MOVIE.name, movieId)
     }
 
     // ---- Series: per-episode resume points, and where the user is in each series ----
 
     /** Resume points for episodes, by episode id. */
-    fun episodeResumePoints(): Flow<Map<Long, ResumePoint>> = perAccount(emptyMap()) { id ->
+    fun episodeResumePoints(): Flow<Map<Long, ResumePoint>> = perLibrary(emptyMap()) { id ->
         db.playbackPositionDao().observeAll(id, EPISODE)
             .map { rows -> rows.associate { it.contentId to ResumePoint(it.positionMs, it.durationMs) } }
     }
 
     /** The last episode played in each series, by series id. */
-    fun seriesProgress(): Flow<Map<Long, SeriesProgress>> = perAccount(emptyMap()) { id ->
+    fun seriesProgress(): Flow<Map<Long, SeriesProgress>> = perLibrary(emptyMap()) { id ->
         db.seriesProgressDao().observeAll(id).map { rows -> rows.associate { it.seriesId to it.toDomain() } }
     }
 
-    fun seriesProgress(seriesId: Long): Flow<SeriesProgress?> = perAccount(null) { id ->
+    fun seriesProgress(seriesId: Long): Flow<SeriesProgress?> = perLibrary(null) { id ->
         db.seriesProgressDao().observe(id, seriesId).map { it?.toDomain() }
     }
 
@@ -189,7 +200,7 @@ class LibraryRepository(
      * watched to the end, so "Continue" can offer the next one.
      */
     suspend fun saveEpisodePosition(episode: Episode, positionMs: Long, durationMs: Long) {
-        val id = accountId()
+        val id = libraryId()
         val positions = db.playbackPositionDao()
         if (isResumable(positionMs, durationMs)) {
             positions.upsert(PlaybackPositionEntity(id, EPISODE, episode.id, positionMs, durationMs, System.currentTimeMillis()))
@@ -239,13 +250,13 @@ class LibraryRepository(
     suspend fun clearChannelFailure(streamId: Long) = db.channelFailureDao().delete(accountId(), streamId)
 
     /** Ids of the episodes the user has watched, for the ✓ in episode lists. */
-    fun watchedEpisodeIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
+    fun watchedEpisodeIds(): Flow<Set<Long>> = perLibrary(emptySet()) { id ->
         db.watchedEpisodeDao().observeIds(id).map { it.toSet() }
     }
 
     /** Ticks or unticks [episode] by hand. Either way its resume point goes, so it starts from the beginning. */
     suspend fun setEpisodeWatched(episode: Episode, watched: Boolean) {
-        val id = accountId()
+        val id = libraryId()
         db.playbackPositionDao().delete(id, EPISODE, episode.id)
         if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
         else db.watchedEpisodeDao().delete(id, episode.id)
@@ -253,7 +264,7 @@ class LibraryRepository(
 
     /** Removes a series from "Continue watching". */
     suspend fun clearSeriesProgress(seriesId: Long) {
-        db.seriesProgressDao().delete(accountId(), seriesId)
+        db.seriesProgressDao().delete(libraryId(), seriesId)
     }
 
     companion object {

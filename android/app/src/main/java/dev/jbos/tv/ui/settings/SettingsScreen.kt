@@ -53,6 +53,10 @@ import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.xtream.LiveFormat
+import dev.jbos.domain.rules.Profile
+import dev.jbos.domain.rules.Profiles
+import dev.jbos.tv.ui.profiles.ProfileAvatar
+import dev.jbos.tv.ui.profiles.ProfilesViewModel
 
 /**
  * Settings section. It takes no initial focus of its own: focus stays on the rail until the
@@ -99,6 +103,20 @@ fun SettingsScreen(
     val serverTimes by vm.serverTimes.collectAsStateWithLifecycle()
     val serverMessage by vm.serverMessage.collectAsStateWithLifecycle()
     var addingServer by remember { mutableStateOf(false) }
+    val profilesVm = jbosViewModel { ProfilesViewModel(profileRepository) }
+    val profiles by profilesVm.profiles.collectAsStateWithLifecycle()
+    val activeProfile by profilesVm.active.collectAsStateWithLifecycle()
+    var addingProfile by remember { mutableStateOf(false) }
+    var renamingProfile by remember { mutableStateOf<Profile?>(null) }
+    // Deleting a profile removes the focused button: focus then goes to "Add profile…", not nowhere.
+    val addProfileFocus = remember { FocusRequester() }
+    var refocusAfterDelete by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(profiles.size) {
+        if (refocusAfterDelete) {
+            refocusAfterDelete = false
+            runCatching { addProfileFocus.requestFocus() }
+        }
+    }
 
     Column(
         Modifier
@@ -124,6 +142,30 @@ fun SettingsScreen(
                 JbosButton("Refresh", onClick = vm::refreshStatus, icon = JbosIcons.Refresh, modifier = Modifier.entryFocus(entry))
                 JbosButton("Change account", onClick = onChangeAccount)
                 JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
+            }
+        }
+
+        SettingsPanel("Profiles") {
+            Hint(
+                "Each person has their own favourites, channel lists and Continue watching. " +
+                    "Switch from the top of the side menu. Household has everything saved before profiles.",
+            )
+            profiles.forEach { profile ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ProfileAvatar(profile)
+                    Text(profile.name, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 260.dp))
+                    // Stays put when pressed (only its label changes), so focus isn't lost.
+                    val inUse = profile.id == activeProfile.id
+                    JbosButton(if (inUse) "In use" else "Use", onClick = { profilesVm.switchTo(profile) }, selected = inUse)
+                    if (!profile.isHousehold) {
+                        JbosButton("Rename", onClick = { renamingProfile = profile })
+                        JbosButton("Colour", onClick = { profilesVm.nextColor(profile) })
+                        JbosButton("Delete", onClick = { refocusAfterDelete = true; profilesVm.delete(profile) })
+                    }
+                }
+            }
+            if (profiles.size < Profiles.MAX_PROFILES) {
+                JbosButton("Add profile…", onClick = { addingProfile = true }, modifier = Modifier.focusRequester(addProfileFocus))
             }
         }
 
@@ -341,6 +383,12 @@ fun SettingsScreen(
             onDone = { vm.addServer(it); addingServer = false },
             onDismiss = { addingServer = false },
         )
+    }
+    if (addingProfile) {
+        TextDialog("Add profile", "", "Add", onDone = { profilesVm.add(it); addingProfile = false }, onDismiss = { addingProfile = false })
+    }
+    renamingProfile?.let { profile ->
+        TextDialog("Rename ${profile.name}", profile.name, "Save", onDone = { profilesVm.rename(profile, it); renamingProfile = null }, onDismiss = { renamingProfile = null })
     }
     if (addingFollow) {
         TextDialog("Follow", "", "Add", onDone = { vm.setFollowing(it, true); addingFollow = false }, onDismiss = { addingFollow = false })
