@@ -481,6 +481,22 @@ Continue watching (it only helps if the provider has the same title).
 **Done when:** watching a movie to the end marks it watched on Trakt, and an episode watched
 elsewhere shows as watched in JBOS.
 
+**Decisions (owner, 21 December 2026):**
+- **Both directions:** send what's watched in JBOS to Trakt, and read Trakt back in (watched
+  ticks, and things part-watched in other apps go into Continue watching when the provider has
+  the title).
+- **One Trakt account per profile.** Household has none by default (a shared account can be
+  connected if wanted), so watching together doesn't clutter personal histories.
+- **Recommendations:** a "Recommended for you" row on Home from each person's Trakt
+  recommendations, keeping only titles the provider has and nobody has watched.
+- **Household gets "Recommended for all of you":** a blend of every connected profile's
+  recommendations, titles on more people's lists first (Trakt has no joint recommendations).
+- **Proposed, not yet agreed:** an optional "Mark as watched for: ☑ ☑" prompt when something
+  finishes on Household, so shared viewing can reach personal histories. Off by default.
+- **Popularity:** sort genres by TMDB's popularity score, saved during the genre lookup that
+  already runs (TODO 43), so every film gets one. Trakt's popular lists only cover the top
+  few hundred titles; use Trakt's trending list for a "Trending this week" row instead.
+
 ## 27. Sort and filter in Movies and TV Shows `[x]`
 
 **Done:** 2026-12-20. ⇅ Sort button above the poster grid (Up from the top row) cycles Provider order · A–Z · Recently added · Rating · Year; stored per section in SettingsStore (sort_order:<type>:<account>) through CatalogRules.sortOrder, so the existing applyItemRules sorting does the work. Favourites follow the chosen sort; Continue watching does not. Focus stays on the button and the grid scrolls back to the top. Decision: the button sits above the grid, not in the category list, because moving up through categories selects them. Still to do: Hide watched, after item 8. Tests: PosterSortTest.
