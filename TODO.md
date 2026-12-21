@@ -516,6 +516,15 @@ elsewhere shows as watched in JBOS.
   already runs (TODO 43), so every film gets one. Trakt's popular lists only cover the top
   few hundred titles; use Trakt's trending list for a "Trending this week" row instead.
 
+**Built on `feature/trakt` (21 December 2026), not yet released:** sign-in per profile,
+scrobbling, paused items into Continue watching, removing from Continue watching clears every
+paused episode of that show on Trakt (owner agreed: clearing only the last one would let the
+next import bring the show back), watched history both ways (ticks on a show's page, recent
+watches move Continue watching on, ticking by hand updates Trakt), 👍 / 👎 (Trakt ratings 8 and
+3) with the prompt rules above, "For you" and Household's "For both of you" (all four sources)
+as lists and Home rows. Still open: the production client id, testing on the TV, and the
+optional "Mark as watched for" prompt.
+
 ## 27. Sort and filter in Movies and TV Shows `[x]`
 
 **Done:** 2026-12-20. ⇅ Sort button above the poster grid (Up from the top row) cycles Provider order · A–Z · Recently added · Rating · Year; stored per section in SettingsStore (sort_order:<type>:<account>) through CatalogRules.sortOrder, so the existing applyItemRules sorting does the work. Favourites follow the chosen sort; Continue watching does not. Focus stays on the button and the grid scrolls back to the top. Decision: the button sits above the grid, not in the category list, because moving up through categories selects them. Still to do: Hide watched, after item 8. Tests: PosterSortTest.
