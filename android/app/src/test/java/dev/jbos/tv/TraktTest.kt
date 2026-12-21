@@ -129,6 +129,40 @@ class TraktTest {
         assertEquals(listOf("/sync/playback/11", "/sync/playback/13"), calls.map { it.path }.filter { it.startsWith("/sync/playback/") })
     }
 
+    @Test fun pausedOnTrakt_comesIntoContinueWatching_unlessJbosHasANewerPlace() = runBlocking {
+        signIn()
+        val now = System.currentTimeMillis()
+        fun iso(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString()
+        // JBOS's own place in Action Movie 4 is newer than Trakt's: it stays.
+        container.libraryRepository.savePosition(5004L, 30 * 60_000L, 100 * 60_000L, now - 60_000)
+        replies["/sync/playback"] = 200 to """[
+            {"id":1,"progress":40.0,"paused_at":"${iso(now - 3_600_000)}","type":"movie","movie":{"title":"Action Movie 3","year":2013,"runtime":100,"ids":{"trakt":3}}},
+            {"id":2,"progress":50.0,"paused_at":"${iso(now - 7_200_000)}","type":"episode","episode":{"season":1,"number":2,"runtime":60},"show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}},
+            {"id":3,"progress":20.0,"paused_at":"${iso(now - 9_000_000)}","type":"episode","episode":{"season":1,"number":1},"show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}},
+            {"id":4,"progress":90.0,"paused_at":"${iso(now - 120_000)}","type":"movie","movie":{"title":"Action Movie 4","year":2014,"runtime":100,"ids":{"trakt":4}}},
+            {"id":5,"progress":50.0,"paused_at":"${iso(now - 60_000)}","type":"movie","movie":{"title":"Not On This Provider","year":2020,"runtime":100,"ids":{"trakt":5}}}
+        ]"""
+        val episodes = (1..3).map { n -> dev.jbos.domain.Episode(8000L + n, 7001L, 1, n, "Episode $n", "mp4", 3000, null, null) }
+        val import = dev.jbos.data.repo.TraktPlaybackImport(
+            container.traktRepository, container.catalogRepository, container.libraryRepository, container.profileRepository,
+            episodesOf = { if (it == 7001L) episodes else emptyList() },
+        )
+        assertEquals(2, import.run())
+
+        // The film, 40 % of Trakt's 100 minutes in, saved as of when it was paused.
+        assertEquals(dev.jbos.domain.ResumePoint(40 * 60_000L, 100 * 60_000L), container.libraryRepository.resumePoint(5003L))
+        // The show carries on from its most recent episode, 50 % of the provider's 50 minutes.
+        val progress = container.libraryRepository.seriesProgress(7001L).first()!!
+        assertEquals(8002L, progress.episodeId)
+        assertEquals(25 * 60_000L, progress.positionMs)
+        // JBOS's newer place wins.
+        assertEquals(30 * 60_000L, container.libraryRepository.resumePoint(5004L)!!.positionMs)
+        // Only the Trakt calls a sign-in needs; nothing is sent back.
+        assertTrue(calls.none { it.path.startsWith("/scrobble") || it.path.startsWith("/sync/playback/") })
+        // Not again for a while.
+        assertEquals(0, import.run())
+    }
+
     @Test fun aProfileThatIsntSignedInSendsNothing() = runBlocking {
         signIn() // Household only
         val sam = container.profileRepository.add("Sam")!!

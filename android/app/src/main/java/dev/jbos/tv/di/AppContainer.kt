@@ -75,6 +75,10 @@ class AppContainer(
     val traktRepository: dev.jbos.data.repo.TraktRepository by lazy {
         dev.jbos.data.repo.TraktRepository(profileRepository, traktStore, traktClient, appScope)
     }
+    /** Brings what's paused on Trakt into Continue watching. */
+    val traktImport: dev.jbos.data.repo.TraktPlaybackImport by lazy {
+        dev.jbos.data.repo.TraktPlaybackImport(traktRepository, catalogRepository, libraryRepository, profileRepository)
+    }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore, profileRepository) }
     /**
      * Fetches a show's episode list from TVmaze (title and year only). Tests replace it, so they

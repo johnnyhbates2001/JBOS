@@ -19,6 +19,7 @@ import dev.jbos.domain.SeriesProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -164,15 +165,25 @@ class LibraryRepository(
      * Saves where playback of [movieId] got to. Near the start there is nothing worth resuming,
      * and near the end the movie counts as watched: both clear the resume point instead.
      */
-    suspend fun savePosition(movieId: Long, positionMs: Long, durationMs: Long) {
+    suspend fun savePosition(movieId: Long, positionMs: Long, durationMs: Long, atMs: Long = System.currentTimeMillis()) {
         val id = libraryId()
         val dao = db.playbackPositionDao()
         if (!isResumable(positionMs, durationMs)) {
             dao.delete(id, ContentType.MOVIE.name, movieId)
             return
         }
-        dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, System.currentTimeMillis()))
+        dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, atMs))
     }
+
+    /** When each of [movieIds] that has a resume point last saved it. */
+    suspend fun movieSavedAt(movieIds: Collection<Long>): Map<Long, Long> {
+        val id = libraryId()
+        return movieIds.mapNotNull { m -> db.playbackPositionDao().get(id, ContentType.MOVIE.name, m)?.let { m to it.updatedAtEpochMs } }.toMap()
+    }
+
+    /** When [seriesId]'s place in "Continue watching" was last saved, or null if it has none. */
+    suspend fun seriesSavedAt(seriesId: Long): Long? =
+        db.seriesProgressDao().observe(libraryId(), seriesId).first()?.updatedAtEpochMs
 
     suspend fun clearPosition(movieId: Long) {
         db.playbackPositionDao().delete(libraryId(), ContentType.MOVIE.name, movieId)
@@ -199,17 +210,17 @@ class LibraryRepository(
      * Saves where playback of [episode] got to. The series remembers this episode even when it was
      * watched to the end, so "Continue" can offer the next one.
      */
-    suspend fun saveEpisodePosition(episode: Episode, positionMs: Long, durationMs: Long) {
+    suspend fun saveEpisodePosition(episode: Episode, positionMs: Long, durationMs: Long, atMs: Long = System.currentTimeMillis()) {
         val id = libraryId()
         val positions = db.playbackPositionDao()
         if (isResumable(positionMs, durationMs)) {
-            positions.upsert(PlaybackPositionEntity(id, EPISODE, episode.id, positionMs, durationMs, System.currentTimeMillis()))
+            positions.upsert(PlaybackPositionEntity(id, EPISODE, episode.id, positionMs, durationMs, atMs))
         } else {
             positions.delete(id, EPISODE, episode.id)
         }
         // Watched to the end (or into the credits): tick it.
         if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION) {
-            db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
+            db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, atMs))
         }
         // Barely started: don't move the series' "Continue" to this episode yet.
         if (positionMs < MIN_RESUME_MS && durationMs > 0 && positionMs < durationMs * WATCHED_FRACTION) return
@@ -224,7 +235,7 @@ class LibraryRepository(
                 containerExtension = episode.containerExtension,
                 positionMs = positionMs,
                 durationMs = durationMs,
-                updatedAtEpochMs = System.currentTimeMillis(),
+                updatedAtEpochMs = atMs,
             ),
         )
     }

@@ -10,6 +10,7 @@ import dev.jbos.xtream.trakt.ScrobbleAction
 import dev.jbos.xtream.trakt.ScrobbleResult
 import dev.jbos.xtream.trakt.ScrobbleTarget
 import dev.jbos.xtream.trakt.TraktClient
+import dev.jbos.xtream.trakt.TraktPlayback
 import dev.jbos.xtream.trakt.TraktPoll
 import dev.jbos.xtream.trakt.TraktTitle
 import kotlinx.coroutines.CancellationException
@@ -168,6 +169,28 @@ class TraktRepository(
             } catch (e: Exception) {
                 JbosLog.w(TAG, "Couldn't tell Trakt", e)
             }
+        }
+    }
+
+    /**
+     * What the current profile has paused part-way on Trakt (in any app), most recent first; null
+     * when not signed in or Trakt can't be reached.
+     */
+    suspend fun paused(): List<TraktPlayback>? {
+        val client = client ?: return null
+        val libraryId = profiles.currentLibrary().id
+        return try {
+            val token = accessToken(libraryId) ?: return null
+            client.playback(token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: dev.jbos.xtream.trakt.TraktUnauthorizedException) {
+            JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
+            store.clear(libraryId)
+            null
+        } catch (e: Exception) {
+            JbosLog.w(TAG, "Couldn't read what's paused on Trakt", e)
+            null
         }
     }
 

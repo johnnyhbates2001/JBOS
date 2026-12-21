@@ -11,6 +11,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.repo.ProgrammeHit
+import dev.jbos.data.repo.TraktPlaybackImport
 import dev.jbos.data.repo.TraktRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
@@ -77,6 +78,8 @@ class HomeViewModel(
     private val apps: InstalledApps? = null,
     /** Removing a film or show also takes it off the profile's Trakt paused list. */
     private val trakt: TraktRepository? = null,
+    /** Brings what's paused on Trakt (in other apps too) into Continue watching. */
+    private val traktImport: TraktPlaybackImport? = null,
 ) : ViewModel() {
 
     /** null while loading. */
@@ -181,6 +184,8 @@ class HomeViewModel(
         viewModelScope.launch { continueWatching.first { it != null }; JbosLog.i(TAG, "Continue watching ready at ${since()} ms") }
         viewModelScope.launch { recentMoviesOrNull.first { it != null }; JbosLog.i(TAG, "Recent films ready at ${since()} ms") }
         viewModelScope.launch { ready.first { it }; JbosLog.i(TAG, "Home ready at ${since()} ms after the app started") }
+        // Once the page is up (so it never slows it down) and online.
+        traktImport?.let { import -> viewModelScope.launch { ready.first { it }; online.first { it }; import.run() } }
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
         // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.
         viewModelScope.launch {

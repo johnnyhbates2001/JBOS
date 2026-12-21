@@ -80,6 +80,8 @@ data class TraktPlayback(
     val show: TraktTitle?,
     val season: Int?,
     val number: Int?,
+    /** The film's or episode's length in minutes, when Trakt knows it. */
+    val runtimeMin: Int? = null,
 )
 
 /** The sign-in was refused or has expired: sign in again. */
@@ -189,7 +191,7 @@ class TraktClient(
 
     /** Films and episodes paused part-way, in any app, most recent first. */
     suspend fun playback(token: String): List<TraktPlayback> =
-        (get("$apiUrl/sync/playback", token) as? JsonArray).orEmpty().mapNotNull { el ->
+        (get("$apiUrl/sync/playback?extended=full", token) as? JsonArray).orEmpty().mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             val episode = o.obj("episode")
             TraktPlayback(
@@ -200,6 +202,7 @@ class TraktClient(
                 show = o.obj("show")?.let(::title),
                 season = episode?.int("season"),
                 number = episode?.int("number"),
+                runtimeMin = (episode ?: o.obj("movie"))?.int("runtime")?.takeIf { it > 0 },
             )
         }
 
