@@ -485,14 +485,24 @@ elsewhere shows as watched in JBOS.
 - **Both directions:** send what's watched in JBOS to Trakt, and read Trakt back in (watched
   ticks, and things part-watched in other apps go into Continue watching when the provider has
   the title).
-- **One Trakt account per profile.** Household has none by default (a shared account can be
-  connected if wanted), so watching together doesn't clutter personal histories.
+- **One Trakt account per profile, Household included.** Household's account records only what
+  is really watched on Household (watching together), with its own Continue watching, so its
+  Trakt recommendations learn shared taste.
+- **Personal watches are not copied into Household's account.** Copying would make its
+  recommendations suggest what *either* person likes, would hide films one person saw alone
+  (Trakt leaves watched titles out of recommendations), and would mean writing fake history.
 - **Recommendations:** a "Recommended for you" row on Home from each person's Trakt
   recommendations, keeping only titles the provider has and nobody has watched.
-- **Household gets "Recommended for all of you":** a blend of every connected profile's
-  recommendations, titles on more people's lists first (Trakt has no joint recommendations).
+- **Household gets "For both of you"** (Trakt has no joint recommendations), a blend of the
+  following, keeping only titles the provider has and Household hasn't watched:
+  1. Titles on more than one person's recommendation list, first.
+  2. Household's own Trakt recommendations.
+  3. Trakt's related titles for things everyone rated 👍.
+  4. Titles one person rated 👍 that the others haven't seen, with a note ("Sam loved this").
+- **👍 / 👎 ratings:** a quick prompt when a film or episode finishes, sent to that profile's
+  Trakt as a rating (better recommendations, and point 3 above). Skippable.
 - **Proposed, not yet agreed:** an optional "Mark as watched for: ☑ ☑" prompt when something
-  finishes on Household, so shared viewing can reach personal histories. Off by default.
+  finishes on Household, so shared viewing can also reach personal histories. Off by default.
 - **Popularity:** sort genres by TMDB's popularity score, saved during the genre lookup that
   already runs (TODO 43), so every film gets one. Trakt's popular lists only cover the top
   few hundred titles; use Trakt's trending list for a "Trending this week" row instead.
