@@ -41,6 +41,7 @@ class JbosApp : Application(), SingletonImageLoader.Factory, Configuration.Provi
                 container.movieGenres.refreshTrending()
                 container.movieGenres.fetch()
                 container.movieGenres.fetchShows()
+                container.movieGenres.refreshPopularity()
             }
         }
         // Keep the nightly sync scheduled (or cancelled) as Settings says.

@@ -35,6 +35,8 @@ class MovieGenreRepository(
     /** TMDB ids of this week's trending films (MOVIE) or shows (SERIES). Null when there is no key. */
     private val trendingLookup: (suspend (ContentType) -> List<Long>)? = null,
     private val settings: dev.jbos.data.store.SettingsStore? = null,
+    /** Today's TMDB popularity for a film (MOVIE) or show (SERIES) by TMDB id; null when TMDB dropped it. Null without a key. */
+    private val popularityLookup: (suspend (ContentType, Long) -> Double?)? = null,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     val enabled: Boolean get() = lookup != null
@@ -143,6 +145,47 @@ class MovieGenreRepository(
         }
     }
 
+    /**
+     * Brings popularity scores older than a month up to date (oldest first, up to [maxTitles]
+     * films and shows), so the Popular sort follows what's popular now. Returns how many it updated.
+     */
+    suspend fun refreshPopularity(maxTitles: Int = MAX_TITLES_PER_RUN): Int {
+        val lookup = popularityLookup ?: return 0
+        if (!running.tryLock()) return 0
+        try {
+            val id = accounts.currentCredentials().accountId
+            val before = now() - POPULARITY_EVERY_MS
+            var updated = 0
+            for (type in listOf(ContentType.MOVIE, ContentType.SERIES)) {
+                val stale = if (type == ContentType.MOVIE) db.movieGenreDao().staleTmdbIds(id, before, maxTitles - updated)
+                else db.seriesTmdbDao().staleTmdbIds(id, before, maxTitles - updated)
+                for (tmdbId in stale) {
+                    val popularity = try {
+                        lookup(type, tmdbId)
+                    } catch (e: TmdbBusyException) {
+                        pause(BUSY_PAUSE_MS)
+                        lookup(type, tmdbId)
+                    }
+                    // Gone from TMDB: no score (it sorts after the rest), asked again next month.
+                    if (type == ContentType.MOVIE) db.movieGenreDao().setPopularity(id, tmdbId, popularity, now())
+                    else db.seriesTmdbDao().setPopularity(id, tmdbId, popularity, now())
+                    updated++
+                    pause(BETWEEN_LOOKUPS_MS)
+                }
+                if (updated >= maxTitles) break
+            }
+            if (updated > 0) JbosLog.i(TAG, "Brought $updated popularity scores up to date")
+            return updated
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            JbosLog.w(TAG, "Popularity refresh stopped", e)
+            return 0
+        } finally {
+            running.unlock()
+        }
+    }
+
     /** Fetches this week's trending films and shows from TMDB, once a day. Returns true when it did. */
     suspend fun refreshTrending(): Boolean {
         val lookup = trendingLookup ?: return false
@@ -190,5 +233,6 @@ class MovieGenreRepository(
         const val BUSY_PAUSE_MS = 10_000L
         const val RETRY_MISSES_AFTER_MS = 30L * 24 * 60 * 60 * 1000
         const val TRENDING_EVERY_MS = 24L * 60 * 60 * 1000
+        const val POPULARITY_EVERY_MS = 30L * 24 * 60 * 60 * 1000
     }
 }

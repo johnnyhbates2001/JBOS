@@ -558,6 +558,14 @@ interface MovieGenreDao {
     @Query("SELECT streamId AS id, popularity FROM movie_genres WHERE accountId = :accountId AND popularity IS NOT NULL")
     suspend fun popularity(accountId: String): List<IdPopularity>
 
+    /** TMDB ids of surely matched films whose popularity was last checked before [before], oldest first. */
+    @Query("SELECT tmdbId FROM movie_genres WHERE accountId = :accountId AND tmdbId > 0 AND checkedAtEpochMs < :before GROUP BY tmdbId ORDER BY MIN(checkedAtEpochMs) LIMIT :limit")
+    suspend fun staleTmdbIds(accountId: String, before: Long, limit: Int): List<Long>
+
+    /** Stores a film's new popularity on every copy matched to it. */
+    @Query("UPDATE movie_genres SET popularity = :popularity, checkedAtEpochMs = :atMs WHERE accountId = :accountId AND tmdbId = :tmdbId")
+    suspend fun setPopularity(accountId: String, tmdbId: Long, popularity: Double?, atMs: Long)
+
     /** The distinct genre sets found so far: which genres have films. */
     @Query("SELECT DISTINCT genres FROM movie_genres WHERE accountId = :accountId AND genres != ''")
     fun observeGenreSets(accountId: String): Flow<List<String>>
@@ -606,6 +614,12 @@ interface SeriesTmdbDao {
 
     @Query("SELECT seriesId AS id, popularity FROM series_tmdb WHERE accountId = :accountId AND popularity IS NOT NULL")
     suspend fun popularity(accountId: String): List<IdPopularity>
+
+    @Query("SELECT tmdbId FROM series_tmdb WHERE accountId = :accountId AND tmdbId > 0 AND checkedAtEpochMs < :before GROUP BY tmdbId ORDER BY MIN(checkedAtEpochMs) LIMIT :limit")
+    suspend fun staleTmdbIds(accountId: String, before: Long, limit: Int): List<Long>
+
+    @Query("UPDATE series_tmdb SET popularity = :popularity, checkedAtEpochMs = :atMs WHERE accountId = :accountId AND tmdbId = :tmdbId")
+    suspend fun setPopularity(accountId: String, tmdbId: Long, popularity: Double?, atMs: Long)
 }
 
 /** Clears one profile's own rows (TODO 10): [libraryId] is "<account>#p<n>", never a plain account id. */

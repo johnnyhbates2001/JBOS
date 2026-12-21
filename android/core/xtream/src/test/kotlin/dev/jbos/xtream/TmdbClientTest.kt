@@ -54,6 +54,15 @@ class TmdbClientTest {
         assertTrue(server.takeRequest().path!!.startsWith("/3/trending/movie/week?page=2"))
     }
 
+    @Test fun popularityOfOneTitle_andNullWhenTmdbNoLongerHasIt() = runTest {
+        val tmdb = client("0123456789abcdef0123456789abcdef")
+        server.enqueue(MockResponse().setBody("""{"id":60625,"name":"Rick and Morty","popularity":312.4}"""))
+        assertEquals(312.4, tmdb.popularity("tv", 60625))
+        assertTrue(server.takeRequest().path!!.startsWith("/3/tv/60625?"))
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(tmdb.popularity("movie", 1))
+    }
+
     @Test fun rateLimitIsReported() = runTest {
         server.enqueue(MockResponse().setResponseCode(429))
         assertThrows<TmdbBusyException> { client("k".repeat(32)).searchMovies("Dune", null) }

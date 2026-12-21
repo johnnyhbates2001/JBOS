@@ -106,6 +106,7 @@ class AppContainer(
             showLookup = tmdb?.let { t -> { title, year -> t.searchShows(title, year) } },
             trendingLookup = tmdb?.let { t -> { type -> t.trending(if (type == dev.jbos.domain.ContentType.SERIES) "tv" else "movie") } },
             settings = settingsStore,
+            popularityLookup = tmdb?.let { t -> { type, id -> t.popularity(if (type == dev.jbos.domain.ContentType.SERIES) "tv" else "movie", id) } },
         )
     }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository, profileRepository) }

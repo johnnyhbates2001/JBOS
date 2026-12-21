@@ -67,6 +67,32 @@ class PopularAndTrendingTest {
         assertEquals(5001L, repo.movies("10").first().first().id)
     }
 
+    @Test fun monthOldScoresAreRefreshed_andTheSortFollows() = runBlocking {
+        val asked = mutableListOf<Pair<ContentType, Long>>()
+        val tmdb = dev.jbos.data.repo.MovieGenreRepository(
+            container.database, container.accountRepository, container.catalogRepository,
+            lookup = { _, _ -> emptyList() },
+            pause = {},
+            popularityLookup = { type, id ->
+                asked += type to id
+                when (id) {
+                    307L -> 500.0 // Action Movie 7 is suddenly popular
+                    301L -> null // TMDB dropped it
+                    else -> 1.0
+                }
+            },
+        )
+        // Every score above was checked long ago.
+        assertEquals(5, tmdb.refreshPopularity())
+        assertEquals(setOf(ContentType.MOVIE to 303L, ContentType.MOVIE to 307L, ContentType.MOVIE to 301L, ContentType.SERIES to 702L, ContentType.SERIES to 703L), asked.toSet())
+        val action = container.catalogRepository.movies(Genre.ACTION.categoryId(ContentType.MOVIE)).first().map { it.id }
+        assertEquals(listOf(5007L, 5003L), action.take(2))
+        // No score any more: with the films that never had one, in provider order.
+        assertEquals(5001L, action[2])
+        // Fresh scores aren't asked about again this month.
+        assertEquals(0, tmdb.refreshPopularity())
+    }
+
     @Test fun trending_showsWhatTheProviderHas_inTrendingOrder() = runBlocking {
         val repo = container.catalogRepository
         assertTrue(repo.categories(ContentType.MOVIE).first().none { it.id == Category.TRENDING_ID })

@@ -51,7 +51,19 @@ class TmdbClient(
     suspend fun trending(type: String, pages: Int = 5): List<Long> =
         (1..pages).flatMap { page -> TmdbParser.movies(get("trending/$type/week", "page" to page.toString())).map { it.id } }.distinct()
 
-    private suspend fun get(path: String, vararg params: Pair<String, String?>): String = withContext(Dispatchers.IO) {
+    /**
+     * Today's popularity of the film ([type] "movie") or show ("tv") with TMDB id [id]; null when
+     * TMDB no longer has it.
+     */
+    suspend fun popularity(type: String, id: Long): Double? {
+        val body = get("$type/$id", missingOk = true) ?: return null
+        return ((JSON.parseToJsonElement(body) as? JsonObject)?.get("popularity") as? JsonPrimitive)?.doubleOrNull
+    }
+
+    private suspend fun get(path: String, vararg params: Pair<String, String?>): String = get(path, missingOk = false, *params)!!
+
+    /** The body, or null on 404 when [missingOk]. */
+    private suspend fun get(path: String, missingOk: Boolean, vararg params: Pair<String, String?>): String? = withContext(Dispatchers.IO) {
         val url = "$baseUrl/$path".toHttpUrl().newBuilder()
             .apply { params.forEach { (k, v) -> if (v != null) addQueryParameter(k, v) } }
             .apply { if (!isReadToken) addQueryParameter("api_key", key) }
@@ -59,9 +71,14 @@ class TmdbClient(
         val request = Request.Builder().url(url).apply { if (isReadToken) header("Authorization", "Bearer $key") }.build()
         http.newCall(request).execute().use { response ->
             if (response.code == 429) throw TmdbBusyException()
+            if (missingOk && response.code == 404) return@use null
             if (!response.isSuccessful) throw java.io.IOException("TMDB answered ${response.code}")
             response.body?.string().orEmpty()
         }
+    }
+
+    private companion object {
+        val JSON = Json { ignoreUnknownKeys = true }
     }
 
     // v4 read tokens are long JWTs; v3 keys are 32 hex characters.
