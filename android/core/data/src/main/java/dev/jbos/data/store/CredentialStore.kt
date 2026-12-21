@@ -52,7 +52,15 @@ class CredentialStore(
         dataStore.edit { it.remove(key) }
     }
 
-    private fun decode(encrypted: String): SavedAccount? = cipher.decrypt(encrypted)?.let(::decodeJson)
+    /** The last value decoded: every collector of [account] decodes, and Keystore decryption is slow on a Stick. */
+    @Volatile private var lastDecoded: Pair<String, SavedAccount>? = null
+
+    private fun decode(encrypted: String): SavedAccount? {
+        lastDecoded?.let { (e, account) -> if (e == encrypted) return account }
+        val account = cipher.decrypt(encrypted)?.let(::decodeJson)
+        if (account != null) lastDecoded = encrypted to account
+        return account
+    }
 
     companion object {
         /** Reads both the old form (one server, no id) and the new one. */

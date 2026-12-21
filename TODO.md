@@ -318,7 +318,9 @@ Item 3 can use the same history.
 
 **Done when:** watching three channels shows them, newest first, on the home page.
 
-## 19. Measure and trim startup time `[ ]`
+## 19. Measure and trim startup time `[x]`
+
+**Done:** 2026-12-21. Commit "Startup: time Home, decrypt the login once". Home now logs when each part is ready, counted from process start ("Continue watching ready at", "Recent films ready at", "Home ready at … ms after the app started", tag Home). Measured on JBOS Test, AOT-compiled with `cmd package compile -m speed` to stand in for the release build (which needs the owner's OK to install), cold start with `am start -W`. First frame (TotalTime): about 0.9–1.5 s, so nothing blocks it. Home ready: before 2.06 / 2.74 / 5.52 s (median 2.74 s); after, median 2.02 s over 5 runs (1.91–2.38 s). Found with temporary timing logs: the saved login was decrypted about 20 times at startup (15–70 ms each, all at once), because every collector of the credentials flow decoded it. `CredentialStore` now keeps the last decoded value. The rest is Room queries for Continue watching and recent films (about 1 s after the first frame), which fill in after the page is drawn. Possible next step: cache the last Home page and show it at once.
 
 **Why:** the app now opens on the home page, which loads several things at once: Continue
 watching, On now with guide data, recent movies and shows, and the account status check.
