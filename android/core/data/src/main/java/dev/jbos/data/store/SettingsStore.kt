@@ -161,6 +161,8 @@ class SettingsStore(context: Context) {
             it.remove(recentChannelsKey(libraryId))
             it.remove(recentSearchesKey(libraryId))
             it.remove(sportTeamsKey(libraryId))
+            ContentType.entries.forEach { type -> it.remove(stringPreferencesKey("for_you:${type.name}:$libraryId")) }
+            it.remove(longPreferencesKey("for_you_at:$libraryId"))
         }
     }
 
@@ -392,6 +394,29 @@ class SettingsStore(context: Context) {
         dataStore.edit { it.remove(recentSearchesKey(accountId)) }
     }
 
+    /** A profile's Trakt recommendations the provider has (TODO 26), for Movies ([type] MOVIE) or TV Shows. */
+    fun forYou(libraryId: String, type: ContentType): Flow<ForYouList> = dataStore.data.map { prefs ->
+        ForYouList.parse(prefs[stringPreferencesKey("for_you:${type.name}:$libraryId")])
+    }.distinctUntilChanged()
+
+    suspend fun setForYou(libraryId: String, type: ContentType, list: ForYouList) {
+        dataStore.edit { it[stringPreferencesKey("for_you:${type.name}:$libraryId")] = list.encode() }
+    }
+
+    /** Forgets a profile's recommendations (changes nothing when it has none). */
+    suspend fun clearForYou(libraryId: String) {
+        val keys = ContentType.entries.map { stringPreferencesKey("for_you:${it.name}:$libraryId") } + longPreferencesKey("for_you_at:$libraryId")
+        if (dataStore.data.first().let { prefs -> keys.none { it in prefs } }) return
+        dataStore.edit { prefs -> keys.forEach { prefs.remove(it) } }
+    }
+
+    /** When a profile's recommendations were last worked out (0: never). */
+    fun forYouAt(libraryId: String): Flow<Long> = dataStore.data.map { it[longPreferencesKey("for_you_at:$libraryId")] ?: 0L }
+
+    suspend fun setForYouAt(libraryId: String, atMs: Long) {
+        dataStore.edit { it[longPreferencesKey("for_you_at:$libraryId")] = atMs }
+    }
+
     /** The teams a profile follows in Sport (TODO 50): their team keys, in the order picked. */
     fun sportTeams(libraryId: String): Flow<List<String>> = dataStore.data.map { prefs ->
         prefs[sportTeamsKey(libraryId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
@@ -443,3 +468,28 @@ private const val MAX_RECENT = 8
 const val RECENT_CHANNELS = 5
 
 private fun String?.toIdList(): List<String> = this?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+
+/** One recommended title: the provider's copies of it ([ids]), and why it's there ("Sam loved this"). */
+data class ForYouPick(val ids: List<Long>, val note: String? = null)
+
+/** A profile's recommendations: the list's [title] ("For you", "For both of you") and its [picks], best first. */
+data class ForYouList(val title: String, val picks: List<ForYouPick>) {
+    /** "title", then one line per pick: "id,id<TAB>note". */
+    fun encode(): String = (listOf(title.replace('\n', ' ')) + picks.map { p ->
+        p.ids.joinToString(",") + (p.note?.let { "\t" + it.replace('\n', ' ').replace('\t', ' ') } ?: "")
+    }).joinToString("\n")
+
+    companion object {
+        val EMPTY = ForYouList("For you", emptyList())
+
+        fun parse(stored: String?): ForYouList {
+            if (stored.isNullOrBlank()) return EMPTY
+            val lines = stored.split('\n')
+            val picks = lines.drop(1).mapNotNull { line ->
+                val ids = line.substringBefore('\t').split(',').mapNotNull { it.trim().toLongOrNull() }
+                if (ids.isEmpty()) null else ForYouPick(ids, line.substringAfter('\t', "").ifBlank { null })
+            }
+            return ForYouList(lines.first().ifBlank { EMPTY.title }, picks)
+        }
+    }
+}

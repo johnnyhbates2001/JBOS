@@ -108,10 +108,12 @@ class CatalogRepository(
         }
         // Live: the user's own channel lists, under Favourites.
         val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(lib) else flowOf(emptyList())
-        combine(provider, hasResumable, lists, hasTrending(id, type)) { cats, resumable, own, trending ->
+        val forYou = if (type == ContentType.LIVE) flowOf(null) else settings.forYou(lib, type).map { it.takeIf { l -> l.picks.isNotEmpty() }?.title }.distinctUntilChanged()
+        combine(provider, hasResumable, lists, hasTrending(id, type), forYou) { cats, resumable, own, trending, forYouTitle ->
             buildList {
                 if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
                 add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
+                if (forYouTitle != null) add(Category(Category.FOR_YOU_ID, type, forYouTitle))
                 if (trending) add(Category(Category.TRENDING_ID, type, "Trending"))
                 own.forEach { add(Category(Category.channelListId(it.listId), type, it.name)) }
                 addAll(cats)
@@ -171,6 +173,7 @@ class CatalogRepository(
         val r = rules(id, ContentType.MOVIE)
         if (Genre.isGenreId(categoryId)) return@perLibrary genreMovies(id, categoryId)
         if (categoryId == Category.TRENDING_ID) return@perLibrary trendingMovies(id)
+        if (categoryId == Category.FOR_YOU_ID) return@perLibrary forYouMovies(id, lib)
         if (Sport.isSportId(categoryId)) return@perLibrary sportMovies(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
@@ -199,6 +202,7 @@ class CatalogRepository(
         val dao = db.seriesDao()
         if (Genre.isGenreId(categoryId)) return@perLibrary genreSeries(id, categoryId)
         if (categoryId == Category.TRENDING_ID) return@perLibrary trendingSeries(id)
+        if (categoryId == Category.FOR_YOU_ID) return@perLibrary forYouSeries(id, lib)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 dao.observeFavorites(id, lib).toCatalog("favourite series", r, { it.toDomain() }) { items, rules ->
@@ -1067,6 +1071,40 @@ class CatalogRepository(
             }.map { it.renamed(r) }
         }.flowOn(Dispatchers.Default)
 
+    // ---------- For you: Trakt's recommendations (TODO 26) ----------
+
+    /** The profile's recommended films the provider has, best first: one copy each, as the lists pick. */
+    private fun forYouMovies(id: String, lib: String): Flow<List<Movie>> =
+        combine(settings.forYou(lib, ContentType.MOVIE), providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE), settings.movieVersionPicks(id)) { list, cats, r, picks ->
+            val visible = cats.mapTo(HashSet()) { it.id }
+            val rows = list.picks.flatMap { it.ids }.distinct().chunked(SQL_CHUNK).flatMap { db.vodStreamDao().getByIds(id, it) }.associateBy { it.streamId }
+            list.picks.mapNotNull { pick ->
+                val copies = pick.ids.mapNotNull { rows[it] }.filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
+                CopyPicker.onePerTitle(copies, r, picks) { it.posterUrl != null }.firstOrNull()
+            }.map { it.renamed(r) }
+        }.flowOn(Dispatchers.Default)
+
+    /** The profile's recommended shows the provider has, best first. */
+    private fun forYouSeries(id: String, lib: String): Flow<List<Series>> =
+        combine(settings.forYou(lib, ContentType.SERIES), providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { list, cats, r ->
+            val visible = cats.mapTo(HashSet()) { it.id }
+            val rows = list.picks.flatMap { it.ids }.distinct().chunked(SQL_CHUNK).flatMap { db.seriesDao().getByIds(id, it) }.associateBy { it.seriesId }
+            list.picks.mapNotNull { pick ->
+                val copies = pick.ids.mapNotNull { rows[it] }.filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
+                CopyPicker.onePerTitle(copies, r) { it.posterUrl != null }.firstOrNull()
+            }.map { it.renamed(r) }
+        }.flowOn(Dispatchers.Default)
+
+    /** The profile's recommendations for Home: the list's title ("For you", "For both of you"), its titles, and their notes by id. */
+    fun forYou(type: ContentType): Flow<ForYouRow> = perLibrary(ForYouRow.EMPTY) { id, lib ->
+        val items: Flow<List<PosterItem>> = if (type == ContentType.MOVIE) forYouMovies(id, lib) else forYouSeries(id, lib)
+        combine(settings.forYou(lib, type), items) { list, shown ->
+            val notes = HashMap<Long, String>()
+            list.picks.forEach { p -> p.note?.let { n -> p.ids.forEach { notes[it] = n } } }
+            ForYouRow(list.title, shown, shown.mapNotNull { item -> notes[item.id]?.let { item.id to it } }.toMap())
+        }
+    }
+
     /** This week's trending shows the provider has, most trending first. */
     private fun trendingSeries(id: String): Flow<List<Series>> =
         combine(settings.trending(ContentType.SERIES), providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { ids, cats, r ->
@@ -1139,6 +1177,13 @@ data class MovieVersion(val movie: Movie, val label: String, val categoryName: S
 data class SeriesVersion(val series: Series, val label: String, val categoryName: String?)
 
 /** Search hits per type, already filtered to what the user can browse. */
+/** Recommendations for Home: the list's [title], its [items], and notes ("Sam loved this") by item id. */
+data class ForYouRow(val title: String, val items: List<PosterItem>, val notes: Map<Long, String>) {
+    companion object {
+        val EMPTY = ForYouRow("For you", emptyList(), emptyMap())
+    }
+}
+
 /** A team in Sport: its [key] ([Sport.teamKey]), [name], [sport]'s label and how many replays it has. */
 data class SportTeam(val key: String, val name: String, val sport: String, val games: Int)
 

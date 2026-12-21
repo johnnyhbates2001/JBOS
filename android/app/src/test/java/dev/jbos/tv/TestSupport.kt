@@ -92,6 +92,8 @@ fun seededContainer(): AppContainer = runBlocking {
     }
     // No teams followed in Sport (TODO 50).
     for (team in container.settingsStore.sportTeams(acc).first()) container.settingsStore.setSportTeam(acc, team, false)
+    // No Trakt recommendations worked out, for anyone (TODO 26).
+    for (lib in listOf(acc, "$acc#p1", "$acc#p2", "$acc#p3")) container.settingsStore.clearForYou(lib)
     // Only the household profile, in use (TODO 10).
     container.settingsStore.updateProfiles(acc) { listOf(dev.jbos.domain.rules.Profile.HOUSEHOLD) }
     container.settingsStore.setActiveProfile(acc, dev.jbos.domain.rules.Profile.HOUSEHOLD_ID)

@@ -112,7 +112,7 @@ fun HomeScreen(
     onOpenSeries: (Long) -> Unit,
 ) {
     val vm = jbosViewModel {
-        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available })
+        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available })
     }
     val loaded by vm.continueWatching.collectAsStateWithLifecycle()
     val featured by vm.featured.collectAsStateWithLifecycle()
@@ -124,6 +124,8 @@ fun HomeScreen(
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
     val recentSeries by vm.recentSeries.collectAsStateWithLifecycle()
+    val forYouMovies by vm.forYouMovies.collectAsStateWithLifecycle()
+    val forYouSeries by vm.forYouSeries.collectAsStateWithLifecycle()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
     val layout by vm.layout.collectAsStateWithLifecycle()
     val pinnedRows by vm.pinnedRows.collectAsStateWithLifecycle()
@@ -168,6 +170,8 @@ fun HomeScreen(
             HomeRow.LIVE -> listOfNotNull(lastChannel?.let { "live:preview" }) + liveTiles.map { "fav:${it.id}" }
             HomeRow.COMING_UP -> comingUp.map { "coming:${it.key}" }
             HomeRow.NEW_EPISODES -> newEpisodes.map { "new:${it.id}" }
+            HomeRow.FOR_YOU_MOVIES -> forYouMovies.items.map { "foryou-movies:${it.id}" }
+            HomeRow.FOR_YOU_SERIES -> forYouSeries.items.map { "foryou-series:${it.id}" }
             HomeRow.RECENT_CHANNELS -> recentChannels.map { "recent:${it.id}" }
             HomeRow.RECENT_MOVIES -> recentMovies.map { "movie:${it.id}" }
             HomeRow.RECENT_SERIES -> recentSeries.map { "series:${it.id}" }
@@ -478,6 +482,51 @@ fun HomeScreen(
                                                             .onMenuKey(remove)
                                                             .rememberedFocus(memory, channel.id)
                                                             .homeItem("recent:${channel.id}", first.takeIf { i == 0 }) { setBackdrop(null) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                }
+                                HomeRow.FOR_YOU_MOVIES, HomeRow.FOR_YOU_SERIES -> {
+                                        val films = slot.row == HomeRow.FOR_YOU_MOVIES
+                                        val row = if (films) forYouMovies else forYouSeries
+                                        if (row.items.isNotEmpty()) {
+                                            val rowKey = slot.row.id
+                                            val first = firstOf(rowKey)
+                                            val memory = rememberFocusMemory()
+                                            // "Films for you", "TV shows for both of you".
+                                            val title = (if (films) "Films " else "TV shows ") + row.title.replaceFirstChar { it.lowercase() }
+                                            JbosRow(title, Modifier.homeRow(rowKey), fallback = { first.orDefault() }, memory = memory) {
+                                                itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
+                                                    PosterCard(
+                                                        title = item.name,
+                                                        imageUrl = item.posterUrl,
+                                                        width = 128.dp,
+                                                        onClick = {
+                                                            leave()
+                                                            when (item) {
+                                                                is Movie -> onOpenMovie(item)
+                                                                is Series -> onOpenSeries(item.id)
+                                                                else -> Unit
+                                                            }
+                                                        },
+                                                        modifier = Modifier
+                                                            .rememberedFocus(memory, item.id)
+                                                            .homeItem("$rowKey:${item.id}", first.takeIf { i == 0 }) { setBackdrop(item.posterUrl) },
+                                                        badges = {
+                                                            // "Sam loved this" (For both of you).
+                                                            row.notes[item.id]?.let { note ->
+                                                                Text(
+                                                                    "♥ $note",
+                                                                    style = JbosType.Meta,
+                                                                    color = JbosPalette.Text,
+                                                                    maxLines = 1,
+                                                                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                                                        .background(JbosPalette.Base.copy(alpha = 0.75f), JbosShapes.Pill)
+                                                                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                                                                )
+                                                            }
+                                                        },
                                                     )
                                                 }
                                             }

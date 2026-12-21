@@ -75,6 +75,10 @@ class AppContainer(
     val traktRepository: dev.jbos.data.repo.TraktRepository by lazy {
         dev.jbos.data.repo.TraktRepository(profileRepository, traktStore, traktClient, appScope)
     }
+    /** Trakt's recommendations the provider has, per profile; "For both of you" on Household. */
+    val traktRecommendations: dev.jbos.data.repo.TraktRecommendations by lazy {
+        dev.jbos.data.repo.TraktRecommendations(traktRepository, catalogRepository, profileRepository, settingsStore)
+    }
     /** Brings what's paused on Trakt into Continue watching. */
     val traktImport: dev.jbos.data.repo.TraktPlaybackImport by lazy {
         dev.jbos.data.repo.TraktPlaybackImport(traktRepository, catalogRepository, libraryRepository, profileRepository)

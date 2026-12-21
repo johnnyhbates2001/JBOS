@@ -37,10 +37,10 @@ class HomeLayoutTest {
 
     @Test
     fun newBuiltInRowsSlotInAfterTheirNeighbour_junkIsDropped() {
-        // A layout saved before "coming" and "new" existed, with junk and a repeat in it.
+        // A layout saved before "coming", "new" and the "for you" rows existed, with junk and a repeat in it.
         val read = HomeLayout.parse("live,continue,recent,bogus,cat:LIVE:1,movies,series,apps,live,cat:SERIES:20")
         assertEquals(
-            listOf("live", "coming", "new", "continue", "recent", "movies", "series", "apps", "cat:SERIES:20"),
+            listOf("live", "coming", "new", "foryou-movies", "foryou-series", "continue", "recent", "movies", "series", "apps", "cat:SERIES:20"),
             read.entries.map { it.slot.key },
         )
         assertEquals(HomeSlot.Pinned(ContentType.SERIES, "20"), read.entries.last().slot)

@@ -8,6 +8,9 @@ enum class HomeRow(val id: String, val title: String) {
     LIVE("live", "Live now"),
     COMING_UP("coming", "Coming up for you"),
     NEW_EPISODES("new", "New episodes"),
+    /** Trakt's recommendations the provider has (TODO 26); "for both of you" on Household. */
+    FOR_YOU_MOVIES("foryou-movies", "Films for you"),
+    FOR_YOU_SERIES("foryou-series", "TV shows for you"),
     RECENT_CHANNELS("recent", "Recent channels"),
     RECENT_MOVIES("movies", "Recently added movies"),
     RECENT_SERIES("series", "Recently updated TV shows"),

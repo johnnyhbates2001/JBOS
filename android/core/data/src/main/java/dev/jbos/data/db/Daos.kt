@@ -68,6 +68,9 @@ interface VodStreamDao {
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND streamId = :streamId")
     suspend fun get(accountId: String, streamId: Long): VodStreamEntity?
 
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND streamId IN (:ids)")
+    suspend fun getByIds(accountId: String, ids: List<Long>): List<VodStreamEntity>
+
     /** Newest films in [categoryIds], for a genre list (TODO 43). */
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) ORDER BY addedEpochSec DESC LIMIT :limit")
     suspend fun newestIn(accountId: String, categoryIds: List<String>, limit: Int): List<VodStreamEntity>
