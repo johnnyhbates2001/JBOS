@@ -129,7 +129,20 @@ class UiTourTest {
     @Test fun settings() {
         compose.showSection(container, Section.SETTINGS)
         settle(2_000)
+        // Settings opens on the page last shown (Account).
+        compose.awaitFocusOn("Account")
         compose.screenshot("tour_6_settings")
+        // Down the pages to Live TV: moving onto a page shows it.
+        repeat(6) { if ("Live TV" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Live TV")
+        compose.awaitText("Update guide now")
+        // Right goes into the page; Left comes back to its own entry, not the one level with the button.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Update guide now")
+        settle(1_000)
+        compose.screenshot("tour_6b_settings_live")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Live TV")
     }
 }
 

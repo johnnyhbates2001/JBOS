@@ -97,6 +97,8 @@ class NavigationSoundsTest {
     @Test
     fun settings_turnsThemOff() {
         compose.showSection(container, Section.SETTINGS)
+        compose.awaitText("Playback", 5_000)
+        compose.onAllNodes(hasText("Playback"))[0].performSemanticsAction(SemanticsActions.OnClick) // its page
         compose.awaitText("Navigation sounds", 5_000)
         val off = compose.onAllNodes(hasText("Off"))
         // The last Off on the page belongs to Navigation sounds (just above About).

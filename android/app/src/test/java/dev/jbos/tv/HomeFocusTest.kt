@@ -207,7 +207,7 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
         compose.awaitFocusOn("Settings")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Refresh")
+        compose.awaitFocusOn("Account") // the page shown, on the left of two panes
         compose.screenshot("04_settings")
     }
 
