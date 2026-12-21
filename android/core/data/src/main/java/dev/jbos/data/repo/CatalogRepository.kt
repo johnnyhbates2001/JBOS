@@ -30,6 +30,7 @@ import dev.jbos.domain.rules.Genre
 import dev.jbos.domain.rules.QualityDedupe
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.SortOrder
+import dev.jbos.domain.rules.Sport
 import dev.jbos.domain.rules.Sorting
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.ShowMarkers
@@ -125,9 +126,16 @@ class CatalogRepository(
 
     /** Lists and genres plus the provider's categories, for naming a category pinned to Home. */
     fun namedCategories(type: ContentType): Flow<List<Category>> =
-        combine(categories(type), providerCategories(type)) { shown, provider -> shown + provider }
+        if (type == ContentType.MOVIE) combine(categories(type), providerCategories(type), sportCategories()) { shown, provider, sport -> shown + provider + sport }
+        else combine(categories(type), providerCategories(type)) { shown, provider -> shown + provider }
 
+    /** The provider's categories the user shows; for films, without the sport ones (they have their own section, TODO 50). */
     private fun providerCategoriesOf(id: String, type: ContentType): Flow<List<Category>> =
+        if (type != ContentType.MOVIE) shownCategoriesOf(id, type)
+        else shownCategoriesOf(id, type).map { cats -> cats.filterNot { Sport.isSportCategory(it.rawName) } }.distinctUntilChanged()
+
+    /** Every provider category of [type] the user shows (hide rules and renames applied), sport included. */
+    private fun shownCategoriesOf(id: String, type: ContentType): Flow<List<Category>> =
         db.categoryDao().observe(id, type.name)
             .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
                 CategoryFilter.apply(cats, r)
@@ -162,6 +170,7 @@ class CatalogRepository(
         val r = rules(id, ContentType.MOVIE)
         if (Genre.isGenreId(categoryId)) return@perLibrary genreMovies(id, categoryId)
         if (categoryId == Category.TRENDING_ID) return@perLibrary trendingMovies(id)
+        if (Sport.isSportId(categoryId)) return@perLibrary sportMovies(id, categoryId)
         when (categoryId) {
             Category.FAVORITES_ID ->
                 // A film favourited in two copies shows once: the first one favourited.
@@ -489,8 +498,9 @@ class CatalogRepository(
 
     suspend fun clearRecentSearches() = settings.clearRecentSearches(libraryId())
 
+    // Sport included: search finds replays too.
     private suspend fun visibleCategoryIds(type: ContentType): Set<String> =
-        providerCategories(type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+        shownCategoriesOf(accounts.currentCredentials().accountId, type).first().filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
 
     /** True once at least one live channel or movie is cached for the current account. */
     fun hasCatalog(): Flow<Boolean> = perAccount(false) { id ->
@@ -879,6 +889,62 @@ class CatalogRepository(
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre channels in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
 
+    // ---------- Sport replays (TODO 50) ----------
+
+    /** A sport replay, sorted into its sport, with its tidied name and when it was played (or added). */
+    private class SportEntry(val movie: Movie, val sport: Sport, val sortKey: Long)
+
+    private var sportCache: Pair<Any, List<SportEntry>>? = null
+    private val sportLock = Mutex()
+
+    /** Every sport replay in the categories the user shows, newest first; rebuilt when those or the films change. */
+    private fun sportIndex(id: String): Flow<List<SportEntry>> =
+        combine(shownCategoriesOf(id, ContentType.MOVIE), db.vodStreamDao().observeCount(id)) { cats, count -> cats to count }
+            .distinctUntilChanged()
+            .mapLatest { (cats, count) ->
+                val sportCats = cats.filter { !it.isVirtual && Sport.isSportCategory(it.rawName) }
+                val key = Triple(id, sportCats.map { it.id + "=" + it.rawName }, count)
+                sportLock.withLock {
+                    sportCache?.takeIf { it.first == key }?.let { return@withLock it.second }
+                    val start = System.nanoTime()
+                    val names = sportCats.associate { it.id to it.rawName }
+                    val rows = if (names.isEmpty()) emptyList() else db.vodStreamDao().newestIn(id, names.keys.toList(), SPORT_LIMIT)
+                    val r = rules(id, ContentType.MOVIE).first()
+                    rows.map { row ->
+                        val tidy = Sport.tidy(row.name)
+                        SportEntry(
+                            movie = row.toDomain().copy(name = tidy.title),
+                            sport = Sport.of(names[row.categoryId], row.name),
+                            sortKey = tidy.epochDay?.let { it * 86_400 } ?: (row.addedEpochSec ?: 0L),
+                        )
+                    }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.movie.name) }
+                        .sortedByDescending { it.sortKey }
+                        .also {
+                            sportCache = key to it
+                            JbosLog.i(TAG, "Sorted ${it.size} sport replays in ${JbosLog.msSince(start)} ms")
+                        }
+                }
+            }.flowOn(Dispatchers.Default)
+
+    /** The Sport section's lists: Latest, then each sport that has replays. */
+    fun sportCategories(): Flow<List<Category>> = perAccount(emptyList()) { id ->
+        sportIndex(id).map { entries ->
+            if (entries.isEmpty()) emptyList()
+            else {
+                val sports = entries.mapTo(HashSet()) { it.sport }
+                listOf(Category(Sport.LATEST_ID, ContentType.MOVIE, "Latest")) +
+                    Sport.entries.filter { it in sports }.map { Category(it.categoryId, ContentType.MOVIE, it.label) }
+            }
+        }.distinctUntilChanged()
+    }
+
+    private fun sportMovies(id: String, categoryId: String): Flow<List<Movie>> {
+        val sport = Sport.fromCategoryId(categoryId)
+        return sportIndex(id).map { entries ->
+            (if (sport == null) entries else entries.filter { it.sport == sport }).take(GENRE_LIMIT).map { it.movie }
+        }
+    }
+
     // ---------- TMDB: ids, popularity and what's trending (TODO 26) ----------
 
     /** TMDB's id for a show, when the lookup matched it surely. */
@@ -962,6 +1028,8 @@ class CatalogRepository(
         /** Under SQLite's 999 bound parameters. */
         const val SQL_CHUNK = 500
         const val POPULARITY_CACHE_MS = 5 * 60_000L
+        /** Most sport replays read (the newest added). */
+        const val SPORT_LIMIT = 20_000
         const val VERSION_CANDIDATES = 50
         /** How far ahead programme search looks: about what the guide keeps. */
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L

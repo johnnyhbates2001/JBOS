@@ -40,9 +40,11 @@ class PosterBrowserViewModel(
     val type: ContentType,
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
+    /** The Sport section: sport replays (films to the player) in lists by sport (TODO 50). */
+    private val sport: Boolean = false,
 ) : ViewModel() {
 
-    val categories: StateFlow<List<Category>?> = repo.categories(type)
+    val categories: StateFlow<List<Category>?> = (if (sport) repo.sportCategories() else repo.categories(type))
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)

@@ -172,10 +172,10 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { opened != null })
         assertEquals(5002L, opened?.id)
 
-        // Back to the rail; Settings is reachable past Series and Search.
+        // Back to the rail; Settings is reachable past Series, Sport and Search.
         back()
         compose.awaitFocusOn("Movies")
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 3)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
         compose.awaitFocusOn("Settings")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Refresh")

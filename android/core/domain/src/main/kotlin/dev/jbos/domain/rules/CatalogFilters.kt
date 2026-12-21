@@ -174,22 +174,42 @@ object TitleDedupe {
 
     private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
 
-    /**
-     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
-     * Used to look a show up elsewhere (TVmaze), so tags, years and bracketed notes go.
-     */
-    fun plainTitle(name: String): String {
+    // A list position before the title: "EN-TOP - 250. Laapataa Ladies (2024)".
+    private val rank = Regex("""^\s*\d{1,3}\.\s+""")
+
+    // Video codec and encoding tags: "Spiderhead (2022) HEVC", "Dune x265 10bit".
+    private val codec = Regex("""(?<![A-Za-z0-9])[\[(]?(?:HEVC|[HX]\.?26[45]|AVC|10[ -]?BIT)[\])]?(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+
+    // Quality tags left at the end of a title once the year has gone: "Dune 4K", "Dune UHD".
+    private val trailingQuality = Regex("""(?:\s+[\[(]?(?:SD|HD|FHD|UHD|FULL ?HD|4K|480P|720P|1080P|2160P)[\])]?)+\s*$""", RegexOption.IGNORE_CASE)
+
+    /** The name without leading provider tags ("SOC - ", "4K-D+ - "): what the provider calls it. */
+    fun withoutTags(name: String): String {
         var s = name
         repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
-        return s.replace(bracketed, "").replace(Regex("""\s+"""), " ").trim().ifBlank { name.trim() }
+        return s
     }
 
-    /** The title without provider and quality tags, normalised: equal keys mean the same title. */
-    fun key(name: String): String {
+    /** The name without leading provider tags and list positions. */
+    private fun untagged(name: String): String {
         var s = name
         repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
-        return QualityDedupe.baseKey(s).ifBlank { TitleNormalizer.normalize(name) }
+        return s.replaceFirst(rank, "")
     }
+
+    /**
+     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
+     * Used to look titles up elsewhere (TVmaze, TMDB, Trakt), so tags, list positions, years,
+     * bracketed notes, codecs and quality go.
+     */
+    fun plainTitle(name: String): String {
+        val s = untagged(name).replace(bracketed, "").replace(codec, " ").replace(Regex("""\s+"""), " ").trim()
+        return s.replace(trailingQuality, "").trim().ifBlank { s }.ifBlank { name.trim() }
+    }
+
+    /** The title without provider, codec and quality tags, normalised: equal keys mean the same title. */
+    fun key(name: String): String =
+        QualityDedupe.baseKey(untagged(name).replace(codec, " ")).ifBlank { TitleNormalizer.normalize(name) }
 
     /**
      * What tells this copy apart from the others: its provider tags and quality, e.g. "IN-CAM",
@@ -207,6 +227,7 @@ object TitleDedupe {
             }
         }
         QualityDedupe.detectQuality(s)?.let { tags += it.name }
+        codec.find(s)?.let { tags += it.value.trim('[', ']', '(', ')').uppercase() }
         return tags.filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { null }
     }
 

@@ -95,12 +95,14 @@ fun PosterBrowserScreen(
     onOpen: (PosterItem) -> Unit,
     /** Opens search for this section's type. */
     onSearch: () -> Unit = {},
+    /** The Sport section (TODO 50): sport replays by sport, newest first, so no sort or search buttons. */
+    sport: Boolean = false,
 ) {
-    val vm = jbosViewModel(key = "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository) }
+    val vm = jbosViewModel(key = if (sport) "posters-SPORT" else "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository, sport) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val newEpisodeIds by vm.newEpisodeIds.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
-    val noun = if (type == ContentType.SERIES) "series" else "movies"
+    val noun = if (sport) "sport" else if (type == ContentType.SERIES) "series" else "movies"
     val toast = rememberToastState()
     val scope = rememberCoroutineScope()
     /** Hold OK in Favourites: the menu (with how to remove the poster), and the favourite being moved. */
@@ -125,7 +127,8 @@ fun PosterBrowserScreen(
         cats == null -> return LoadingState()
         cats.isEmpty() -> return MessageState(
             title = "No $noun",
-            message = "Your provider returned no $noun categories. Try syncing again from Settings.",
+            message = if (sport) "Your provider's films include no sport replays (or their categories are hidden)."
+            else "Your provider returned no $noun categories. Try syncing again from Settings.",
         )
     }
 
@@ -219,7 +222,7 @@ fun PosterBrowserScreen(
                         }
                         Column(Modifier.fillMaxSize()) {
                         // Sort button: Up from the top row of posters. Cycles the order for every category here.
-                        Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!sport) Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ListItem(
                                 onClick = {
                                     val next = vm.cycleSort()

@@ -13,6 +13,8 @@ enum class Section(val entry: RailEntry) {
     LIVE(RailEntry("Live", JbosIcons.Live)),
     MOVIES(RailEntry("Movies", JbosIcons.Movies)),
     SERIES(RailEntry("Series", JbosIcons.Series)),
+    /** Sport replays, split out of the films (TODO 50). */
+    SPORT(RailEntry("Sport", JbosIcons.Sport)),
     SEARCH(RailEntry("Search", JbosIcons.Search)),
     SETTINGS(RailEntry("Settings", JbosIcons.Settings)),
 }

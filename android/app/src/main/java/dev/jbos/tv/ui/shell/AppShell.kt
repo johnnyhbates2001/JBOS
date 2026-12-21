@@ -243,6 +243,15 @@ private fun SectionContent(
             onOpen = { item -> if (item is Series) { ctx.beforeLeave(); onOpenSeries(item.id) } },
             onSearch = { ctx.beforeLeave(); onSearch(ContentType.SERIES) },
         )
+        Section.SPORT -> PosterBrowserScreen(
+            type = ContentType.MOVIE,
+            sport = true,
+            entry = ctx.entry,
+            restoreFocus = ctx.restoreFocus,
+            restoreKey = ctx.restoreKey,
+            onFocusRestored = ctx.onFocusRestored,
+            onOpen = { item -> if (item is Movie) { ctx.beforeLeave(); onOpenMovie(item) } },
+        )
         Section.SEARCH -> SearchScreen(
             entry = ctx.entry,
             onPlayChannel = { channel -> onPlay(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
