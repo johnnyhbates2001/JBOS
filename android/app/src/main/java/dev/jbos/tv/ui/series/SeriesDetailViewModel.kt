@@ -103,7 +103,8 @@ class SeriesDetailViewModel(
     fun load() {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, series = it.series ?: repo.seriesItem(seriesId)) }
-            if (_state.value.versions.isEmpty()) {
+            // The other copies load beside the details, so the episodes don't wait for them.
+            if (_state.value.versions.isEmpty()) launch {
                 val versions = runCatching { repo.seriesVersions(seriesId) }.getOrDefault(emptyList())
                 _state.update { it.copy(versions = versions) }
             }
