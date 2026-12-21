@@ -1,5 +1,7 @@
 package dev.jbos.tv.ui.movies
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import dev.jbos.domain.rules.DisplayTitle
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
@@ -47,12 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
+import dev.jbos.domain.CatalogItem
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
@@ -61,6 +65,7 @@ import dev.jbos.domain.rules.Sport
 import dev.jbos.data.repo.SportTeam
 import dev.jbos.data.repo.labelled
 import dev.jbos.tv.ui.common.EntryFocus
+import dev.jbos.tv.ui.common.qualityBadges
 import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
@@ -70,6 +75,7 @@ import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.common.rememberEntryFocus
+import dev.jbos.tv.ui.theme.JbosMotion
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
@@ -147,6 +153,14 @@ fun PosterBrowserScreen(
     val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.items.isNotEmpty() }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
     val posterMemory = rememberFocusMemory(selectedId, sortOrder)
+    // In the posters, the categories fold away and the grid takes the room: more per row.
+    val inGrid = vm.focusInGrid && canEnterGrid
+    val categoryWidth by animateDpAsState(if (inGrid) 0.dp else 200.dp, tween(JbosMotion.CrossfadeMs, easing = JbosMotion.Ease), label = "categories")
+    val columns = if (inGrid) WIDE_COLUMNS else COLUMNS
+    /** The poster with focus, for the header above the grid. */
+    var focusedItem by remember { mutableStateOf<PosterItem?>(null) }
+    /** Up from the top row of posters: Sort (Search in Sport, which has no Sort). */
+    val headerFocus = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
         Row(
@@ -159,7 +173,7 @@ fun PosterBrowserScreen(
             LazyColumn(
                 state = rememberLazyListState(),
                 modifier = Modifier
-                    .width(200.dp)
+                    .width(categoryWidth)
                     .fillMaxHeight()
                     .restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                 contentPadding = PaddingValues(vertical = 16.dp),
@@ -198,7 +212,7 @@ fun PosterBrowserScreen(
                 }
             }
 
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(categoryWidth * 0.08f))
 
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val list = movieList
@@ -232,36 +246,53 @@ fun PosterBrowserScreen(
                             if (restored) onFocusRestored()
                         }
                         Column(Modifier.fillMaxSize()) {
-                        // Sort button: Up from the top row of posters. Cycles the order for every category here.
-                        Row(Modifier.padding(top = 12.dp, start = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // The header: the focused poster's name and facts (posters carry no labels), else
+                        // the category. Sort and Search on the right: Up from the top row of posters.
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 12.dp, start = 8.dp, end = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val item = focusedItem?.takeIf { f -> inGrid && list.items.any { it.id == f.id } }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    item?.let { DisplayTitle.of(it.name) } ?: cats.firstOrNull { it.id == selectedId }?.name.orEmpty(),
+                                    style = JbosType.Headline,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val facts = if (item != null) posterFacts(item, progress[item.id], item.id in newEpisodeIds)
+                                else countLabel(list.items.size, type, sport)
+                                Text(facts, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (sport) Text(
+                                if (followedTeams.isEmpty()) "Hold OK to follow a team" else "Hold OK to follow or unfollow",
+                                style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1,
+                            )
                             if (!sport) ListItem(
                                 onClick = {
                                     val next = vm.cycleSort()
                                     toast.show("Sorted by ${next.label}")
                                 },
-                                modifier = Modifier.width(300.dp),
+                                modifier = Modifier.width(220.dp).focusRequester(headerFocus),
                             ) {
                                 Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
                             // Search this section without going back to the rail.
-                            ListItem(onClick = onSearch, modifier = Modifier.width(220.dp)) {
+                            ListItem(onClick = onSearch, modifier = Modifier.width(200.dp).then(if (sport) Modifier.focusRequester(headerFocus) else Modifier)) {
                                 Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(10.dp))
                                 Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
-                            if (sport) Text(
-                                if (followedTeams.isEmpty()) "Hold OK on a match to follow a team" else "Hold OK on a match to follow or unfollow a team",
-                                style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1,
-                            )
                         }
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(COLUMNS),
+                            columns = GridCells.Fixed(columns),
                             modifier = Modifier.weight(1f).fillMaxWidth().restoreFocus(posterMemory) { firstPosterEntry.orDefault() },
                             // Extra padding so the focus scale-up isn't clipped at the edges.
                             contentPadding = PaddingValues(top = 20.dp, bottom = 32.dp, start = 8.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
                         ) {
                             itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
                                 val removeFavorite = {
@@ -294,7 +325,13 @@ fun PosterBrowserScreen(
                                     progress = progress[movie.id],
                                     onClick = { onOpen(movie) },
                                     onLongClick = toggleFavorite,
+                                    showTitle = false,
                                     modifier = Modifier
+                                        // Left from the first column opens the folded categories, on the selected one.
+                                        .then(if (index % columns == 0) Modifier.focusProperties { left = categoryEntry.orDefault() } else Modifier)
+                                        .then(if (index < columns) Modifier.focusProperties { up = headerFocus } else Modifier)
+                                        // Right stops at the end of a row, rather than jumping up to Sort and Search.
+                                        .then(if (index % columns == columns - 1 || index == list.items.lastIndex) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier)
                                         .onPreviewKeyEvent { event ->
                                             if (!moving) return@onPreviewKeyEvent false
                                             // Moving a favourite: arrows move it (Up/Down by a row), OK or Back places it.
@@ -302,8 +339,8 @@ fun PosterBrowserScreen(
                                             val delta = when (event.key) {
                                                 Key.DirectionLeft -> -1
                                                 Key.DirectionRight -> 1
-                                                Key.DirectionUp -> -COLUMNS
-                                                Key.DirectionDown -> COLUMNS
+                                                Key.DirectionUp -> -columns
+                                                Key.DirectionDown -> columns
                                                 else -> 0
                                             }
                                             if (delta != 0) { if (down) vm.moveFavorite(movie, delta, list.items); return@onPreviewKeyEvent true }
@@ -317,6 +354,7 @@ fun PosterBrowserScreen(
                                             if (it.hasFocus) {
                                                 vm.lastFocusedId = movie.id
                                                 vm.focusInGrid = true
+                                                focusedItem = movie
                                                 setBackdrop(movie.posterUrl)
                                             }
                                         }
@@ -383,6 +421,30 @@ fun PosterBrowserScreen(
 }
 
 private const val COLUMNS = 5
+/** In the posters, with the categories folded away. */
+private const val WIDE_COLUMNS = 7
+
+/** "12 films", "1 show", "3 replays". */
+private fun countLabel(n: Int, type: ContentType, sport: Boolean): String {
+    val word = when {
+        sport -> "replay"
+        type == ContentType.SERIES -> "show"
+        else -> "film"
+    }
+    return "%,d %s%s".format(n, word, if (n == 1) "" else "s")
+}
+
+/** The header's line about the focused poster: "2024  ·  ★ 7.8  ·  4K  ·  In progress". */
+private fun posterFacts(item: PosterItem, progress: Float?, newEpisodes: Boolean): String {
+    val c = item as? CatalogItem
+    return listOfNotNull(
+        c?.year?.toString(),
+        c?.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
+        qualityBadges(item.name).firstOrNull(),
+        if (newEpisodes) "New episodes" else null,
+        progress?.let { "${(it * 100).toInt()}% watched" },
+    ).joinToString("  ·  ")
+}
 
 /** The words shown on the Sort button and in its toast. */
 internal val SortOrder.label: String
@@ -409,6 +471,8 @@ internal fun PosterTile(
     modifier: Modifier = Modifier,
     /** A series with episodes the user hasn't seen listed. */
     newEpisodes: Boolean = false,
+    /** The name under the poster; the browser shows it in its header instead. */
+    showTitle: Boolean = true,
 ) {
     PosterCard(
         title = movie.name,
@@ -416,6 +480,7 @@ internal fun PosterTile(
         onClick = onClick,
         onLongClick = onLongClick,
         progress = progress,
+        showTitle = showTitle,
         modifier = modifier.onMenuKey(onLongClick),
     ) {
         if (newEpisodes && !moving) NewEpisodesBadge()

@@ -87,12 +87,13 @@ class UiTourTest {
         compose.showSection(container, Section.MOVIES)
         compose.awaitText("Action", 10_000)
         settle(1_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the categories
-        settle(1_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the posters
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2) // Continue watching → Favourites → Action
         settle()
         compose.screenshot("tour_2_movies")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the posters: the categories fold away
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle()
+        compose.screenshot("tour_2b_movies_grid")
     }
 
     @Test fun movieDetail() {

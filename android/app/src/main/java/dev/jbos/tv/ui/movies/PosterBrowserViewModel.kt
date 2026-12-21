@@ -101,9 +101,13 @@ class PosterBrowserViewModel(
     /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
     var scrollToTop by mutableStateOf(false)
 
+    private var lastAskedSort: SortOrder? = null
+
     /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year, Popular. */
     fun cycleSort(): SortOrder {
-        val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
+        // From the order last asked for: the saved one lags behind quick presses.
+        val next = SortOrder.entries[((lastAskedSort ?: sortOrder.value).ordinal + 1) % SortOrder.entries.size]
+        lastAskedSort = next
         lastFocusedId = null
         scrollToTop = true
         viewModelScope.launch { repo.setSortOrder(type, next) }
