@@ -1,0 +1,134 @@
+package dev.jbos.tv
+
+import dev.jbos.data.repo.TraktSignIn
+import dev.jbos.data.repo.WatchItem
+import dev.jbos.data.store.TraktSession
+import dev.jbos.tv.di.AppContainer
+import dev.jbos.xtream.trakt.ScrobbleAction
+import dev.jbos.xtream.trakt.TraktClient
+import dev.jbos.xtream.trakt.TraktTokens
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Collections
+
+/** Trakt (TODO 26) against a fake Trakt: signing in, and telling it what is watched, per profile. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TraktTest {
+    private data class Call(val path: String, val body: String, val auth: String?)
+
+    private lateinit var container: AppContainer
+    private val calls: MutableList<Call> = Collections.synchronizedList(mutableListOf())
+    /** Path (without query) -> status and body. */
+    private val replies = mutableMapOf<String, Pair<Int, String>>()
+
+    private val fakeTrakt = Interceptor { chain ->
+        val req = chain.request()
+        val body = req.body?.let { b -> Buffer().also { b.writeTo(it) }.readUtf8() }.orEmpty()
+        calls += Call(req.url.encodedPath + (req.url.encodedQuery?.let { "?$it" } ?: ""), body, req.header("Authorization"))
+        val (code, reply) = replies[req.url.encodedPath] ?: (404 to "")
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("x")
+            .body(reply.toResponseBody("application/json".toMediaType())).build()
+    }
+
+    @Before fun setUp() {
+        container = seededContainer()
+        container.traktClient = TraktClient(
+            OkHttpClient.Builder().addInterceptor(fakeTrakt).build(), "cid",
+            apiUrl = "https://api.invalid", authUrl = "https://auth.invalid",
+        )
+        runBlocking { listOf(TEST_CREDS.accountId, "${TEST_CREDS.accountId}#p1").forEach { container.traktStore.clear(it) } }
+    }
+
+    @After fun tearDown() { container.database.close() }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!condition()) {
+            if (System.currentTimeMillis() > until) throw AssertionError("Timed out waiting for $what; calls: ${calls.map { it.path }}")
+            Thread.sleep(20)
+        }
+    }
+
+    private fun signIn(libraryId: String = TEST_CREDS.accountId) = runBlocking {
+        container.traktStore.save(libraryId, TraktSession(TraktTokens("tok", "ref", System.currentTimeMillis() + 7 * 86_400_000L), "sam"))
+    }
+
+    @Test fun signingInShowsACodeThenSavesTheSignIn() = runBlocking {
+        replies["/oauth/device/code"] = 200 to """{"device_code":"dev1","user_code":"ABCD1234","verification_url":"https://auth.trakt.tv/activate","expires_in":600,"interval":0}"""
+        replies["/oauth/device/token"] = 400 to ""
+        val trakt = container.traktRepository
+        trakt.startSignIn()
+        waitUntil("the code") { trakt.signIn.value is TraktSignIn.Waiting }
+        assertEquals("ABCD1234", (trakt.signIn.value as TraktSignIn.Waiting).code)
+        assertNull(trakt.connectedAs.first())
+
+        replies["/users/settings"] = 200 to """{"user":{"username":"sam"}}"""
+        replies["/oauth/device/token"] = 200 to """{"access_token":"tok","refresh_token":"ref","expires_in":604800,"created_at":${System.currentTimeMillis() / 1000}}"""
+        waitUntil("the sign-in") { trakt.signIn.value == TraktSignIn.Idle }
+        assertEquals("sam", trakt.connectedAs.first())
+    }
+
+    @Test fun watchingAFilmIsSentWithItsTraktIds_andTheMatchIsRemembered() {
+        signIn()
+        replies["/search/movie"] = 200 to """[{"type":"movie","movie":{"title":"Dune: Part Two","year":2024,"ids":{"trakt":2}}},{"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071,"tmdb":438631}}}]"""
+        replies["/scrobble/start"] = 201 to "{}"
+        replies["/scrobble/stop"] = 201 to "{}"
+        val trakt = container.traktRepository
+        trakt.scrobble(WatchItem.Movie("4K-TOP - Dune (2021)", 2021), ScrobbleAction.START, 3.0)
+        trakt.scrobble(WatchItem.Movie("4K-TOP - Dune (2021)", 2021), ScrobbleAction.STOP, 96.0)
+        waitUntil("the stop") { calls.any { it.path == "/scrobble/stop" } }
+
+        val search = calls.single { it.path.startsWith("/search/movie") }
+        assertTrue("only the plain title is searched for: ${search.path}", search.path.contains("query=Dune&"))
+        val start = calls.first { it.path == "/scrobble/start" }
+        assertEquals("Bearer tok", start.auth)
+        assertTrue(start.body, start.body.contains("\"trakt\":287071") && start.body.contains("\"progress\":3.0"))
+        assertTrue("start goes before stop", calls.indexOf(start) < calls.indexOfFirst { it.path == "/scrobble/stop" })
+    }
+
+    @Test fun anEpisodeIsSentAsShowSeasonAndNumber() {
+        signIn()
+        replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}}]"""
+        replies["/scrobble/pause"] = 201 to "{}"
+        container.traktRepository.scrobble(WatchItem.Episode("EN - Rick and Morty (2013) (US)", 2013, 7, 5), ScrobbleAction.PAUSE, 40.0)
+        waitUntil("the pause") { calls.any { it.path == "/scrobble/pause" } }
+        val body = calls.single { it.path == "/scrobble/pause" }.body
+        assertTrue(body, body.contains("\"show\"") && body.contains("\"trakt\":69293") && body.contains("\"season\":7") && body.contains("\"number\":5"))
+    }
+
+    @Test fun aProfileThatIsntSignedInSendsNothing() = runBlocking {
+        signIn() // Household only
+        val sam = container.profileRepository.add("Sam")!!
+        container.profileRepository.switchTo(sam.id)
+        assertNull(container.traktRepository.connectedAs.first())
+        container.traktRepository.scrobble(WatchItem.Movie("Dune", 2021), ScrobbleAction.START, 1.0)
+        Thread.sleep(300)
+        assertEquals(emptyList<Call>(), calls.toList())
+    }
+
+    @Test fun aNoLongerValidSignInIsDropped() = runBlocking {
+        runBlocking { container.traktStore.save(TEST_CREDS.accountId, TraktSession(TraktTokens("old", "ref", System.currentTimeMillis() - 1), null)) }
+        replies["/oauth/token"] = 400 to """{"error":"invalid_grant"}"""
+        container.traktRepository.scrobble(WatchItem.Movie("Dune", 2021), ScrobbleAction.START, 1.0)
+        waitUntil("the refresh") { calls.any { it.path == "/oauth/token" } }
+        waitUntil("signing out") { runBlocking { container.traktRepository.connectedAs.first() == null } }
+        assertTrue(calls.none { it.path.startsWith("/scrobble") })
+    }
+}

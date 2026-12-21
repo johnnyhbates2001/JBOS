@@ -29,6 +29,8 @@ class ProfileRepository(
     private val db: JbosDatabase,
     private val accounts: AccountRepository,
     private val settings: SettingsStore,
+    /** Also forgets anything else kept for a deleted profile (its Trakt sign-in). */
+    private val onDeleted: suspend (libraryId: String) -> Unit = {},
 ) {
     private val accountId: Flow<String?> = accounts.credentials.map { it?.accountId }.distinctUntilChanged()
 
@@ -102,6 +104,7 @@ class ProfileRepository(
             dao.deleteLists(libraryId)
         }
         settings.forgetLibrary(libraryId)
+        onDeleted(libraryId)
         JbosLog.i(TAG, "Deleted profile $profileId")
     }
 

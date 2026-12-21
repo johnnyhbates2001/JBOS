@@ -1,0 +1,217 @@
+package dev.jbos.data.repo
+
+import dev.jbos.data.log.JbosLog
+import dev.jbos.data.store.TraktSession
+import dev.jbos.data.store.TraktStore
+import dev.jbos.domain.rules.TitleDedupe
+import dev.jbos.domain.rules.TitleNormalizer
+import dev.jbos.domain.rules.TraktMatch
+import dev.jbos.xtream.trakt.ScrobbleAction
+import dev.jbos.xtream.trakt.ScrobbleResult
+import dev.jbos.xtream.trakt.ScrobbleTarget
+import dev.jbos.xtream.trakt.TraktClient
+import dev.jbos.xtream.trakt.TraktPoll
+import dev.jbos.xtream.trakt.TraktTitle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
+
+/** Something being watched, as the provider names it. */
+sealed interface WatchItem {
+    data class Movie(val name: String, val year: Int?) : WatchItem
+    data class Episode(val seriesName: String, val seriesYear: Int?, val season: Int, val number: Int) : WatchItem
+}
+
+/** Signing a profile in to Trakt. */
+sealed interface TraktSignIn {
+    data object Idle : TraktSignIn
+    data object Starting : TraktSignIn
+    /** Enter [code] at [url] (on a phone); it expires at [expiresAtMs]. */
+    data class Waiting(val code: String, val url: String, val expiresAtMs: Long) : TraktSignIn
+    data class Failed(val message: String) : TraktSignIn
+}
+
+/**
+ * Trakt for each profile (TODO 26): sign-in, and telling Trakt what is being watched. Does
+ * nothing without the app's Trakt client id ([client] null) or for a profile that isn't signed in.
+ * Failures are logged and never get in the way of playback.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class TraktRepository(
+    private val profiles: ProfileRepository,
+    private val store: TraktStore,
+    private val client: TraktClient?,
+    private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+) {
+    /** False when the build has no Trakt client id. */
+    val available: Boolean get() = client != null
+
+    /** The current profile's Trakt sign-in, or null. */
+    val session: Flow<TraktSession?> = profiles.library.flatMapLatest { lib ->
+        if (lib == null) flowOf(null) else store.session(lib.id)
+    }
+
+    /** The current profile's Trakt username ("" when signed in but unnamed), or null when not signed in. */
+    val connectedAs: Flow<String?> = session.map { it?.let { s -> s.username.orEmpty() } }
+
+    private val _signIn = MutableStateFlow<TraktSignIn>(TraktSignIn.Idle)
+    val signIn: StateFlow<TraktSignIn> = _signIn.asStateFlow()
+    private var signInJob: Job? = null
+
+    /** Shows a code for the current profile and waits (up to its expiry) for it to be entered. */
+    fun startSignIn() {
+        val client = client ?: return
+        signInJob?.cancel()
+        _signIn.value = TraktSignIn.Starting
+        signInJob = scope.launch {
+            try {
+                val libraryId = profiles.currentLibrary().id
+                val code = client.deviceCode()
+                val expiresAt = now() + code.expiresInSec * 1000L
+                _signIn.value = TraktSignIn.Waiting(code.userCode, code.verificationUrl, expiresAt)
+                JbosLog.i(TAG, "Showing a Trakt code; waiting for it to be entered")
+                var interval = code.intervalSec * 1000L
+                while (now() < expiresAt) {
+                    pause(interval)
+                    when (val poll = client.pollDeviceToken(code.deviceCode)) {
+                        TraktPoll.Pending -> Unit
+                        TraktPoll.SlowDown -> interval += 1000
+                        TraktPoll.Denied -> { _signIn.value = TraktSignIn.Failed("Trakt sign-in was cancelled."); return@launch }
+                        TraktPoll.Expired -> break
+                        is TraktPoll.Done -> {
+                            val name = runCatching { client.username(poll.tokens.accessToken) }.getOrNull()
+                            store.save(libraryId, TraktSession(poll.tokens, name))
+                            JbosLog.i(TAG, "Signed in to Trakt")
+                            _signIn.value = TraktSignIn.Idle
+                            return@launch
+                        }
+                    }
+                }
+                _signIn.value = TraktSignIn.Failed("The code expired. Try again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Trakt sign-in failed", e)
+                _signIn.value = TraktSignIn.Failed("Couldn't reach Trakt. Check the connection and try again.")
+            }
+        }
+    }
+
+    fun cancelSignIn() {
+        signInJob?.cancel()
+        _signIn.value = TraktSignIn.Idle
+    }
+
+    /** Signs the current profile out of Trakt (and tells Trakt to forget the sign-in). */
+    suspend fun disconnect() {
+        val libraryId = profiles.currentLibrary().id
+        val session = store.session(libraryId).first()
+        store.clear(libraryId)
+        if (session != null) runCatching { client?.revoke(session.tokens.accessToken) }
+        JbosLog.i(TAG, "Signed out of Trakt")
+    }
+
+    /** Forgets a deleted profile's sign-in. */
+    suspend fun forget(libraryId: String) = store.clear(libraryId)
+
+    // ---- Watching ----
+
+    private var lastPostAt = 0L
+
+    /** Events in the order they happened, sent one at a time. */
+    private val events = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    private val sender: Job? = client?.let { scope.launch { for (event in events) event() } }
+
+    fun scrobble(item: WatchItem, action: ScrobbleAction, progress: Double) = scrobble({ item }, action, progress)
+
+    /**
+     * Tells Trakt that [item] started, paused or stopped at [progress] percent, for the profile
+     * in use now. Events go in order, in the background; never throws.
+     */
+    fun scrobble(item: suspend () -> WatchItem?, action: ScrobbleAction, progress: Double) {
+        val client = client ?: return
+        events.trySend {
+            try {
+                val libraryId = profiles.currentLibrary().id
+                val token = accessToken(libraryId) ?: return@trySend
+                val target = item()?.let { target(it) } ?: return@trySend
+                // Trakt allows one POST a second.
+                val wait = lastPostAt + POST_GAP_MS - now()
+                if (wait > 0) pause(wait)
+                val result = client.scrobble(token, action, target, progress).also { lastPostAt = now() }
+                when (result) {
+                    ScrobbleResult.Ok -> JbosLog.i(TAG, "Told Trakt: ${action.name.lowercase()} at ${progress.toInt()} %")
+                    ScrobbleResult.Duplicate -> JbosLog.i(TAG, "Trakt already had that")
+                    ScrobbleResult.Unauthorized -> {
+                        JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
+                        store.clear(libraryId)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't tell Trakt", e)
+            }
+        }
+    }
+
+    /** A valid access token for [libraryId], refreshed when it is due to expire; null when not signed in. */
+    private suspend fun accessToken(libraryId: String): String? {
+        val client = client ?: return null
+        val session = store.session(libraryId).first() ?: return null
+        if (session.tokens.expiresAtMs - now() > REFRESH_BEFORE_MS) return session.tokens.accessToken
+        val fresh = client.refresh(session.tokens.refreshToken)
+        if (fresh == null) {
+            JbosLog.w(TAG, "Trakt sign-in expired; signing this profile out")
+            store.clear(libraryId)
+            return null
+        }
+        store.save(libraryId, session.copy(tokens = fresh))
+        JbosLog.i(TAG, "Renewed the Trakt sign-in")
+        return fresh.accessToken
+    }
+
+    private suspend fun target(item: WatchItem): ScrobbleTarget? = when (item) {
+        is WatchItem.Movie -> find("movie", item.name, item.year)?.let { ScrobbleTarget.Movie(it) }
+        is WatchItem.Episode -> find("show", item.seriesName, item.seriesYear)?.let { ScrobbleTarget.Episode(it, item.season, item.number) }
+    }
+
+    /** Trakt's film or show for a provider title, remembered once found. */
+    suspend fun find(kind: String, name: String, year: Int?): TraktTitle? {
+        val client = client ?: return null
+        val title = TitleDedupe.plainTitle(name)
+        val y = year ?: TitleNormalizer.extractYear(name)
+        val key = "${TitleDedupe.key(name)}|${y ?: ""}"
+        store.match(kind, key)?.let { cached ->
+            if (cached.title != null || now() - cached.checkedAtMs < RETRY_MISSES_AFTER_MS) return cached.title
+        }
+        val hits = client.search(kind, title)
+        val found = TraktMatch.pick(title, y, hits.map { it.title to it.year })?.let { hits[it] }
+        store.saveMatch(kind, key, found, now())
+        JbosLog.i(TAG, if (found != null) "Matched a $kind on Trakt" else "No sure match on Trakt for a $kind")
+        return found
+    }
+
+    private companion object {
+        const val TAG = "Trakt"
+        const val POST_GAP_MS = 1_100L
+        /** Renew the 7-day sign-in once it has less than a day left. */
+        const val REFRESH_BEFORE_MS = 24 * 3600_000L
+        /** Titles Trakt didn't know are searched for again after this. */
+        const val RETRY_MISSES_AFTER_MS = 14 * 24 * 3600_000L
+    }
+}

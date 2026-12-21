@@ -61,7 +61,20 @@ class AppContainer(
     }
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
-    val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy { dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore) }
+    val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy {
+        dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore, onDeleted = { traktStore.clear(it) })
+    }
+    /** Trakt sign-ins (encrypted) and title matches (TODO 26). */
+    val traktStore: dev.jbos.data.store.TraktStore by lazy {
+        credentialCipher?.let { dev.jbos.data.store.TraktStore(app, it) } ?: dev.jbos.data.store.TraktStore(app)
+    }
+    /** The Trakt API; null without a client id for this build. Tests replace it. */
+    var traktClient: dev.jbos.xtream.trakt.TraktClient? = BuildConfig.TRAKT_CLIENT_ID.takeIf { it.isNotBlank() }?.let {
+        dev.jbos.xtream.trakt.TraktClient(okHttpClient, it, userAgent = "JBOS/" + BuildConfig.VERSION_NAME)
+    }
+    val traktRepository: dev.jbos.data.repo.TraktRepository by lazy {
+        dev.jbos.data.repo.TraktRepository(profileRepository, traktStore, traktClient, appScope)
+    }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore, profileRepository) }
     /**
      * Fetches a show's episode list from TVmaze (title and year only). Tests replace it, so they
