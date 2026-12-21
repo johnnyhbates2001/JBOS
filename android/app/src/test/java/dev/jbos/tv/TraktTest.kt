@@ -113,6 +113,22 @@ class TraktTest {
         assertTrue(body, body.contains("\"show\"") && body.contains("\"trakt\":69293") && body.contains("\"season\":7") && body.contains("\"number\":5"))
     }
 
+    @Test fun forgettingAShowTakesOnlyItsEpisodesOffTraktsPausedList() {
+        signIn()
+        replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}}]"""
+        replies["/sync/playback"] = 200 to """[
+            {"id":11,"progress":7.0,"paused_at":"2026-12-21T13:10:41.000Z","type":"episode","episode":{"season":1,"number":1},"show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}},
+            {"id":12,"progress":1.0,"paused_at":"2026-12-21T12:55:00.000Z","type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071}}},
+            {"id":13,"progress":40.0,"paused_at":"2026-12-20T20:00:00.000Z","type":"episode","episode":{"season":7,"number":5},"show":{"title":"Rick and Morty","year":2013,"ids":{"trakt":69293}}}
+        ]"""
+        replies["/sync/playback/11"] = 204 to ""
+        replies["/sync/playback/13"] = 204 to ""
+        container.traktRepository.forgetProgress("show", "EN - Rick and Morty (2013) (US)", 2013)
+        waitUntil("both removals") { calls.count { it.path.startsWith("/sync/playback/") } == 2 }
+        Thread.sleep(200)
+        assertEquals(listOf("/sync/playback/11", "/sync/playback/13"), calls.map { it.path }.filter { it.startsWith("/sync/playback/") })
+    }
+
     @Test fun aProfileThatIsntSignedInSendsNothing() = runBlocking {
         signIn() // Household only
         val sam = container.profileRepository.add("Sam")!!

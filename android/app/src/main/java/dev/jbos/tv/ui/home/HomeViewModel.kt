@@ -11,6 +11,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.repo.ProgrammeHit
+import dev.jbos.data.repo.TraktRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.Category
@@ -74,6 +75,8 @@ class HomeViewModel(
     private val online: Flow<Boolean> = flowOf(true),
     settings: SettingsStore? = null,
     private val apps: InstalledApps? = null,
+    /** Removing a film or show also takes it off the profile's Trakt paused list. */
+    private val trakt: TraktRepository? = null,
 ) : ViewModel() {
 
     /** null while loading. */
@@ -207,8 +210,14 @@ class HomeViewModel(
         viewModelScope.launch {
             when (item) {
                 is ContinueItem.LiveChannel -> repo.forgetLastChannel()
-                is ContinueItem.MovieItem -> library.clearPosition(item.movie.id)
-                is ContinueItem.SeriesItem -> library.clearSeriesProgress(item.series.id)
+                is ContinueItem.MovieItem -> {
+                    library.clearPosition(item.movie.id)
+                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year)
+                }
+                is ContinueItem.SeriesItem -> {
+                    library.clearSeriesProgress(item.series.id)
+                    trakt?.forgetProgress("show", item.series.name, item.series.year)
+                }
             }
         }
     }

@@ -112,7 +112,7 @@ fun HomeScreen(
     onOpenSeries: (Long) -> Unit,
 ) {
     val vm = jbosViewModel {
-        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app))
+        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available })
     }
     val loaded by vm.continueWatching.collectAsStateWithLifecycle()
     val featured by vm.featured.collectAsStateWithLifecycle()

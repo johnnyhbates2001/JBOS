@@ -156,6 +156,8 @@ class TraktRepository(
                 when (result) {
                     ScrobbleResult.Ok -> JbosLog.i(TAG, "Told Trakt: ${action.name.lowercase()} at ${progress.toInt()} %")
                     ScrobbleResult.Duplicate -> JbosLog.i(TAG, "Trakt already had that")
+                    ScrobbleResult.NotFound -> JbosLog.w(TAG, "Trakt didn't know that ${if (target is ScrobbleTarget.Movie) "film" else "episode"}")
+                    ScrobbleResult.TooEarly -> JbosLog.i(TAG, "Too early for Trakt (under 1 %)")
                     ScrobbleResult.Unauthorized -> {
                         JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
                         store.clear(libraryId)
@@ -165,6 +167,33 @@ class TraktRepository(
                 throw e
             } catch (e: Exception) {
                 JbosLog.w(TAG, "Couldn't tell Trakt", e)
+            }
+        }
+    }
+
+    /**
+     * Takes a film, or every episode of a show, off Trakt's paused list for the profile in use
+     * now ([kind] "movie" or "show"), after any events still waiting to be sent. Never throws.
+     */
+    fun forgetProgress(kind: String, name: String, year: Int?) {
+        val client = client ?: return
+        events.trySend {
+            try {
+                val libraryId = profiles.currentLibrary().id
+                val token = accessToken(libraryId) ?: return@trySend
+                val traktId = find(kind, name, year)?.ids?.trakt ?: return@trySend
+                val paused = client.playback(token).filter { p ->
+                    (if (kind == "movie") p.movie else p.show)?.ids?.trakt == traktId
+                }
+                for (p in paused) client.removePlayback(token, p.id)
+                if (paused.isNotEmpty()) JbosLog.i(TAG, "Took ${paused.size} paused item(s) off Trakt")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: dev.jbos.xtream.trakt.TraktUnauthorizedException) {
+                JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
+                runCatching { store.clear(profiles.currentLibrary().id) }
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't update Trakt", e)
             }
         }
     }

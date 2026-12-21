@@ -65,6 +65,10 @@ sealed interface ScrobbleResult {
     data object Duplicate : ScrobbleResult
     /** The sign-in is no longer valid. */
     data object Unauthorized : ScrobbleResult
+    /** Trakt doesn't know that film or episode. */
+    data object NotFound : ScrobbleResult
+    /** Under 1 %: Trakt ignores it. */
+    data object TooEarly : ScrobbleResult
 }
 
 /** Something part-watched on Trakt (in any app): [progress] is a percentage. */
@@ -177,8 +181,8 @@ class TraktClient(
             200, 201 -> ScrobbleResult.Ok
             409 -> ScrobbleResult.Duplicate
             401, 403 -> ScrobbleResult.Unauthorized
-            // Under 1 % Trakt ignores the event (422); a title Trakt can't find is a 404.
-            404, 422 -> ScrobbleResult.Ok
+            404 -> ScrobbleResult.NotFound
+            422 -> ScrobbleResult.TooEarly
             else -> throw java.io.IOException("Trakt answered ${r.code}")
         }
     }
@@ -198,6 +202,17 @@ class TraktClient(
                 number = episode?.int("number"),
             )
         }
+
+    /** Takes a paused item ([TraktPlayback.id]) off Trakt's list. Already gone counts as done. */
+    suspend fun removePlayback(token: String, id: Long) = withContext(Dispatchers.IO) {
+        http.newCall(request("$apiUrl/sync/playback/$id", token).delete().build()).execute().use { r ->
+            when {
+                r.code == 401 -> throw TraktUnauthorizedException()
+                r.isSuccessful || r.code == 404 -> Unit
+                else -> throw java.io.IOException("Trakt answered ${r.code}")
+            }
+        }
+    }
 
     // ---- Plumbing ----
 
