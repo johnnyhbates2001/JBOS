@@ -17,6 +17,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -197,6 +198,7 @@ class PlayerViewModel(
         )
         .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
+        .apply { if (route.kind == PlayerKind.LIVE) setLoadControl(liveLoadControl()) }
         .build()
 
     /** Episodes: the episode playing, and the series details (loaded in the background) for "next". */
@@ -235,6 +237,8 @@ class PlayerViewModel(
     private var tuned: ZapPosition? = null
     private var previous: ZapPosition? = null
     private var tuneJob: Job? = null
+    /** When Up/Down was last pressed (elapsed ms): a press after a pause tunes at once. */
+    private var lastZapAt = Long.MIN_VALUE / 2
 
     /** When the current item was set ([System.nanoTime]); 0 once it has been reported ready. */
     private var mediaSetAt = 0L
@@ -687,10 +691,14 @@ class PlayerViewModel(
         zapIndex = target ?: Math.floorMod(zapIndex + delta, zapList.size)
         val channel = zapList[zapIndex]
         showChannel(channel)
-        // Debounce: pressing Up five times quickly tunes once, to the final channel.
+        // A single press tunes at once (TODO 37). Presses in quick succession are debounced:
+        // pressing Up five times quickly tunes the final channel, not each one on the way.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val wait = if (now - lastZapAt < ZAP_DEBOUNCE_MS) ZAP_DEBOUNCE_MS else 0L
+        lastZapAt = now
         tuneJob?.cancel()
         tuneJob = viewModelScope.launch {
-            delay(350)
+            if (wait > 0) delay(wait)
             rememberTuned(ZapPosition(zapList, zapIndex, zapCategoryId))
             tune(channel.id, channel.name)
         }
@@ -1077,9 +1085,23 @@ class PlayerViewModel(
         player.release()
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "Player"
         const val SAVE_INTERVAL_MS = 15_000L
+        const val ZAP_DEBOUNCE_MS = 350L
+
+        /**
+         * Live TV starts once 1 s is buffered (ExoPlayer's default waits for 2.5 s) and resumes
+         * after a stall at 2 s (default 5 s). Films and episodes keep the defaults (TODO 37).
+         */
+        fun liveLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                /* bufferForPlaybackMs = */ 1_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+            )
+            .build()
         /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
         const val MARKER_TICK_MS = 250L
         const val MIN_INTRO_MARK_MS = 5_000L

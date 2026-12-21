@@ -85,6 +85,8 @@ fun rememberLivePreview(): LivePreviewState {
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(OkHttpDataSource.Factory(container.playerHttpClient).setUserAgent(AppContainer.USER_AGENT)),
                 )
+                // The live buffer settings: starts sooner, and hands over well to full screen.
+                .setLoadControl(PlayerViewModel.liveLoadControl())
                 .build()
                 .apply {
                     volume = 0f

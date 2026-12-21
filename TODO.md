@@ -703,7 +703,9 @@ ones first). Better coverage helps the guide, On now, the channel banner, guide 
 **Done when:** unit tests cover the name normalisation and the ambiguity rules, and on the TV
 noticeably more visible channels show programmes. Record the before and after counts here.
 
-## 37. Faster channel changes `[ ]`
+## 37. Faster channel changes `[x]`
+
+**Done:** 2026-12-21. Commit "Faster channel changes". Measured on the TV (JBOS Test, 20 zaps through Sport, "Ready to play after N ms"): before, median 868 ms (664–1974); after, median 715 ms (615–1329), with no rebuffering in either run. Two changes: live TV uses `PlayerViewModel.liveLoadControl()` (starts with 1 s buffered instead of 2.5 s, resumes after a stall at 2 s instead of 5 s; films and episodes keep the defaults), and a single Up/Down now tunes at once. Only presses within 350 ms of the last one are debounced, so a single press no longer waits 350 ms before it starts opening (this isn't in the measured figure, which starts when the stream is opened). The guide's preview player uses the same settings, so previews start sooner and a handed-over preview (item 38) behaves the same. A 3-minute watch with the smaller buffer had no stalls. Not tried: `.m3u8` vs `.ts` start times (Settings → live format).
 
 **Why:** how quickly a channel starts is what makes live TV feel good or sluggish.
 
