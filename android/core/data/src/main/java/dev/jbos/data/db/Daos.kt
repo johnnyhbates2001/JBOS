@@ -79,6 +79,17 @@ interface VodStreamDao {
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
     suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<VodStreamEntity>
 
+    /** Every copy of a title, by its key (TitleDedupe.key). */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND titleKey = :key ORDER BY sortIndex LIMIT :limit")
+    suspend fun findByTitleKey(accountId: String, key: String, limit: Int): List<VodStreamEntity>
+
+    /** Rows not keyed yet (from before version 13), to key them. */
+    @Query("SELECT streamId AS id, name FROM vod_streams WHERE accountId = :accountId AND titleKey = '' LIMIT :limit")
+    suspend fun unkeyed(accountId: String, limit: Int): List<IdAndName>
+
+    @Query("UPDATE vod_streams SET titleKey = :key WHERE accountId = :accountId AND streamId = :id")
+    suspend fun setTitleKey(accountId: String, id: Long, key: String)
+
     @Query("SELECT COUNT(*) FROM vod_streams WHERE accountId = :accountId")
     fun observeCount(accountId: String): Flow<Int>
 
@@ -350,6 +361,17 @@ interface SeriesDao {
     /** Candidates for the other copies of a show; the caller checks each one's title key. */
     @Query("SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
     suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<SeriesEntity>
+
+    /** Every copy of a show, by its key (TitleDedupe.key). */
+    @Query("SELECT * FROM series WHERE accountId = :accountId AND titleKey = :key ORDER BY sortIndex LIMIT :limit")
+    suspend fun findByTitleKey(accountId: String, key: String, limit: Int): List<SeriesEntity>
+
+    /** Rows not keyed yet (from before version 13), to key them. */
+    @Query("SELECT seriesId AS id, name FROM series WHERE accountId = :accountId AND titleKey = '' LIMIT :limit")
+    suspend fun unkeyed(accountId: String, limit: Int): List<IdAndName>
+
+    @Query("UPDATE series SET titleKey = :key WHERE accountId = :accountId AND seriesId = :id")
+    suspend fun setTitleKey(accountId: String, id: Long, key: String)
 
     @Query(
         "SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
@@ -646,3 +668,6 @@ interface ProfileDao {
     @Query("DELETE FROM channel_lists WHERE accountId = :libraryId")
     suspend fun deleteLists(libraryId: String)
 }
+
+/** A film or show and its name, for keying rows. */
+data class IdAndName(val id: Long, val name: String)

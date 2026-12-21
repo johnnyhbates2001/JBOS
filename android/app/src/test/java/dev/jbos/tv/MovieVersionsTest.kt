@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.data.db.VodStreamEntity
+import dev.jbos.data.db.toEntity
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.movies.MovieDetailScreen
@@ -68,6 +69,28 @@ class MovieVersionsTest {
         repo.pickMovieVersion(8003, versions)
         assertEquals(listOf(8003L), repo.movies("10").first().filter { "Udta Teer" in it.name }.map { it.id })
         assertEquals(1, repo.movieVersions(5001L).size) // a movie with no copies
+    }
+
+    @Test fun versions_areFoundByTitleKey_onceTitlesAreKeyed() = runBlocking {
+        val acc = TEST_CREDS.accountId
+        val dao = container.database.vodStreamDao()
+        fun film(id: Long, name: String, index: Int) =
+            VodStreamEntity(acc, id, name, dev.jbos.domain.rules.TitleNormalizer.normalize(name), null, "10", 7.0, null, 2026, "mp4", index, 1)
+        // 60 other films whose names contain "udta teer 2026", listed before the last real copy: a
+        // name search capped at 50 rows never reached it.
+        dao.upsertAll((1..60).map { film(8100L + it, "EN - Udta Teer (2026) Making Of $it", 30 + it) } + film(8200, "UK - Udta Teer (2026)", 500))
+        assertEquals(listOf(8001L, 8002L, 8003L, 8004L), container.catalogRepository.movieVersions(8001).map { it.movie.id })
+
+        container.catalogRepository.keyTitles()
+        assertEquals(0, dao.unkeyed(acc, 10).size)
+        assertEquals("udta teer 2026", dao.get(acc, 8200)!!.titleKey)
+        assertEquals(listOf(8001L, 8002L, 8003L, 8200L, 8004L), container.catalogRepository.movieVersions(8001).map { it.movie.id })
+        container.catalogRepository.keyTitles() // nothing left to do
+    }
+
+    @Test fun aSyncedTitle_comesWithItsKey() {
+        val stream = dev.jbos.xtream.XtreamVodStream(streamId = 1, num = null, name = "4K-EN - Dune (2021) HEVC", icon = null, rating = null, addedEpochSec = null, categoryId = "1", containerExtension = "mkv", year = null)
+        assertEquals("dune 2021", stream.toEntity(TEST_CREDS.accountId, 0, 1).titleKey)
     }
 
     @Test fun search_showsEachShowOnce_inTheUsersLanguage() = runBlocking {

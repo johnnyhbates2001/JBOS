@@ -10,6 +10,7 @@ import dev.jbos.domain.Season
 import dev.jbos.domain.Series
 import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.SeriesProgress
+import dev.jbos.domain.rules.TitleDedupe
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.xtream.XtreamCategory
 import dev.jbos.xtream.XtreamLiveStream
@@ -58,6 +59,7 @@ fun XtreamVodStream.toEntity(accountId: String, index: Int, gen: Long) = VodStre
     containerExtension = containerExtension,
     sortIndex = index,
     syncGen = gen,
+    titleKey = TitleDedupe.key(name),
 )
 
 fun CategoryEntity.toDomain() = Category(
@@ -105,6 +107,7 @@ fun XtreamSeries.toEntity(accountId: String, index: Int, gen: Long) = SeriesEnti
     genre = genre,
     sortIndex = index,
     syncGen = gen,
+    titleKey = TitleDedupe.key(name),
 )
 
 fun SeriesEntity.toDomain() = Series(

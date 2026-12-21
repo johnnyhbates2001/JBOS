@@ -55,7 +55,7 @@ data class LiveStreamEntity(
 @Entity(
     tableName = "vod_streams",
     primaryKeys = ["accountId", "streamId"],
-    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "addedEpochSec")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "addedEpochSec"), Index("accountId", "titleKey")],
 )
 data class VodStreamEntity(
     val accountId: String,
@@ -70,6 +70,11 @@ data class VodStreamEntity(
     val containerExtension: String?,
     val sortIndex: Int,
     val syncGen: Long,
+    /**
+     * TitleDedupe.key of the name: equal for every copy of a title, so a film page finds its
+     * other versions by lookup. Empty until the row is keyed (rows from before version 13).
+     */
+    @ColumnInfo(defaultValue = "") val titleKey: String = "",
 )
 
 // ---- Tables for later phases (created now so those phases need no migration to get started) ----
@@ -131,7 +136,7 @@ data class EpgProgrammeEntity(
 @Entity(
     tableName = "series",
     primaryKeys = ["accountId", "seriesId"],
-    indices = [Index("accountId", "categoryId", "sortIndex")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "titleKey")],
 )
 data class SeriesEntity(
     val accountId: String,
@@ -147,6 +152,8 @@ data class SeriesEntity(
     val genre: String?,
     val sortIndex: Int,
     val syncGen: Long,
+    /** TitleDedupe.key of the name, as for films. */
+    @ColumnInfo(defaultValue = "") val titleKey: String = "",
 )
 
 /**
