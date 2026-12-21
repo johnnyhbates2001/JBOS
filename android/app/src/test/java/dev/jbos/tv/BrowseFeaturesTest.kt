@@ -112,12 +112,12 @@ class BrowseFeaturesTest {
             }
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("news 1")
-        compose.awaitText("News 12", 5_000)
-        compose.awaitText("News 1")
+        compose.awaitText("News 1", 5_000)
+        compose.awaitText("TOP RESULT")
         compose.screenshot("12_search")
 
-        // Down from the box reaches the first result; Select plays it and saves the search.
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Right from the box reaches the top result (the channel News 1); Select plays it and saves the search.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { played != null })
@@ -150,6 +150,9 @@ class BrowseFeaturesTest {
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("news")
         compose.awaitText("News Review", 5_000)
+        // Right from the box: the top result (the show whose name starts with "news"), then Down to the channels.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("TOP RESULT")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("News 1")
         // Let the focus scale-up and lift finish: the bug only shows once the card has grown.

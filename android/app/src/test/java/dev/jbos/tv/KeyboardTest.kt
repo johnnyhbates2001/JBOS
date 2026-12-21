@@ -33,7 +33,7 @@ class KeyboardTest {
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() { container.database.close() }
 
-    private val label = "Search channels, TV programmes, movies and series"
+    private val label = "Search everything"
 
     private fun showSearch() {
         compose.setContent {
@@ -81,7 +81,7 @@ class KeyboardTest {
     @Test fun searchKey_closesIt_andGoesToTheResults() {
         showSearch()
         compose.onNode(hasSetTextAction()).performTextReplacement("news 1")
-        compose.awaitText("News 12", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitFocusOn("q", 5_000)
         // q → a → Shift → the bottom row's #+= key, then along to Search.

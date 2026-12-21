@@ -1,6 +1,8 @@
 package dev.jbos.tv.ui.search
 
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.Category
+import dev.jbos.domain.PosterItem
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.log.JbosLog
@@ -12,6 +14,8 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -27,6 +31,13 @@ sealed interface SearchUi {
     data class Results(val results: SearchResults) : SearchUi
     /** Sport search: matches and teams. */
     data class Sport(val results: SportSearch) : SearchUi
+}
+
+/** A row of titles for the empty search page. */
+data class Suggestions(val title: String, val items: List<PosterItem>) {
+    companion object {
+        val NONE = Suggestions("", emptyList())
+    }
 }
 
 /** Search as you type: results follow the text field after a short pause. */
@@ -51,6 +62,23 @@ class SearchViewModel(
 
     val recent: StateFlow<List<String>> = repo.recentSearches()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * For the empty page: what's trending that the provider has (films and shows in turn), or
+     * its newest films when nothing is trending. None for live TV and sport.
+     */
+    val suggestions: StateFlow<Suggestions> = (
+        if (sport || scope == ContentType.LIVE) flowOf(Suggestions.NONE)
+        else combine(
+            if (scope != ContentType.SERIES) repo.movies(Category.TRENDING_ID) else flowOf(emptyList()),
+            if (scope != ContentType.MOVIE) repo.series(Category.TRENDING_ID) else flowOf(emptyList()),
+            if (scope != ContentType.SERIES) repo.recentMovies() else repo.recentSeries(),
+        ) { films, shows, newest ->
+            val trending = (0 until maxOf(films.size, shows.size)).flatMap { i -> listOfNotNull(films.getOrNull(i), shows.getOrNull(i)) }
+            if (trending.isNotEmpty()) Suggestions("Trending now", trending.take(SUGGESTIONS))
+            else Suggestions("New on your provider", newest.take(SUGGESTIONS))
+        }
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, Suggestions.NONE)
 
     val ui: StateFlow<SearchUi> = query
         .map { it.trim() }
@@ -92,6 +120,7 @@ class SearchViewModel(
         const val TAG = "Search"
         const val MIN_LENGTH = 2
         const val DEBOUNCE_MS = 350L
+        const val SUGGESTIONS = 20
     }
 }
 
