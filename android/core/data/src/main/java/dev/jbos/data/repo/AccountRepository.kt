@@ -45,7 +45,18 @@ class AccountRepository(
 
     suspend fun save(credentials: XtreamCredentials) = credentialStore.save(credentials)
 
-    suspend fun refreshStatus(): AccountStatus = client().account().toStatus()
+    suspend fun refreshStatus(): AccountStatus = client().account().toStatus().also { status ->
+        status.serverTimezone?.let { tz -> runCatching { java.time.ZoneId.of(tz) }.getOrNull() }?.let { cachedZone = it }
+    }
+
+    @Volatile private var cachedZone: java.time.ZoneId? = null
+
+    /**
+     * The provider's time zone, which catch-up URLs are written in. Asked once per run; UTC if
+     * the provider doesn't say (the usual default for these panels).
+     */
+    suspend fun serverZone(): java.time.ZoneId = cachedZone
+        ?: refreshStatus().let { cachedZone } ?: java.time.ZoneOffset.UTC.also { cachedZone = it }
 
     // ---------- The provider's other server URLs (TODO 23) ----------
 

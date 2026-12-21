@@ -149,9 +149,25 @@ class GuideViewModel(
     val guideState: StateFlow<GuideState> = epg.state
     val updatedAt: StateFlow<Long?> = epg.updatedAt().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** The time whose programme is highlighted. Never earlier than now. */
+    /**
+     * The time whose programme is highlighted. Only a catch-up channel's row (TODO 1) shows it in
+     * the past; other rows never go earlier than now.
+     */
     private var cursor by mutableLongStateOf(System.currentTimeMillis())
-    fun cursorMs(): Long = maxOf(cursor, System.currentTimeMillis())
+
+    /** [archiveFromMs]: how far back the focused row's channel keeps programmes; null without catch-up. */
+    fun cursorMs(archiveFromMs: Long? = null): Long =
+        if (archiveFromMs != null) maxOf(cursor, archiveFromMs) else maxOf(cursor, System.currentTimeMillis())
+
+    /** How far back [channel]'s archive goes, or null when it has no catch-up. */
+    fun archiveFrom(channel: Channel): Long? = channel.archiveDays.takeIf { it > 0 }?.let { days ->
+        System.currentTimeMillis() - minOf(days, EpgRepository.CATCHUP_MAX_DAYS) * DAY_MS
+    }
+
+    /** Focus moved to a row: one without catch-up can't show the past, so the guide comes back to now. */
+    fun onRowFocused(archiveFromMs: Long?) {
+        if (archiveFromMs == null && cursor < System.currentTimeMillis()) resetToNow()
+    }
 
     var lastFocusedChannelId by mutableStateOf<Long?>(null)
     var focusInGrid by mutableStateOf(false)
@@ -163,15 +179,15 @@ class GuideViewModel(
     fun refreshGuide() = epg.refresh()
 
     /** The programme on at the cursor in [programmes], if any. */
-    fun programmeAtCursor(programmes: List<EpgProgramme>?): EpgProgramme? {
-        val at = cursorMs()
+    fun programmeAtCursor(programmes: List<EpgProgramme>?, archiveFromMs: Long? = null): EpgProgramme? {
+        val at = cursorMs(archiveFromMs)
         return programmes?.firstOrNull { it.isOnAt(at) }
     }
 
     /** Right: move to the next programme (or half hour when there's no data). Always handled. */
-    fun moveRight(programmes: List<EpgProgramme>?) {
+    fun moveRight(programmes: List<EpgProgramme>?, archiveFromMs: Long? = null) {
         val now = System.currentTimeMillis()
-        val at = cursorMs()
+        val at = cursorMs(archiveFromMs)
         val current = programmes?.firstOrNull { it.isOnAt(at) }
         val target = current?.stopMs
             ?: programmes?.firstOrNull { it.startMs > at }?.startMs
@@ -187,16 +203,19 @@ class GuideViewModel(
      * Left: move to the previous programme. Returns false when already on what's on now, so the
      * key falls through and focus moves to the categories.
      */
-    fun moveLeft(programmes: List<EpgProgramme>?): Boolean {
+    fun moveLeft(programmes: List<EpgProgramme>?, archiveFromMs: Long? = null): Boolean {
+        val at = cursorMs(archiveFromMs)
+        // Read after the cursor, so a cursor at "now" counts as now.
         val now = System.currentTimeMillis()
-        val at = cursorMs()
+        // A catch-up channel's row goes back through its archive; others stop at what's on now.
+        val floor = archiveFromMs ?: now
         val current = programmes?.firstOrNull { it.isOnAt(at) }
-        if (at <= now || (current != null && current.startMs <= now)) return false
+        if (at <= floor || (current != null && current.startMs <= floor)) return false
         val probe = (current?.startMs ?: at) - 1
         val previous = programmes?.firstOrNull { it.isOnAt(probe) }
-        cursor = maxOf(previous?.startMs ?: floorToSlot(probe), now)
+        cursor = maxOf(previous?.startMs ?: floorToSlot(probe), floor)
         if (cursor < windowStart.value) {
-            windowStart.value = maxOf(floorToSlot(cursor), floorToSlot(now))
+            windowStart.value = maxOf(floorToSlot(cursor), floorToSlot(floor))
         }
         return true
     }
@@ -211,12 +230,13 @@ class GuideViewModel(
     }
 
     /** Rewind: the window jumps [PAGE_MS] back, but not before now. Returns false when already at now. */
-    fun pageBack(): Boolean {
+    fun pageBack(archiveFromMs: Long? = null): Boolean {
         val now = System.currentTimeMillis()
-        if (windowStart.value <= floorToSlot(now)) return false
-        val start = maxOf(windowStart.value - PAGE_MS, floorToSlot(now))
+        val floor = floorToSlot(archiveFromMs ?: now)
+        if (windowStart.value <= floor) return false
+        val start = maxOf(windowStart.value - PAGE_MS, floor)
         windowStart.value = start
-        cursor = maxOf(start, now)
+        cursor = if (archiveFromMs != null) maxOf(start, archiveFromMs) else maxOf(start, now)
         return true
     }
 
@@ -233,6 +253,8 @@ class GuideViewModel(
         const val PAGE_MS = 4 * SLOT_MS
         /** The guide download keeps about 30 hours ahead. */
         const val MAX_AHEAD_MS = 28 * 60 * 60 * 1000L
+
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
 
         fun floorToSlot(ms: Long): Long = ms - Math.floorMod(ms, SLOT_MS)
     }

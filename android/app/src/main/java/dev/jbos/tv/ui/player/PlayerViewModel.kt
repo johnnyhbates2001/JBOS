@@ -298,7 +298,7 @@ class PlayerViewModel(
                             viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
                             playNextEpisode()
                         }
-                        PlayerKind.LIVE -> Unit
+                        PlayerKind.LIVE, PlayerKind.CATCHUP -> Unit
                     }
                 }
                 else -> Unit
@@ -506,14 +506,14 @@ class PlayerViewModel(
 
     /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
     private fun saveResumePoint(scope: CoroutineScope) {
-        if (route.kind == PlayerKind.LIVE || player.currentMediaItem == null) return
+        if (route.kind == PlayerKind.LIVE || route.kind == PlayerKind.CATCHUP || player.currentMediaItem == null) return
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: return
         val position = player.currentPosition
         if (player.playbackState == Player.STATE_ENDED) return // handled as "watched"
         when (route.kind) {
             PlayerKind.MOVIE -> scope.launch { library.savePosition(route.streamId, position, duration) }
             PlayerKind.EPISODE -> episode?.let { ep -> scope.launch { library.saveEpisodePosition(ep, position, duration) } }
-            PlayerKind.LIVE -> Unit
+            PlayerKind.LIVE, PlayerKind.CATCHUP -> Unit
         }
     }
 
@@ -691,6 +691,10 @@ class PlayerViewModel(
                     tuned = ZapPosition(zapList, zapIndex, zapCategoryId)
                     showChannel(channel)
                     tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
+                }
+                PlayerKind.CATCHUP -> {
+                    val url = repo.catchupUrl(route.streamId, route.catchupStartMs, route.catchupEndMs - route.catchupStartMs)
+                    setMedia(url, route.title.orEmpty(), "catch-up on channel ${route.streamId}", startPositionMs = startPositionMs)
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)

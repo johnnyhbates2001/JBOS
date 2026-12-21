@@ -605,6 +605,13 @@ class CatalogRepository(
     suspend fun liveStreamUrl(streamId: Long): String =
         accounts.client().urls.live(streamId, settings.liveFormat.first())
 
+    /**
+     * A past programme on a catch-up channel, from [startMs] for [durationMs] (TODO 1). The
+     * provider reads the start in its own time zone (checked on the owner's: Europe/Amsterdam).
+     */
+    suspend fun catchupUrl(streamId: Long, startMs: Long, durationMs: Long): String =
+        accounts.client().urls.timeshift(streamId, startMs, durationMs, accounts.serverZone())
+
     suspend fun movieStreamUrl(streamId: Long, containerExtension: String?): String {
         val ext = containerExtension ?: db.vodStreamDao().get(accounts.currentCredentials().accountId, streamId)?.containerExtension
         return accounts.client().urls.movie(streamId, ext)

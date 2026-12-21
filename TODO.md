@@ -46,7 +46,9 @@ These come from the owner and apply to every item.
 
 ---
 
-## 1. Catch-up TV `[ ]`
+## 1. Catch-up TV `[x]`
+
+**Done:** 2026-12-21. Commit "Catch-up TV: play past programmes from the guide". Step 1 checked against the owner's provider with a temporary probe on JBOS Test (not committed, nothing but HTTP results logged): both URL forms work, and the provider reads the start time in its own zone, Europe/Amsterdam (`serverTimezone`). "10 minutes ago" written in Amsterdam time plays, while written in Helsinki time it is 50 minutes in the future and gets 404 (in UTC it would have failed too if the server used UTC). JBOS uses the path form, with `AccountRepository.serverZone()` (from the account check, cached for the run). Step 2: the guide import keeps past programmes for catch-up channels' guide ids, up to their archive days, at most 7 (`EpgRepository.CATCHUP_MAX_DAYS`); other channels still keep an hour. On a catch-up row, Left and Rewind go back into the archive; finished programmes show ↺, and the panel says "OK plays it from the start". Moving to a row without catch-up brings the guide back to now. Step 3: `PlayerKind.CATCHUP` plays `CatalogRepository.catchupUrl` (programme start to end) and seeks like a film. It saves no resume point. Checked on the TV after a sync: past programmes show on TVC News, CNN 4K, CNBC, Bloomberg and others. OK on "Journalists' Hangout" (00:00–00:30) played it from its start: the channel's own clock showed 00:59 WAT, a minute before 01:00 WAT, which is 00:00 UK. Skipping worked (29:01 long). Also fixed: the ruler's day label ("Yesterday 21:30") ran into the next label, and Left on a row with no listings sometimes needed two presses. Tests: CatchupTest. **Not done:** step 4 ("Start over" in the live player), and a "Live" button in the catch-up player (Back returns to the guide).
 
 **Why:** start a programme from the beginning, or watch one that already aired, on channels
 whose provider keeps recordings.
@@ -76,18 +78,6 @@ whose provider keeps recordings.
    jumps to the channel's live stream.
 4. Optional: "Start over" in the live player when the current programme is on a catch-up
    channel.
-
-**Step 1, partly done:** 2026-12-20, "Catch-up step 1: archive days and timeshift URLs".
-`live_streams.archiveDays` (Room v10, MIGRATION_9_10) stores `tv_archive_duration` for
-channels flagged `tv_archive`, and `Channel.archiveDays` carries it. Existing installs fill
-it in at the next sync. `StreamUrlBuilder.timeshift(...)` builds the
-`/timeshift/{user}/{pass}/{minutes}/{YYYY-MM-DD:HH-MM}/{id}.ts` form, and `timeshiftPhp(...)`
-the `streaming/timeshift.php` one. Both write the start in a given server time zone and
-round the length up to whole minutes. Tests: `TimeshiftUrlTest`, `MappersTest`,
-DatabaseMigrationTest at v10.
-Still to do for step 1: try one real catch-up programme on the TV to see which form and which
-time zone the owner's provider accepts (`AccountStatus.serverTimezone` should give the zone).
-Steps 2–4 wait for that.
 
 **Done when:** a past programme on a catch-up channel plays from its start on the TV and can
 be skipped through. Channels without catch-up behave as today.

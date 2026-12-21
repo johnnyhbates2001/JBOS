@@ -27,6 +27,13 @@ interface CategoryDao {
 
 @Dao
 interface LiveStreamDao {
+    /** Guide ids of catch-up channels, with the longest archive among channels sharing one (TODO 1). */
+    @Query(
+        "SELECT epgChannelId AS guideId, MAX(archiveDays) AS days FROM live_streams " +
+            "WHERE accountId = :accountId AND archiveDays > 0 AND epgChannelId IS NOT NULL AND epgChannelId != '' GROUP BY epgChannelId",
+    )
+    suspend fun archiveGuideIds(accountId: String): List<ArchiveGuideRow>
+
     @Query("SELECT * FROM live_streams WHERE accountId = :accountId AND categoryId = :categoryId ORDER BY sortIndex")
     fun observeByCategory(accountId: String, categoryId: String): Flow<List<LiveStreamEntity>>
 
@@ -469,6 +476,9 @@ interface ChannelListDao {
 data class ChannelListRow(val listId: Long, val name: String, val channelCount: Int)
 
 /** A channel's name and category, without the rest of the row. */
+/** A guide id and how many days its catch-up channel keeps. */
+data class ArchiveGuideRow(val guideId: String, val days: Int)
+
 data class ChannelNameRow(val streamId: Long, val categoryId: String?, val name: String, val num: Int?)
 
 /** A show's category and genre string, without the rest of the row. */

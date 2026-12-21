@@ -78,7 +78,9 @@ More detail is in [docs/architecture.md](docs/architecture.md).
   Live previews are on) and the programme under the cursor. Up/Down changes channel, Left/Right
   steps through programmes (the timeline slides along), **Fast-forward**/**Rewind** jump
   2 hours ahead or back (the ruler shows the day when it isn't today, e.g. "Tomorrow 00:00"),
-  **Play/Pause** comes back to now, and OK plays the channel full screen (if its preview is already playing, it simply carries on full size, with no restart). While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
+  **Play/Pause** comes back to now, and OK plays the channel full screen (if its preview is already playing, it simply carries on full size, with no restart).
+  **Catch-up:** on channels whose provider keeps recordings, Left and Rewind go back up to 7 days;
+  finished programmes are marked ↺, and OK plays one from its start, with skipping as for films. While watching, **Up/Down** (or CH+/CH−) changes channel within the category,
   **Left** jumps back to the previous channel (press again to return, even across
   categories), and the channel banner shows what's on now and next. **OK** opens a channel
   list over the picture (the category's channels with what's on now; Up/Down, OK to switch,

@@ -196,6 +196,16 @@ private fun SectionContent(
                 ctx.beforeLeave()
                 onPlay(PlayerRoute(PlayerKind.LIVE, channel.id, categoryId, channel.name))
             },
+            onPlayCatchup = { channel, prog ->
+                ctx.beforeLeave()
+                val day = dev.jbos.tv.ui.common.Format.relativeDay(prog.startMs)?.let { "$it " }.orEmpty()
+                onPlay(
+                    PlayerRoute(
+                        PlayerKind.CATCHUP, channel.id, title = "${prog.title}  ·  ${channel.name}  ·  $day${dev.jbos.tv.ui.common.Format.timeRange(prog.startMs, prog.stopMs)}",
+                        catchupStartMs = prog.startMs, catchupEndMs = prog.stopMs, channelName = channel.name,
+                    ),
+                )
+            },
         )
         Section.MOVIES -> PosterBrowserScreen(
             type = ContentType.MOVIE,
