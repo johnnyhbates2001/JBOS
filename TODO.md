@@ -944,11 +944,11 @@ category manager still makes sense once its categories aren't shown.
 **Done when:** Movies, Series and Live list genre categories with sensible contents, built in
 the background without slowing browsing, with tests for the genre mapping.
 
-## 44. JBOS logo missing on the Fire TV home screen `[ ]`
+## 44. JBOS logo missing on the Fire TV home screen `[~]`
 
 **Why:** the JBOS tile on the Fire TV home screen is often blank.
 
-**Tried 2026-12-21 (owner's OK):** clearing the launcher's data over ADB (`pm clear com.amazon.tv.launcher`) and force-stopping it are both refused: Fire OS marks the launcher as a protected package. Reinstalling the release build didn't change the tile either: JBOS (first on the apps row) and JBOS Test (in All apps) both still show the placeholder. A restart alone didn't help before (the owner tried). Still to try: Settings → Applications → Manage installed applications → JBOS → Clear cache, then restart.
+**Tried 2026-12-21 (owner's OK):** clearing the launcher's data over ADB (`pm clear com.amazon.tv.launcher`) and force-stopping it are both refused: Fire OS marks the launcher as a protected package. Reinstalling the release build didn't change the tile either: JBOS (first on the apps row) and JBOS Test (in All apps) both still show the placeholder. A restart alone didn't help before (the owner tried). Still to try: Settings → Applications → Manage installed applications → JBOS → Clear cache, then restart. **Later the same night:** the owner cleared both apps' caches and restarted. Shortly after (once JBOS Test had been reinstalled too), the JBOS tile showed its icon, on the home row and in Your Apps & Channels. JBOS Test's tile was still blank. Those tiles use the app icon (as Kodi's do), not the banner: shrinking the banner to 320×180 (the size every other sideloaded app here uses) changed nothing, so it was dropped. Next time a tile goes blank: clear the app's cache, restart, and give the launcher a few minutes.
 
 **What we know (December 2026):**
 - The icons are ordinary mipmaps (`mipmap-*/ic_launcher.png`) with an `android:banner`
