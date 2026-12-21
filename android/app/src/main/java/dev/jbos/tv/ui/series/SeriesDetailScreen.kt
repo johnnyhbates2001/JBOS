@@ -79,7 +79,7 @@ fun SeriesDetailScreen(
     onOpenVersion: (Long) -> Unit = {},
 ) {
     var showVersions by remember { mutableStateOf(false) }
-    val vm = jbosViewModel(key = "series-$seriesId") { SeriesDetailViewModel(seriesId, catalogRepository, libraryRepository, episodeGuide) }
+    val vm = jbosViewModel(key = "series-$seriesId") { SeriesDetailViewModel(seriesId, catalogRepository, libraryRepository, episodeGuide, traktRepository, traktImport) }
     val state by vm.state.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
@@ -179,6 +179,7 @@ fun SeriesDetailScreen(
                         selected = isFavorite,
                         modifier = if (target == null && state.error == null) Modifier.focusRequester(playFocus) else Modifier,
                     )
+                    dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                     // Other copies in the user's languages (TODO 48), behind a button.
                     if (state.versions.size > 1) {
                         JbosButton("Other versions", onClick = { showVersions = !showVersions }, selected = showVersions)
@@ -324,6 +325,7 @@ fun SeriesDetailScreen(
             }
         }
         ToastHost(toast)
+        dev.jbos.tv.ui.common.RatePromptDialog(vm.rating) { toast.show(it) }
     }
 }
 

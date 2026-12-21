@@ -273,6 +273,19 @@ class LibraryRepository(
         else db.watchedEpisodeDao().delete(id, episode.id)
     }
 
+    /**
+     * Ticks episodes watched elsewhere (Trakt, TODO 26), each with when it was watched, without
+     * moving Continue watching or touching resume points. Returns how many were new.
+     */
+    suspend fun tickEpisodes(watched: List<Pair<Episode, Long>>): Int {
+        if (watched.isEmpty()) return 0
+        val id = libraryId()
+        val already = db.watchedEpisodeDao().observeIds(id).first().toHashSet()
+        val fresh = watched.filter { (e, _) -> e.id !in already }
+        fresh.forEach { (e, at) -> db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, e.id, e.seriesId, at)) }
+        return fresh.size
+    }
+
     /** Removes a series from "Continue watching". */
     suspend fun clearSeriesProgress(seriesId: Long) {
         db.seriesProgressDao().delete(libraryId(), seriesId)

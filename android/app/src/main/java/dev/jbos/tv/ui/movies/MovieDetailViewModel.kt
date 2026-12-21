@@ -34,9 +34,16 @@ class MovieDetailViewModel(
     private val streamId: Long,
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
+    /** The profile's Trakt, for 👍 / 👎 (TODO 26); null in tests and without Trakt. */
+    trakt: dev.jbos.data.repo.TraktRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MovieDetailState())
     val state: StateFlow<MovieDetailState> = _state.asStateFlow()
+
+    /** The profile's 👍 / 👎 for this film on Trakt. */
+    val rating = dev.jbos.tv.ui.common.TraktRating(trakt, viewModelScope, "movie", streamId) {
+        (_state.value.movie ?: repo.movie(streamId))?.let { m -> dev.jbos.tv.ui.common.RatedTitle(m.name, m.year, repo.tmdbId(m.id)) }
+    }
 
     val isFavorite: StateFlow<Boolean> = library.favoriteIds(ContentType.MOVIE)
         .map { streamId in it }
@@ -47,7 +54,10 @@ class MovieDetailViewModel(
         .map { it[streamId] }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    init { load() }
+    init {
+        load()
+        rating.refresh()
+    }
 
     fun load() {
         _state.update { it.copy(loading = true, error = null) }

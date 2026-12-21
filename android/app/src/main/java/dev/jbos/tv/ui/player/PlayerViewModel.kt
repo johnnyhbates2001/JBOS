@@ -548,6 +548,34 @@ class PlayerViewModel(
         }, action, progress)
     }
 
+    /**
+     * Leaving a nearly finished film (the last 10 minutes, or past 90 %), or the last episode of a
+     * season: its page asks for a 👍 / 👎 for Trakt, unless already rated (TODO 26).
+     */
+    private fun askToRate() {
+        val trakt = trakt ?: return
+        val duration = durationOrNull() ?: return
+        val position = if (player.playbackState == Player.STATE_ENDED) duration else player.currentPosition
+        if (!nearlyDone(position, duration)) return
+        when (route.kind) {
+            PlayerKind.MOVIE -> appScope.launch {
+                val movie = repo.movie(route.streamId) ?: return@launch
+                trakt.askToRate(dev.jbos.data.repo.RatePrompt("movie", movie.id, movie.name, movie.year, repo.tmdbId(movie.id)))
+            }
+            PlayerKind.EPISODE -> {
+                val ep = episode ?: return
+                val lastInSeason = seriesDetails?.episodesIn(ep.season)?.mapNotNull { it.number }?.maxOrNull()
+                if (ep.number == null || ep.number != lastInSeason) return
+                appScope.launch {
+                    val series = repo.seriesItem(route.seriesId) ?: return@launch
+                    val year = series.year ?: dev.jbos.domain.rules.TitleNormalizer.extractYear(series.name)
+                    trakt.askToRate(dev.jbos.data.repo.RatePrompt("show", series.id, series.name, year, repo.showTmdbId(series.id)))
+                }
+            }
+            else -> Unit
+        }
+    }
+
     /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
     private fun saveResumePoint(scope: CoroutineScope) {
         if (route.kind == PlayerKind.LIVE || route.kind == PlayerKind.CATCHUP || player.currentMediaItem == null) return
@@ -1199,6 +1227,7 @@ class PlayerViewModel(
         // viewModelScope is already cancelled here, so the last save runs in the app scope.
         saveResumePoint(appScope)
         if (traktOpen) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP)
+        askToRate()
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)
         player.release()
@@ -1206,6 +1235,10 @@ class PlayerViewModel(
 
     internal companion object {
         const val TAG = "Player"
+
+        /** Nearly done, for the rating question: the last 10 minutes, or past 90 %, whichever comes first. */
+        fun nearlyDone(positionMs: Long, durationMs: Long): Boolean =
+            durationMs > 0 && positionMs >= durationMs / 2 && (positionMs >= durationMs - 10 * 60_000L || positionMs >= durationMs * 0.9)
         const val SAVE_INTERVAL_MS = 15_000L
         const val ZAP_DEBOUNCE_MS = 350L
 

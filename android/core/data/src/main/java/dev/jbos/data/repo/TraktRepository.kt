@@ -10,6 +10,8 @@ import dev.jbos.xtream.trakt.ScrobbleAction
 import dev.jbos.xtream.trakt.ScrobbleResult
 import dev.jbos.xtream.trakt.ScrobbleTarget
 import dev.jbos.xtream.trakt.TraktClient
+import dev.jbos.xtream.trakt.TraktEpisodeRef
+import dev.jbos.xtream.trakt.TraktWatch
 import dev.jbos.xtream.trakt.TraktPlayback
 import dev.jbos.xtream.trakt.TraktPoll
 import dev.jbos.xtream.trakt.TraktTitle
@@ -36,6 +38,21 @@ sealed interface WatchItem {
     /** [showTmdbId]: TMDB's id for the show, when surely matched there. */
     data class Episode(val seriesName: String, val seriesYear: Int?, val season: Int, val number: Int, val showTmdbId: Long? = null) : WatchItem
 }
+
+/** 👍 or 👎, sent to Trakt as a rating out of 10 ([rating]); Trakt's own ratings read back as one or the other. */
+enum class Thumb(val rating: Int) {
+    UP(8), DOWN(3);
+
+    companion object {
+        fun of(rating: Int): Thumb = if (rating >= 6) UP else DOWN
+    }
+}
+
+/**
+ * Ask for a 👍 / 👎 on [name] when the screen showing it ([kind] "movie" with the film's stream id,
+ * or "show" with the series id, as [contentId]) is back in front, after the player.
+ */
+data class RatePrompt(val kind: String, val contentId: Long, val name: String, val year: Int?, val tmdbId: Long?)
 
 /** Signing a profile in to Trakt. */
 sealed interface TraktSignIn {
@@ -223,6 +240,114 @@ class TraktRepository(
         }
     }
 
+    /**
+     * Runs [block] with a valid token for [libraryId] (the profile in use when null): null when
+     * not signed in, or when Trakt can't be reached or refuses (a refused sign-in is dropped).
+     */
+    internal suspend fun <T> withToken(what: String, libraryId: String? = null, block: suspend (TraktClient, String) -> T): T? {
+        val client = client ?: return null
+        val lib = libraryId ?: profiles.currentLibrary().id
+        return try {
+            val token = accessToken(lib) ?: return null
+            block(client, token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: dev.jbos.xtream.trakt.TraktUnauthorizedException) {
+            JbosLog.w(TAG, "Trakt refused the sign-in; signing this profile out")
+            store.clear(lib)
+            null
+        } catch (e: Exception) {
+            JbosLog.w(TAG, "Couldn't $what", e)
+            null
+        }
+    }
+
+    /** Whether [libraryId] (the profile in use when null) is signed in to Trakt. */
+    suspend fun isSignedIn(libraryId: String? = null): Boolean =
+        client != null && store.session(libraryId ?: profiles.currentLibrary().id).first() != null
+
+    // ---- History ----
+
+    /** What the profile in use watched to the end, in any app, since [sinceMs], newest first; null when not signed in. */
+    suspend fun recentlyWatched(sinceMs: Long, limit: Int = 100): List<TraktWatch>? =
+        withToken("read what's been watched on Trakt") { c, t -> c.history(t, sinceMs, limit) }
+
+    /** The episodes of a show watched to the end on Trakt: (season, number) to when; null when not signed in or not found. */
+    suspend fun watchedEpisodes(seriesName: String, year: Int?, showTmdbId: Long?): Map<Pair<Int, Int>, Long>? {
+        if (!isSignedIn()) return null
+        val traktId = find("show", seriesName, year, showTmdbId)?.ids?.trakt ?: return null
+        return withToken("read a show's progress on Trakt") { c, t -> c.showProgress(t, traktId) }
+    }
+
+    /** Ticks or unticks an episode on Trakt by hand, after any events still waiting to be sent. Never throws. */
+    fun setEpisodeWatched(item: WatchItem.Episode, watched: Boolean) {
+        if (client == null) return
+        events.trySend {
+            withToken("update Trakt's history") { c, t ->
+                val show = find("show", item.seriesName, item.seriesYear, item.showTmdbId) ?: return@withToken
+                c.setEpisodesWatched(t, listOf(TraktEpisodeRef(show, item.season, item.number, if (watched) now() else null)), add = watched)
+                JbosLog.i(TAG, if (watched) "Ticked an episode on Trakt" else "Unticked an episode on Trakt")
+            }
+        }
+    }
+
+    // ---- Ratings ----
+
+    /** Each profile's ratings by kind: Trakt id to rating, and when they were read. */
+    private val ratingCache = HashMap<String, Pair<Long, Map<Long, Int>>>()
+
+    private suspend fun ratingsOf(libraryId: String, kind: String, fresh: Boolean = false): Map<Long, Int>? {
+        val key = "$libraryId|$kind"
+        synchronized(ratingCache) { ratingCache[key] }?.takeIf { !fresh && now() - it.first < RATINGS_FOR_MS }?.let { return it.second }
+        val read = withToken("read ratings from Trakt", libraryId) { c, t ->
+            c.ratings(t, kind).mapNotNull { r -> r.title.ids.trakt?.let { it to r.rating } }.toMap()
+        } ?: return null
+        synchronized(ratingCache) { ratingCache[key] = now() to read }
+        return read
+    }
+
+    /** The profile in use's 👍 / 👎 for a film ([kind] "movie") or show ("show"); null when unrated or not signed in. */
+    suspend fun thumbOf(kind: String, name: String, year: Int?, tmdbId: Long?): Thumb? {
+        if (!isSignedIn()) return null
+        val traktId = find(kind, name, year, tmdbId)?.ids?.trakt ?: return null
+        return ratingsOf(profiles.currentLibrary().id, kind)?.get(traktId)?.let(Thumb::of)
+    }
+
+    /** Rates a film or show 👍 / 👎 for the profile in use, or takes the rating off ([thumb] null). Never throws. */
+    fun rate(kind: String, name: String, year: Int?, tmdbId: Long?, thumb: Thumb?) {
+        if (client == null) return
+        events.trySend {
+            val libraryId = profiles.currentLibrary().id
+            withToken("send a rating to Trakt", libraryId) { c, t ->
+                val title = find(kind, name, year, tmdbId) ?: return@withToken
+                c.rate(t, kind, title, thumb?.rating)
+                title.ids.trakt?.let { id ->
+                    synchronized(ratingCache) {
+                        val key = "$libraryId|$kind"
+                        ratingCache[key]?.let { (at, map) -> ratingCache[key] = at to (if (thumb == null) map - id else map + (id to thumb.rating)) }
+                    }
+                }
+                JbosLog.i(TAG, if (thumb == null) "Took a rating off Trakt" else "Rated a $kind on Trakt")
+            }
+        }
+    }
+
+    private val _ratePrompt = MutableStateFlow<RatePrompt?>(null)
+
+    /** A 👍 / 👎 question waiting for its screen (TODO 26): set when the player closes, cleared once answered or skipped. */
+    val ratePrompt: StateFlow<RatePrompt?> = _ratePrompt.asStateFlow()
+
+    /** Asks for a rating of [prompt] once its screen is back, if the profile is signed in and hasn't rated it yet. */
+    suspend fun askToRate(prompt: RatePrompt) {
+        if (!isSignedIn()) return
+        if (thumbOf(prompt.kind, prompt.name, prompt.year, prompt.tmdbId) != null) return
+        _ratePrompt.value = prompt
+    }
+
+    fun clearRatePrompt() {
+        _ratePrompt.value = null
+    }
+
     /** A valid access token for [libraryId], refreshed when it is due to expire; null when not signed in. */
     private suspend fun accessToken(libraryId: String): String? {
         val client = client ?: return null
@@ -285,6 +410,8 @@ class TraktRepository(
         const val POST_GAP_MS = 1_100L
         /** Renew the 7-day sign-in once it has less than a day left. */
         const val REFRESH_BEFORE_MS = 24 * 3600_000L
+        /** Ratings are read again after this (a profile's own changes update them at once). */
+        const val RATINGS_FOR_MS = 30 * 60_000L
         /** Titles Trakt didn't know are searched for again after this. */
         const val RETRY_MISSES_AFTER_MS = 14 * 24 * 3600_000L
     }

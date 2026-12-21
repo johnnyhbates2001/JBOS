@@ -184,6 +184,95 @@ class TraktTest {
         assertEquals(0, import.run())
     }
 
+    @Test fun watchedElsewhere_movesContinueWatchingOn_andTicksTheShowPage() = runBlocking {
+        signIn()
+        val now = System.currentTimeMillis()
+        fun iso(ms: Long) = java.time.Instant.ofEpochMilli(ms).toString()
+        // Half-way through Action Movie 5 here, then finished elsewhere: the old place goes.
+        container.libraryRepository.savePosition(5005L, 30 * 60_000L, 100 * 60_000L, now - 7_200_000)
+        // Action Movie 6 was finished elsewhere before JBOS's own, newer place: that stays.
+        container.libraryRepository.savePosition(5006L, 30 * 60_000L, 100 * 60_000L, now - 60_000)
+        replies["/sync/playback"] = 200 to "[]"
+        replies["/sync/history"] = 200 to """[
+            {"id":1,"watched_at":"${iso(now - 3_600_000)}","type":"episode","episode":{"season":1,"number":2},"show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}},
+            {"id":2,"watched_at":"${iso(now - 5_000_000)}","type":"episode","episode":{"season":1,"number":1},"show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}},
+            {"id":3,"watched_at":"${iso(now - 3_600_000)}","type":"movie","movie":{"title":"Action Movie 5","year":2015,"ids":{"trakt":5}}},
+            {"id":4,"watched_at":"${iso(now - 3_600_000)}","type":"movie","movie":{"title":"Action Movie 6","year":2016,"ids":{"trakt":6}}}
+        ]"""
+        val episodes = (1..3).map { n -> dev.jbos.domain.Episode(8000L + n, 7001L, 1, n, "Episode $n", "mp4", 3000, null, null) }
+        val import = dev.jbos.data.repo.TraktPlaybackImport(
+            container.traktRepository, container.catalogRepository, container.libraryRepository, container.profileRepository,
+            episodesOf = { if (it == 7001L) episodes else emptyList() },
+        )
+        assertEquals(2, import.run())
+        assertTrue("only recent history is asked for", calls.single { it.path.startsWith("/sync/history") }.path.contains("start_at="))
+        assertNull(container.libraryRepository.resumePoint(5005L))
+        assertEquals(30 * 60_000L, container.libraryRepository.resumePoint(5006L)!!.positionMs)
+        // The latest episode is done, so the show's next one is up.
+        val progress = container.libraryRepository.seriesProgress(7001L).first()!!
+        assertEquals(8002L, progress.episodeId)
+        assertTrue(progress.resumePoint.fraction >= 0.95f)
+
+        // Opening the show's page ticks what Trakt says was watched, wherever.
+        replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}}]"""
+        replies["/shows/71/progress/watched"] = 200 to """{"seasons":[{"number":1,"episodes":[
+            {"number":1,"completed":true,"last_watched_at":"${iso(now - 5_000_000)}"},{"number":3,"completed":false}]}]}"""
+        val series = container.catalogRepository.seriesItem(7001L)!!
+        val details = dev.jbos.domain.SeriesDetails(series, null, null, null, null, null, emptyList(), episodes)
+        assertEquals(1, import.tickFromTrakt(details))
+        assertEquals(setOf(8001L, 8002L), container.libraryRepository.watchedEpisodeIds().first())
+        assertTrue(calls.none { it.path.startsWith("/sync/history/remove") || it.path == "/scrobble/stop" })
+    }
+
+    @Test fun tickingAnEpisodeByHand_isSentToTrakt() {
+        signIn()
+        replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}}]"""
+        replies["/sync/history"] = 201 to "{}"
+        replies["/sync/history/remove"] = 200 to "{}"
+        val item = WatchItem.Episode("Drama Series 1", 2021, 1, 2)
+        container.traktRepository.setEpisodeWatched(item, true)
+        container.traktRepository.setEpisodeWatched(item, false)
+        waitUntil("the untick") { calls.any { it.path == "/sync/history/remove" } }
+        val add = calls.single { it.path == "/sync/history" }.body
+        assertTrue(add, add.contains("\"trakt\":71") && add.contains("\"seasons\":[{\"number\":1") && add.contains("\"number\":2") && add.contains("watched_at"))
+        assertTrue(calls.indexOfFirst { it.path == "/sync/history" } < calls.indexOfFirst { it.path == "/sync/history/remove" })
+    }
+
+    @Test fun thumbsAreTraktRatings_andTheQuestionIsOnlyForUnrated() = runBlocking {
+        signIn()
+        replies["/search/movie"] = 200 to """[{"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071}}}]"""
+        replies["/sync/ratings/movies"] = 200 to """[{"rated_at":"2026-01-01T00:00:00.000Z","rating":9,"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071}}}]"""
+        replies["/sync/ratings"] = 201 to "{}"
+        replies["/sync/ratings/remove"] = 200 to "{}"
+        val trakt = container.traktRepository
+        assertEquals(dev.jbos.data.repo.Thumb.UP, trakt.thumbOf("movie", "EN - Dune (2021)", 2021, null))
+
+        // Already rated: no question.
+        trakt.askToRate(dev.jbos.data.repo.RatePrompt("movie", 5001L, "EN - Dune (2021)", 2021, null))
+        assertNull(trakt.ratePrompt.value)
+
+        trakt.rate("movie", "EN - Dune (2021)", 2021, null, dev.jbos.data.repo.Thumb.DOWN)
+        trakt.rate("movie", "EN - Dune (2021)", 2021, null, null)
+        waitUntil("the removal") { calls.any { it.path == "/sync/ratings/remove" } }
+        val rated = calls.single { it.path == "/sync/ratings" }.body
+        assertTrue(rated, rated.contains("\"rating\":3") && rated.contains("\"trakt\":287071"))
+        // Not rated any more: now it asks.
+        trakt.askToRate(dev.jbos.data.repo.RatePrompt("movie", 5001L, "EN - Dune (2021)", 2021, null))
+        assertEquals(5001L, trakt.ratePrompt.value?.contentId)
+        trakt.clearRatePrompt()
+        assertNull(trakt.ratePrompt.value)
+    }
+
+    @Test fun theQuestionComesNearTheEnd() {
+        val nearlyDone = dev.jbos.tv.ui.player.PlayerViewModel.Companion::nearlyDone
+        val film = 120 * 60_000L
+        assertTrue(nearlyDone(111 * 60_000L, film)) // the last 10 minutes
+        assertTrue(!nearlyDone(100 * 60_000L, film))
+        val epic = 200 * 60_000L
+        assertTrue(nearlyDone(181 * 60_000L, epic)) // past 90 %, before the last 10 minutes
+        assertTrue(!nearlyDone(2 * 60_000L, 8 * 60_000L)) // a short video, barely started
+    }
+
     @Test fun aProfileThatIsntSignedInSendsNothing() = runBlocking {
         signIn() // Household only
         val sam = container.profileRepository.add("Sam")!!

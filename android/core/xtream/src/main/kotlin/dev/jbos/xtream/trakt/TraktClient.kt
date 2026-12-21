@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -83,6 +84,21 @@ data class TraktPlayback(
     /** The film's or episode's length in minutes, when Trakt knows it. */
     val runtimeMin: Int? = null,
 )
+
+/** Something watched to the end, in any app: a film, or an episode of [show]. */
+data class TraktWatch(
+    val watchedAtMs: Long,
+    val movie: TraktTitle?,
+    val show: TraktTitle?,
+    val season: Int?,
+    val number: Int?,
+)
+
+/** An episode, by show, season and number, for adding to or taking off the watched history. */
+data class TraktEpisodeRef(val show: TraktTitle, val season: Int, val number: Int, val watchedAtMs: Long? = null)
+
+/** A rating the person gave on Trakt, 1 to 10. */
+data class TraktRating(val title: TraktTitle, val rating: Int, val ratedAtMs: Long)
 
 /** The sign-in was refused or has expired: sign in again. */
 class TraktUnauthorizedException : java.io.IOException("Trakt sign-in is no longer valid")
@@ -224,7 +240,137 @@ class TraktClient(
         }
     }
 
+    // ---- History (TODO 26) ----
+
+    /**
+     * What was watched to the end, in any app, newest first: films and episodes since [sinceMs]
+     * (all when null), at most [limit].
+     */
+    suspend fun history(token: String, sinceMs: Long?, limit: Int = 100): List<TraktWatch> {
+        val url = "$apiUrl/sync/history".toHttpUrl().newBuilder().addQueryParameter("limit", limit.toString())
+            .apply { if (sinceMs != null) addQueryParameter("start_at", Instant.ofEpochMilli(sinceMs).toString()) }.build()
+        return (get(url.toString(), token) as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val episode = o.obj("episode")
+            TraktWatch(
+                watchedAtMs = o.string("watched_at")?.let(::instantMs) ?: return@mapNotNull null,
+                movie = o.obj("movie")?.let(::title),
+                show = o.obj("show")?.let(::title),
+                season = episode?.int("season"),
+                number = episode?.int("number"),
+            )
+        }
+    }
+
+    /** The episodes of the show [traktId] watched to the end: (season, number) to when last watched. */
+    suspend fun showProgress(token: String, traktId: Long): Map<Pair<Int, Int>, Long> {
+        val o = get("$apiUrl/shows/$traktId/progress/watched?hidden=false&specials=false", token) as? JsonObject ?: return emptyMap()
+        val out = HashMap<Pair<Int, Int>, Long>()
+        (o["seasons"] as? JsonArray).orEmpty().forEach { s ->
+            val season = (s as? JsonObject)?.int("number") ?: return@forEach
+            (s["episodes"] as? JsonArray).orEmpty().forEach { e ->
+                val ep = e as? JsonObject ?: return@forEach
+                val completed = (ep["completed"] as? JsonPrimitive)?.content == "true"
+                val number = ep.int("number")
+                if (completed && number != null) out[season to number] = ep.string("last_watched_at")?.let(::instantMs) ?: 0L
+            }
+        }
+        return out
+    }
+
+    /** Adds episodes to the watched history ([add]), or takes them off. */
+    suspend fun setEpisodesWatched(token: String, episodes: List<TraktEpisodeRef>, add: Boolean) {
+        if (episodes.isEmpty()) return
+        val body = buildJsonObject {
+            put("shows", buildJsonArray {
+                episodes.groupBy { it.show }.forEach { (show, eps) ->
+                    add(buildJsonObject {
+                        titleFields(show)
+                        put("seasons", buildJsonArray {
+                            eps.groupBy { it.season }.forEach { (season, inSeason) ->
+                                add(buildJsonObject {
+                                    put("number", season)
+                                    put("episodes", buildJsonArray {
+                                        inSeason.forEach { e ->
+                                            add(buildJsonObject {
+                                                put("number", e.number)
+                                                e.watchedAtMs?.let { put("watched_at", Instant.ofEpochMilli(it).toString()) }
+                                            })
+                                        }
+                                    })
+                                })
+                            }
+                        })
+                    })
+                }
+            })
+        }
+        check(post("$apiUrl/sync/history" + if (add) "" else "/remove", body, token))
+    }
+
+    // ---- Ratings ----
+
+    /** The person's ratings of films ([type] "movie") or shows ("show"). */
+    suspend fun ratings(token: String, type: String): List<TraktRating> =
+        (get("$apiUrl/sync/ratings/${type}s", token) as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            TraktRating(
+                title = o.obj(type)?.let(::title) ?: return@mapNotNull null,
+                rating = o.int("rating") ?: return@mapNotNull null,
+                ratedAtMs = o.string("rated_at")?.let(::instantMs) ?: 0L,
+            )
+        }
+
+    /** Rates a film ([type] "movie") or show ("show") 1 to 10, or takes the rating off ([rating] null). */
+    suspend fun rate(token: String, type: String, title: TraktTitle, rating: Int?) {
+        val body = buildJsonObject {
+            put("${type}s", buildJsonArray {
+                add(buildJsonObject {
+                    titleFields(title)
+                    if (rating != null) put("rating", rating.coerceIn(1, 10))
+                })
+            })
+        }
+        check(post("$apiUrl/sync/ratings" + if (rating == null) "/remove" else "", body, token))
+    }
+
+    // ---- Recommendations ----
+
+    /** Trakt's films ([type] "movie") or shows ("show") for the person, best first; it leaves out what they've watched. */
+    suspend fun recommendations(token: String, type: String, limit: Int = 100): List<TraktTitle> =
+        (get("$apiUrl/recommendations/${type}s?limit=$limit&ignore_collected=false&ignore_watchlisted=false", token) as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let(::title) }
+
+    /** Films ([type] "movie") or shows ("show") like the one with Trakt id [traktId]. */
+    suspend fun related(type: String, traktId: Long, limit: Int = 10): List<TraktTitle> =
+        (get("$apiUrl/${type}s/$traktId/related?limit=$limit", token = null) as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let(::title) }
+
+    /** Every film ([type] "movie") or show ("show") the person has watched (a show: any episode). */
+    suspend fun watched(token: String, type: String): List<TraktTitle> =
+        (get("$apiUrl/sync/watched/${type}s" + if (type == "show") "?extended=noseasons" else "", token) as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.obj(type)?.let(::title) }
+
     // ---- Plumbing ----
+
+    /** Throws unless a write was accepted ([TraktUnauthorizedException] when the sign-in was refused). */
+    private fun check(r: Reply) {
+        if (r.code == 401 || r.code == 403) throw TraktUnauthorizedException()
+        if (r.code !in 200..299) throw java.io.IOException("Trakt answered ${r.code}")
+    }
+
+    private fun instantMs(text: String): Long? = runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.titleFields(t: TraktTitle) {
+        put("title", t.title)
+        t.year?.let { put("year", it) }
+        put("ids", buildJsonObject {
+            t.ids.trakt?.let { put("trakt", it) }
+            t.ids.slug?.let { put("slug", it) }
+            t.ids.imdb?.let { put("imdb", it) }
+            t.ids.tmdb?.let { put("tmdb", it) }
+        })
+    }
 
     private class Reply(val code: Int, val body: String) {
         fun json(): JsonObject = runCatching { JSON.parseToJsonElement(body) as JsonObject }

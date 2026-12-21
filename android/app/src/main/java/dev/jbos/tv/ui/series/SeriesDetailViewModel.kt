@@ -48,10 +48,22 @@ class SeriesDetailViewModel(
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
     private val episodeGuide: EpisodeGuideRepository? = null,
+    /** The profile's Trakt (TODO 26): ticks to and from it, and 👍 / 👎. Null in tests and without Trakt. */
+    private val trakt: dev.jbos.data.repo.TraktRepository? = null,
+    private val traktImport: dev.jbos.data.repo.TraktPlaybackImport? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SeriesDetailState())
     val state: StateFlow<SeriesDetailState> = _state.asStateFlow()
+
+    /** The show as Trakt is asked about it. */
+    private suspend fun ratedTitle(): dev.jbos.tv.ui.common.RatedTitle? =
+        (_state.value.series ?: repo.seriesItem(seriesId))?.let { s ->
+            dev.jbos.tv.ui.common.RatedTitle(s.name, s.year ?: dev.jbos.domain.rules.TitleNormalizer.extractYear(s.name), repo.showTmdbId(seriesId))
+        }
+
+    /** The profile's 👍 / 👎 for this show on Trakt. */
+    val rating = dev.jbos.tv.ui.common.TraktRating(trakt, viewModelScope, "show", seriesId) { ratedTitle() }
 
     val isFavorite: StateFlow<Boolean> = library.favoriteIds(ContentType.SERIES)
         .map { seriesId in it }
@@ -70,7 +82,13 @@ class SeriesDetailViewModel(
     /** Hold OK (or ☰) on an episode: ticks or unticks it. Returns whether it is now watched. */
     fun toggleWatched(episode: Episode): Boolean {
         val nowWatched = episode.id !in watchedIds.value
-        viewModelScope.launch { library.setEpisodeWatched(episode, nowWatched) }
+        viewModelScope.launch {
+            library.setEpisodeWatched(episode, nowWatched)
+            // And on Trakt, when the profile is signed in.
+            val number = episode.number ?: return@launch
+            val t = ratedTitle() ?: return@launch
+            trakt?.setEpisodeWatched(dev.jbos.data.repo.WatchItem.Episode(t.name, t.year, episode.season, number, t.tmdbId), nowWatched)
+        }
         return nowWatched
     }
 
@@ -79,6 +97,7 @@ class SeriesDetailViewModel(
 
     init {
         load()
+        rating.refresh()
     }
 
     fun load() {
@@ -92,6 +111,8 @@ class SeriesDetailViewModel(
                 val details = repo.seriesDetails(seriesId)
                 _state.update { it.copy(details = details, series = details.series, loading = false) }
                 checkMissingEpisodes(details)
+                // Episodes watched in other apps get their ticks.
+                traktImport?.let { im -> launch { im.tickFromTrakt(details) } }
                 // Seen now: clears the "New episodes" badge.
                 runCatching { repo.markSeriesSeen(details) }.onFailure { JbosLog.w(TAG, "Couldn't record series $seriesId as seen", it) }
                 if (selectedSeason.value == null) {
