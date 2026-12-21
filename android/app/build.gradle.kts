@@ -67,8 +67,10 @@ android {
         }
         release {
             resValue("string", "app_name", "JBOS")
-            // The production Trakt app ("trakt.clientId=…"). Empty means no Trakt.
-            buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + localProps.getProperty("trakt.clientId", "").trim() + "\"")
+            // A production Trakt app ("trakt.clientId=…") if there is one, else the development app:
+            // Trakt suggests staying on development for a handful of users. Empty means no Trakt.
+            val traktId = localProps.getProperty("trakt.clientId", "").trim().ifEmpty { localProps.getProperty("trakt.dev.clientId", "").trim() }
+            buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + traktId + "\"")
             // Shrinking (R8) is off for now: the app is sideloaded, so size matters little, and
             // R8 needs keep-rules for Retrofit/serialization that we'd rather add deliberately later.
             isMinifyEnabled = false
