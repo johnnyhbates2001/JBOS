@@ -36,7 +36,10 @@ fun Modifier.jbosFocus(spec: FocusSpec, progress: Float, shape: Shape = Rectangl
         val s = 1f + (spec.scale - 1f) * progress
         scaleX = s
         scaleY = s
-        translationY = -spec.lift.toPx() * progress
+        // The lift never raises the bottom edge above where it rests (it stays a pixel lower).
+        // Otherwise the cards beside it count as "below" it, and Down moves sideways.
+        val grow = (s - 1f) * size.height / 2f
+        translationY = -minOf(spec.lift.toPx() * progress, (grow - 1f).coerceAtLeast(0f))
         if (spec.shadow && progress > 0f) {
             shadowElevation = 18.dp.toPx() * progress
             this.shape = shape

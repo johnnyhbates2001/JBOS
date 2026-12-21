@@ -32,14 +32,20 @@ class CategoryGroupsTest {
     @Test
     fun `hiding a group hides its categories, including ones added later`() {
         val rules = CatalogRules(hiddenGroups = setOf("AR"))
-        val cats = listOf(cat("1", "UK| NEWS"), cat("2", "AR| NEWS"), cat("3", "AR| SPORT"), cat("4", "FOR ADULTS"))
+        val cats = listOf(cat("1", "UK| NEWS"), cat("2", "AR| NEWS"), cat("3", "AR| SPORT"), cat("4", "FAMILY FAVOURITES"))
         assertEquals(listOf("1", "4"), CategoryFilter.apply(cats, rules).map { it.id })
+    }
+
+    @Test
+    fun `adult categories are always hidden`() {
+        val cats = listOf(cat("1", "UK| NEWS"), cat("2", "FOR ADULTS"), cat("3", "NETFLIX ADULT-SWIM"))
+        assertEquals(listOf("1", "3"), CategoryFilter.apply(cats, CatalogRules()).map { it.id })
     }
 
     @Test
     fun `hidden ids and hidden groups combine`() {
         val rules = CatalogRules(hiddenGroups = setOf("AR"), hiddenCategoryIds = setOf("4"))
-        val cats = listOf(cat("1", "UK| NEWS"), cat("2", "AR| NEWS"), cat("4", "FOR ADULTS"))
+        val cats = listOf(cat("1", "UK| NEWS"), cat("2", "AR| NEWS"), cat("4", "FAMILY FAVOURITES"))
         assertEquals(listOf("1"), CategoryFilter.apply(cats, rules).map { it.id })
     }
 
@@ -108,7 +114,7 @@ class CategoryGroupsTest {
         val rules = CatalogRules().showingOnly("UK")
         val cats = listOf(
             cat("1", "UK| NEWS"), cat("2", "AR| NEWS"), cat("3", "US| SPORTS"), cat("4", "4K| RELAX"),
-            cat("5", "CS| CHRISTMAS"), cat("6", "FOR ADULTS"), cat("7", "ZZ| UNKNOWN TAG"),
+            cat("5", "CS| CHRISTMAS"), cat("6", "WORLD CINEMA"), cat("7", "ZZ| UNKNOWN TAG"),
             cat("8", "IE| GENERAL"),
         )
         // "ZZ" isn't a known country code, so it counts as a theme and stays.

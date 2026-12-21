@@ -61,7 +61,28 @@ class AppContainer(
     }
     val settingsStore: SettingsStore by lazy { SettingsStore(app) }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
-    val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy { dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore) }
+    val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy {
+        dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore, onDeleted = { traktStore.clear(it) })
+    }
+    /** Trakt sign-ins (encrypted) and title matches (TODO 26). */
+    val traktStore: dev.jbos.data.store.TraktStore by lazy {
+        credentialCipher?.let { dev.jbos.data.store.TraktStore(app, it) } ?: dev.jbos.data.store.TraktStore(app)
+    }
+    /** The Trakt API; null without a client id for this build. Tests replace it. */
+    var traktClient: dev.jbos.xtream.trakt.TraktClient? = BuildConfig.TRAKT_CLIENT_ID.takeIf { it.isNotBlank() }?.let {
+        dev.jbos.xtream.trakt.TraktClient(okHttpClient, it, userAgent = "JBOS/" + BuildConfig.VERSION_NAME)
+    }
+    val traktRepository: dev.jbos.data.repo.TraktRepository by lazy {
+        dev.jbos.data.repo.TraktRepository(profileRepository, traktStore, traktClient, appScope)
+    }
+    /** Trakt's recommendations the provider has, per profile; "For both of you" on Household. */
+    val traktRecommendations: dev.jbos.data.repo.TraktRecommendations by lazy {
+        dev.jbos.data.repo.TraktRecommendations(traktRepository, catalogRepository, profileRepository, settingsStore)
+    }
+    /** Brings what's paused on Trakt into Continue watching. */
+    val traktImport: dev.jbos.data.repo.TraktPlaybackImport by lazy {
+        dev.jbos.data.repo.TraktPlaybackImport(traktRepository, catalogRepository, libraryRepository, profileRepository)
+    }
     val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore, profileRepository) }
     /**
      * Fetches a show's episode list from TVmaze (title and year only). Tests replace it, so they
@@ -76,14 +97,21 @@ class AppContainer(
     val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
         dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
     }
-    /** TMDB genre ids for a film (title and year only); null without the owner's key. Tests replace it. */
-    var movieGenreLookup: (suspend (String, Int?) -> List<Int>?)? =
-        BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { key ->
-            val tmdb = dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, key)
-            ({ title, year -> tmdb.movieGenreIds(title, year) })
-        }
+    /** TMDB's films for a title and year (only those are sent); null without the owner's key. Tests replace it. */
+    var movieGenreLookup: (suspend (String, Int?) -> List<dev.jbos.xtream.tmdb.TmdbMovie>)? =
+        tmdbClient?.let { tmdb -> { title, year -> tmdb.searchMovies(title, year) } }
+    /** TMDB's client, with the owner's key; null without one. */
+    private val tmdbClient: dev.jbos.xtream.tmdb.TmdbClient?
+        get() = BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() }?.let { dev.jbos.xtream.tmdb.TmdbClient(okHttpClient, it) }
     val movieGenres: dev.jbos.data.repo.MovieGenreRepository by lazy {
-        dev.jbos.data.repo.MovieGenreRepository(database, accountRepository, catalogRepository, movieGenreLookup)
+        val tmdb = tmdbClient.takeIf { movieGenreLookup != null }
+        dev.jbos.data.repo.MovieGenreRepository(
+            database, accountRepository, catalogRepository, movieGenreLookup,
+            showLookup = tmdb?.let { t -> { title, year -> t.searchShows(title, year) } },
+            trendingLookup = tmdb?.let { t -> { type -> t.trending(if (type == dev.jbos.domain.ContentType.SERIES) "tv" else "movie") } },
+            settings = settingsStore,
+            popularityLookup = tmdb?.let { t -> { type, id -> t.popularity(if (type == dev.jbos.domain.ContentType.SERIES) "tv" else "movie", id) } },
+        )
     }
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository, profileRepository) }
     /** A guide preview on its way to the full-screen player (TODO 38). */

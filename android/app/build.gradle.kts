@@ -27,6 +27,8 @@ android {
     namespace = "dev.jbos.tv"
     compileSdk = 35
 
+    // local.properties (git-ignored): the owner's TMDB key and Trakt client ids.
+    lateinit var localProps: Properties
     defaultConfig {
         applicationId = "dev.jbos.tv"
         // API 25 = Android 7.1 (Fire OS 6). Fire TV Stick 2nd gen and newer meet this;
@@ -38,7 +40,7 @@ android {
         versionName = "0.2.0"
         // The owner's TMDB key for film genres (TODO 43), from the git-ignored local.properties
         // ("tmdb.apiKey=…"). Empty means no TMDB lookups.
-        val localProps = Properties().apply {
+        localProps = Properties().apply {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
         buildConfigField("String", "TMDB_API_KEY", "\"" + localProps.getProperty("tmdb.apiKey", "").trim() + "\"")
@@ -60,9 +62,13 @@ android {
             // Lets the debug build sit next to a release build on the same Fire TV.
             applicationIdSuffix = ".debug"
             resValue("string", "app_name", "JBOS Test")
+            // Trakt (TODO 26): JBOS Test uses the owner's development Trakt app ("trakt.dev.clientId=…").
+            buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + localProps.getProperty("trakt.dev.clientId", "").trim() + "\"")
         }
         release {
             resValue("string", "app_name", "JBOS")
+            // The production Trakt app ("trakt.clientId=…"). Empty means no Trakt.
+            buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + localProps.getProperty("trakt.clientId", "").trim() + "\"")
             // Shrinking (R8) is off for now: the app is sideloaded, so size matters little, and
             // R8 needs keep-rules for Retrofit/serialization that we'd rather add deliberately later.
             isMinifyEnabled = false

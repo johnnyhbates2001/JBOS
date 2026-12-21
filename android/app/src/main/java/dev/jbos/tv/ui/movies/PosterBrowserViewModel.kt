@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.SportTeam
 import dev.jbos.domain.Category
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.PosterItem
@@ -40,9 +41,11 @@ class PosterBrowserViewModel(
     val type: ContentType,
     private val repo: CatalogRepository,
     private val library: LibraryRepository,
+    /** The Sport section: sport replays (films to the player) in lists by sport (TODO 50). */
+    private val sport: Boolean = false,
 ) : ViewModel() {
 
-    val categories: StateFlow<List<Category>?> = repo.categories(type)
+    val categories: StateFlow<List<Category>?> = (if (sport) repo.sportCategories() else repo.categories(type))
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
@@ -58,6 +61,17 @@ class PosterBrowserViewModel(
         val pin = categoryId !in pinnedCategoryIds.value
         viewModelScope.launch { repo.updateHomeLayout { if (pin) it.pin(type, categoryId) else it.unpin(type, categoryId) } }
         return pin
+    }
+
+    /** The teams the profile follows in Sport (their keys); empty elsewhere. */
+    val followedTeams: StateFlow<Set<String>> = (if (sport) repo.followedSportTeams() else flowOf(emptySet()))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** The two sides of a sport replay, when its name says. */
+    suspend fun teamsOf(item: PosterItem): List<SportTeam> = repo.sportTeamsOf(item.id)
+
+    fun setTeamFollowed(key: String, followed: Boolean) {
+        viewModelScope.launch { repo.setSportTeamFollowed(key, followed) }
     }
 
     /** Series with new episodes (always empty for movies). */
@@ -78,12 +92,12 @@ class PosterBrowserViewModel(
 
     /** How every category in this section is sorted; remembered per section. */
     val sortOrder: StateFlow<SortOrder> = repo.catalogRules(type).map { it.sortOrder }.distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.PROVIDER)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SortOrder.POPULAR)
 
     /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
     var scrollToTop by mutableStateOf(false)
 
-    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year. */
+    /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year, Popular. */
     fun cycleSort(): SortOrder {
         val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
         lastFocusedId = null

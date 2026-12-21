@@ -66,7 +66,7 @@ fun MovieDetailScreen(
     /** Another copy of the same title was picked: show its page instead. */
     onOpenVersion: (Long) -> Unit = {},
 ) {
-    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository) }
+    val vm = jbosViewModel(key = "movie-$streamId") { MovieDetailViewModel(streamId, catalogRepository, libraryRepository, traktRepository) }
     val state by vm.state.collectAsStateWithLifecycle()
     var showVersions by remember { mutableStateOf(false) }
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
@@ -199,6 +199,7 @@ fun MovieDetailScreen(
                     },
                     selected = isFavorite,
                 )
+                dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                 if (state.error != null) JbosButton("Retry details", icon = JbosIcons.Refresh, onClick = vm::load)
                 // Other copies in the user's languages (TODO 48): JBOS already picked one, so
                 // they wait behind a button. Nothing when this is the only copy.
@@ -240,6 +241,7 @@ fun MovieDetailScreen(
             details?.cast?.let { Credit("Cast", it) }
         }
         ToastHost(toast)
+        dev.jbos.tv.ui.common.RatePromptDialog(vm.rating) { toast.show(it) }
     }
 }
 

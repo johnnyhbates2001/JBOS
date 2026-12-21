@@ -84,6 +84,8 @@ fun AppShell(
     onSignedOut: () -> Unit,
     /** Opens search for one kind (from Movies or Series). */
     onSearch: (ContentType) -> Unit = {},
+    /** Opens sport search (from Sport). */
+    onSearchSport: () -> Unit = {},
     /** The section shown first (Home in the app; tests open others directly). */
     initialSection: Section = Section.HOME,
 ) {
@@ -155,7 +157,7 @@ fun AppShell(
                         onFocusRestored = { vm.onRestoreDone() },
                         beforeLeave = { vm.requestRestoreOnReturn() },
                     )
-                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch)
+                    SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch, onSearchSport)
 
                     if (pickingProfile) {
                         ProfilePickerDialog(
@@ -193,6 +195,7 @@ private fun SectionContent(
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
     onSearch: (ContentType) -> Unit,
+    onSearchSport: () -> Unit,
 ) {
     when (section) {
         Section.HOME -> HomeScreen(
@@ -242,6 +245,16 @@ private fun SectionContent(
             onFocusRestored = ctx.onFocusRestored,
             onOpen = { item -> if (item is Series) { ctx.beforeLeave(); onOpenSeries(item.id) } },
             onSearch = { ctx.beforeLeave(); onSearch(ContentType.SERIES) },
+        )
+        Section.SPORT -> PosterBrowserScreen(
+            type = ContentType.MOVIE,
+            sport = true,
+            entry = ctx.entry,
+            restoreFocus = ctx.restoreFocus,
+            restoreKey = ctx.restoreKey,
+            onFocusRestored = ctx.onFocusRestored,
+            onOpen = { item -> if (item is Movie) { ctx.beforeLeave(); onOpenMovie(item) } },
+            onSearch = { ctx.beforeLeave(); onSearchSport() },
         )
         Section.SEARCH -> SearchScreen(
             entry = ctx.entry,

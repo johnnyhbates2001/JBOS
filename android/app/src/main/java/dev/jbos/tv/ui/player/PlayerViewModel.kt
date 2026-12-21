@@ -161,6 +161,8 @@ class PlayerViewModel(
     private val useServer: suspend (String) -> Unit = {},
     /** The guide's preview player already playing this channel, to carry on with (TODO 38). */
     handedOver: ExoPlayer? = null,
+    /** Tells the profile's Trakt what is being watched (TODO 26); null in tests and without Trakt. */
+    private val trakt: dev.jbos.data.repo.TraktRepository? = null,
 ) : ViewModel() {
 
     /** Set while [player] is the guide's preview, still playing the channel: its first tune keeps it going. */
@@ -291,6 +293,7 @@ class PlayerViewModel(
                 Player.STATE_BUFFERING -> if (mediaSetAt == 0L) JbosLog.i(TAG, "Rebuffering")
                 Player.STATE_ENDED -> {
                     JbosLog.i(TAG, "Playback ended")
+                    tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP, finished = true)
                     // Watched to the end: nothing left to resume.
                     when (route.kind) {
                         PlayerKind.MOVIE -> viewModelScope.launch { library.clearPosition(route.streamId) }
@@ -308,10 +311,13 @@ class PlayerViewModel(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             _state.update { it.copy(playWhenReady = playWhenReady) }
+            if (!playWhenReady && traktPlaying) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.PAUSE)
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
+            // Started or unpaused (a rebuffer doesn't count: playWhenReady stays on).
+            if (isPlaying && !traktPlaying) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.START)
             // Pausing (or the app going to the background) is a natural point to save.
             if (!isPlaying) saveResumePoint(viewModelScope)
         }
@@ -505,6 +511,71 @@ class PlayerViewModel(
         return nowFavorite
     }
 
+    // ---------- Trakt (TODO 26) ----------
+
+    /** Whether Trakt was last told this film or episode is playing. */
+    private var traktPlaying = false
+    /** Started on Trakt and not stopped yet (paused counts as open): leaving sends the stop. */
+    private var traktOpen = false
+
+    /**
+     * Tells Trakt (if this profile is signed in) that the film or episode started, paused or
+     * stopped, with how far through it is. Stopping below 80 % leaves it part-watched on Trakt;
+     * at 80 % or more Trakt counts it as watched. [finished]: it played to the end.
+     */
+    private fun tellTrakt(action: dev.jbos.xtream.trakt.ScrobbleAction, finished: Boolean = false) {
+        val trakt = trakt ?: return
+        if (route.kind != PlayerKind.MOVIE && route.kind != PlayerKind.EPISODE) return
+        traktPlaying = action == dev.jbos.xtream.trakt.ScrobbleAction.START
+        traktOpen = action != dev.jbos.xtream.trakt.ScrobbleAction.STOP
+        val duration = durationOrNull()
+        val progress = when {
+            finished -> 100.0
+            duration == null -> return
+            else -> player.currentPosition * 100.0 / duration
+        }
+        val ep = episode
+        trakt.scrobble({
+            when (route.kind) {
+                PlayerKind.MOVIE -> repo.movie(route.streamId)?.let { dev.jbos.data.repo.WatchItem.Movie(it.name, it.year, repo.tmdbId(it.id)) }
+                    ?: route.title?.let { dev.jbos.data.repo.WatchItem.Movie(it, null) }
+                PlayerKind.EPISODE -> ep?.number?.let { number ->
+                    val series = repo.seriesItem(route.seriesId)
+                    (series?.name ?: route.seriesName)?.let { dev.jbos.data.repo.WatchItem.Episode(it, series?.year, ep.season, number, repo.showTmdbId(route.seriesId)) }
+                }
+                else -> null
+            }
+        }, action, progress)
+    }
+
+    /**
+     * Leaving a nearly finished film (the last 10 minutes, or past 90 %), or the last episode of a
+     * season: its page asks for a 👍 / 👎 for Trakt, unless already rated (TODO 26).
+     */
+    private fun askToRate() {
+        val trakt = trakt ?: return
+        val duration = durationOrNull() ?: return
+        val position = if (player.playbackState == Player.STATE_ENDED) duration else player.currentPosition
+        if (!nearlyDone(position, duration)) return
+        when (route.kind) {
+            PlayerKind.MOVIE -> appScope.launch {
+                val movie = repo.movie(route.streamId) ?: return@launch
+                trakt.askToRate(dev.jbos.data.repo.RatePrompt("movie", movie.id, movie.name, movie.year, repo.tmdbId(movie.id)))
+            }
+            PlayerKind.EPISODE -> {
+                val ep = episode ?: return
+                val lastInSeason = seriesDetails?.episodesIn(ep.season)?.mapNotNull { it.number }?.maxOrNull()
+                if (ep.number == null || ep.number != lastInSeason) return
+                appScope.launch {
+                    val series = repo.seriesItem(route.seriesId) ?: return@launch
+                    val year = series.year ?: dev.jbos.domain.rules.TitleNormalizer.extractYear(series.name)
+                    trakt.askToRate(dev.jbos.data.repo.RatePrompt("show", series.id, series.name, year, repo.showTmdbId(series.id)))
+                }
+            }
+            else -> Unit
+        }
+    }
+
     /** Movies and episodes: stores how far playback got. The repository ignores positions too close to either end. */
     private fun saveResumePoint(scope: CoroutineScope) {
         if (route.kind == PlayerKind.LIVE || route.kind == PlayerKind.CATCHUP || player.currentMediaItem == null) return
@@ -545,6 +616,7 @@ class PlayerViewModel(
             // Leaving the current episode before its end: remember how far it got.
             else -> saveResumePoint(viewModelScope)
         }
+        if (traktOpen) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP)
         episode = next
         val title = episodeTitle(next)
         _state.update { it.copy(title = title) }
@@ -1154,6 +1226,8 @@ class PlayerViewModel(
         JbosLog.i(TAG, "Player closed")
         // viewModelScope is already cancelled here, so the last save runs in the app scope.
         saveResumePoint(appScope)
+        if (traktOpen) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP)
+        askToRate()
         player.removeListener(listener)
         player.removeAnalyticsListener(analytics)
         player.release()
@@ -1161,6 +1235,10 @@ class PlayerViewModel(
 
     internal companion object {
         const val TAG = "Player"
+
+        /** Nearly done, for the rating question: the last 10 minutes, or past 90 %, whichever comes first. */
+        fun nearlyDone(positionMs: Long, durationMs: Long): Boolean =
+            durationMs > 0 && positionMs >= durationMs / 2 && (positionMs >= durationMs - 10 * 60_000L || positionMs >= durationMs * 0.9)
         const val SAVE_INTERVAL_MS = 15_000L
         const val ZAP_DEBOUNCE_MS = 350L
 

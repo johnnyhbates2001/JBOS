@@ -24,6 +24,7 @@ import dev.jbos.data.db.VodStreamEntity
 import dev.jbos.data.store.StringCipher
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.xtream.XtreamCredentials
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.robolectric.RuntimeEnvironment
 import java.io.File
@@ -84,6 +85,15 @@ fun seededContainer(): AppContainer = runBlocking {
     container.settingsStore.removeRecentChannel(acc, null)
     container.settingsStore.updateHomeLayout(acc) { dev.jbos.domain.rules.HomeLayout.DEFAULT }
     container.settingsStore.setFollows(acc, emptyList())
+    // Nothing trending, and the default sort, whatever an earlier test set.
+    listOf(dev.jbos.domain.ContentType.MOVIE, dev.jbos.domain.ContentType.SERIES).forEach { type ->
+        container.settingsStore.setTrending(type, emptyList(), 0L)
+        container.settingsStore.setSortOrder(acc, type, dev.jbos.domain.rules.SortOrder.POPULAR)
+    }
+    // No teams followed in Sport (TODO 50).
+    for (team in container.settingsStore.sportTeams(acc).first()) container.settingsStore.setSportTeam(acc, team, false)
+    // No Trakt recommendations worked out, for anyone (TODO 26).
+    for (lib in listOf(acc, "$acc#p1", "$acc#p2", "$acc#p3")) container.settingsStore.clearForYou(lib)
     // Only the household profile, in use (TODO 10).
     container.settingsStore.updateProfiles(acc) { listOf(dev.jbos.domain.rules.Profile.HOUSEHOLD) }
     container.settingsStore.setActiveProfile(acc, dev.jbos.domain.rules.Profile.HOUSEHOLD_ID)

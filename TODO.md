@@ -510,11 +510,21 @@ elsewhere shows as watched in JBOS.
   - **Watched on Trakt** is separate and is Trakt's rule: JBOS reports the real progress when
     playback stops; Trakt marks it watched at 80% or more, and saves it as paused below that.
     Check this against Trakt's current API docs (scrobble) before building.
-- **Proposed, not yet agreed:** an optional "Mark as watched for: ☑ ☑" prompt when something
-  finishes on Household, so shared viewing can also reach personal histories. Off by default.
+- **Watching on Household counts for everyone (owner, 21 December 2026):** no "Mark as watched
+  for" prompt. What's watched on Household goes to Household's Trakt and to every person's own
+  Trakt that is signed in, as they all watched it. Ratings stay with the profile that gives them.
 - **Popularity:** sort genres by TMDB's popularity score, saved during the genre lookup that
   already runs (TODO 43), so every film gets one. Trakt's popular lists only cover the top
   few hundred titles; use Trakt's trending list for a "Trending this week" row instead.
+
+**Built on `feature/trakt` (21 December 2026), not yet released:** sign-in per profile,
+scrobbling, paused items into Continue watching, removing from Continue watching clears every
+paused episode of that show on Trakt (owner agreed: clearing only the last one would let the
+next import bring the show back), watched history both ways (ticks on a show's page, recent
+watches move Continue watching on, ticking by hand updates Trakt), 👍 / 👎 (Trakt ratings 8 and
+3) with the prompt rules above, "For you" and Household's "For both of you" (all four sources)
+as lists and Home rows, and Household watches counting for everyone. Still open: the
+production client id, and testing on the TV.
 
 ## 27. Sort and filter in Movies and TV Shows `[x]`
 

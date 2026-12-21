@@ -32,8 +32,8 @@ class PosterSortTest {
     @After fun tearDown() {
         // DataStore outlives the test: put the default back for other tests.
         runBlocking {
-            container.catalogRepository.setSortOrder(ContentType.MOVIE, SortOrder.PROVIDER)
-            container.catalogRepository.setSortOrder(ContentType.SERIES, SortOrder.PROVIDER)
+            container.catalogRepository.setSortOrder(ContentType.MOVIE, SortOrder.POPULAR)
+            container.catalogRepository.setSortOrder(ContentType.SERIES, SortOrder.POPULAR)
         }
         container.database.close()
     }
@@ -42,8 +42,8 @@ class PosterSortTest {
         val repo = container.catalogRepository
         repo.setSortOrder(ContentType.MOVIE, SortOrder.YEAR_NEWEST)
         assertEquals("Action Movie 12 (2022)", repo.movies("10").first().first().name)
-        // TV Shows keep their own order.
-        assertEquals(SortOrder.PROVIDER, repo.catalogRules(ContentType.SERIES).first().sortOrder)
+        // TV Shows keep their own order (Popular by default; with no scores, the provider's order).
+        assertEquals(SortOrder.POPULAR, repo.catalogRules(ContentType.SERIES).first().sortOrder)
         assertEquals("Drama Series 1", repo.series("20").first().first().name)
 
         repo.setSortOrder(ContentType.SERIES, SortOrder.YEAR_NEWEST)
@@ -61,7 +61,9 @@ class PosterSortTest {
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 1 (2011)")
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
-        compose.awaitFocusOn("⇅  Sort: Provider order")
+        compose.awaitFocusOn("⇅  Sort: Popular")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("Sorted by Provider order")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitText("Sorted by A–Z")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)

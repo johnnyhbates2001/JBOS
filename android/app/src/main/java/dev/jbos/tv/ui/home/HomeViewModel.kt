@@ -11,6 +11,8 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
 import dev.jbos.data.repo.ProgrammeHit
+import dev.jbos.data.repo.TraktPlaybackImport
+import dev.jbos.data.repo.TraktRepository
 import dev.jbos.data.store.SettingsStore
 import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.Category
@@ -74,7 +76,19 @@ class HomeViewModel(
     private val online: Flow<Boolean> = flowOf(true),
     settings: SettingsStore? = null,
     private val apps: InstalledApps? = null,
+    /** Removing a film or show also takes it off the profile's Trakt paused list. */
+    private val trakt: TraktRepository? = null,
+    /** Brings what's paused on Trakt (in other apps too) into Continue watching. */
+    private val traktImport: TraktPlaybackImport? = null,
+    /** Works out the profile's Trakt recommendations, in the background, twice a day. */
+    private val traktRecs: dev.jbos.data.repo.TraktRecommendations? = null,
 ) : ViewModel() {
+
+    /** Trakt's recommendations the provider has: "Films for you", "TV shows for you" (TODO 26). */
+    val forYouMovies: StateFlow<dev.jbos.data.repo.ForYouRow> = repo.forYou(dev.jbos.domain.ContentType.MOVIE)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, dev.jbos.data.repo.ForYouRow.EMPTY)
+    val forYouSeries: StateFlow<dev.jbos.data.repo.ForYouRow> = repo.forYou(dev.jbos.domain.ContentType.SERIES)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, dev.jbos.data.repo.ForYouRow.EMPTY)
 
     /** null while loading. */
     val continueWatching: StateFlow<List<ContinueItem>?> = repo.continueWatching(CONTINUE_LIMIT)
@@ -178,6 +192,8 @@ class HomeViewModel(
         viewModelScope.launch { continueWatching.first { it != null }; JbosLog.i(TAG, "Continue watching ready at ${since()} ms") }
         viewModelScope.launch { recentMoviesOrNull.first { it != null }; JbosLog.i(TAG, "Recent films ready at ${since()} ms") }
         viewModelScope.launch { ready.first { it }; JbosLog.i(TAG, "Home ready at ${since()} ms after the app started") }
+        // Once the page is up (so it never slows it down) and online.
+        traktImport?.let { import -> viewModelScope.launch { ready.first { it }; online.first { it }; import.run(); traktRecs?.refresh() } }
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
         // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.
         viewModelScope.launch {
@@ -207,8 +223,14 @@ class HomeViewModel(
         viewModelScope.launch {
             when (item) {
                 is ContinueItem.LiveChannel -> repo.forgetLastChannel()
-                is ContinueItem.MovieItem -> library.clearPosition(item.movie.id)
-                is ContinueItem.SeriesItem -> library.clearSeriesProgress(item.series.id)
+                is ContinueItem.MovieItem -> {
+                    library.clearPosition(item.movie.id)
+                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
+                }
+                is ContinueItem.SeriesItem -> {
+                    library.clearSeriesProgress(item.series.id)
+                    trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
+                }
             }
         }
     }

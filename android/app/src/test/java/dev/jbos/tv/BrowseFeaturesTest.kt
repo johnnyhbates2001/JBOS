@@ -133,4 +133,31 @@ class BrowseFeaturesTest {
         compose.onNode(hasSetTextAction()).performTextReplacement("drama s")
         compose.awaitText("Nothing found", 5_000, substring = true)
     }
+
+    @Test
+    fun search_downFromTheChannelsReachesTheRowsBelow() {
+        runBlocking {
+            container.database.seriesDao().upsertAll(listOf(
+                dev.jbos.data.db.SeriesEntity(TEST_CREDS.accountId, 7100L, "News Review", "news review", null, "20", 7.0, null, 2020, null, null, 9, 1),
+            ))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme {
+                    SearchScreen(entry = dev.jbos.tv.ui.common.rememberEntryFocus(), onPlayChannel = {}, onOpenMovie = {}, onOpenSeries = {})
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("news")
+        compose.awaitText("News Review", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News 1")
+        // Let the focus scale-up and lift finish: the bug only shows once the card has grown.
+        Thread.sleep(500); compose.waitForIdle()
+        // Down leaves the channels for the series, rather than moving along the channels.
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News Review")
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("News 1")
+    }
 }

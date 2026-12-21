@@ -45,5 +45,16 @@ class MissingEpisodesTest {
         assertEquals("Practical Magic", TitleDedupe.plainTitle("4K-D+ - Practical Magic (1998)"))
         assertEquals("Dasher", TitleDedupe.plainTitle("D+ - Dasher (2026)"))
         assertEquals("Rick and Morty: The Anime", TitleDedupe.plainTitle("MAX - Rick and Morty: The Anime (2024) (US)"))
+        // List positions, codecs and quality aren't part of the title.
+        assertEquals("Laapataa Ladies", TitleDedupe.plainTitle("EN-TOP - 250. Laapataa Ladies (2024)"))
+        assertEquals("Paris, Texas", TitleDedupe.plainTitle("EN-TOP - 249. Paris, Texas (1984)"))
+        assertEquals("Spiderhead", TitleDedupe.plainTitle("NF - Spiderhead  (2022) HEVC"))
+        assertEquals("Dune", TitleDedupe.plainTitle("EN - Dune (2021) x265 10bit 4K"))
+        assertEquals("Blade Runner 2049", TitleDedupe.plainTitle("EN - Blade Runner 2049 (2017)"))
+        assertEquals("1917", TitleDedupe.plainTitle("EN - 1917 (2019)"))
+        // So copies group together, labelled by what differs.
+        assertEquals(TitleDedupe.key("EN - Spiderhead (2022)"), TitleDedupe.key("NF - Spiderhead  (2022) HEVC"))
+        assertEquals(TitleDedupe.key("EN - Laapataa Ladies (2024)"), TitleDedupe.key("EN-TOP - 250. Laapataa Ladies (2024)"))
+        assertEquals("NF · HEVC", TitleDedupe.versionLabel("NF - Spiderhead  (2022) HEVC"))
     }
 }

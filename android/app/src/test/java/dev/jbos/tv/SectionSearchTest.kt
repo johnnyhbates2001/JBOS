@@ -54,7 +54,7 @@ class SectionSearchTest {
 
         // Up from the posters reaches Sort; Search sits beside it.
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
-        compose.awaitFocusOn("⇅  Sort: Provider order")
+        compose.awaitFocusOn("⇅  Sort: Popular")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Search movies")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -70,7 +70,7 @@ class SectionSearchTest {
 
         // Back returns to Movies.
         compose.press(KeyEvent.KEYCODE_BACK)
-        compose.awaitText("⇅  Sort: Provider order", 5_000)
+        compose.awaitText("⇅  Sort: Popular", 5_000)
     }
 
     @Test fun only_keepsOneKind() {

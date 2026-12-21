@@ -20,6 +20,17 @@ object NameCleaner {
     }
 }
 
+/**
+ * Adult content: the provider's "FOR ADULTS" categories (films and live channels) are never shown,
+ * whatever the user's hide settings, and never listed to show again. "Adult Swim" is cartoons.
+ */
+object AdultContent {
+    private val words = Regex("""(?<![a-z0-9])(?:adults?|xxx|porn\w*|erotic\w*|erotik|18\s*\+|\+\s*18)(?![a-z0-9])""", RegexOption.IGNORE_CASE)
+    private val adultSwim = Regex("""adult[\s_-]*swim""", RegexOption.IGNORE_CASE)
+
+    fun isAdultCategory(name: String): Boolean = words.containsMatchIn(name) && !adultSwim.containsMatchIn(name)
+}
+
 object CategoryFilter {
     /**
      * Hides categories by id, group, format or raw-name pattern, applies rename rules to the
@@ -39,6 +50,7 @@ object CategoryFilter {
     /** Hidden by its own id, its format ("ʰᵉᵛᶜ" copies), or its whole group (directly or by "show only"). */
     fun isHidden(category: Category, rules: CatalogRules): Boolean {
         if (category.id in rules.hiddenCategoryIds) return true
+        if (AdultContent.isAdultCategory(category.rawName)) return true
         if (rules.hiddenFormats.isNotEmpty() && CategoryFormats.of(category.rawName).any { it in rules.hiddenFormats }) return true
         if (rules.hiddenGroups.isEmpty() && rules.onlyGroups.isEmpty()) return false
         val group = CategoryGroups.groupOf(category.rawName) ?: return false
@@ -117,21 +129,23 @@ object QualityDedupe {
 }
 
 object Sorting {
-    fun <T : CatalogItem> sort(items: List<T>, order: SortOrder): List<T> = when (order) {
+    /** [popularity]: TMDB's score by item id, for [SortOrder.POPULAR]. */
+    fun <T : CatalogItem> sort(items: List<T>, order: SortOrder, popularity: Map<Long, Double> = emptyMap()): List<T> = when (order) {
         SortOrder.PROVIDER -> items.sortedBy { it.providerOrder }
         SortOrder.NAME -> items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { TitleNormalizer.sortKey(it.name) })
         // Unknown values sort last; ties keep provider order.
         SortOrder.ADDED_NEWEST -> items.sortedWith(compareByDescending<T, Long?>(nullsFirst()) { it.addedEpochSec }.thenBy { it.providerOrder })
         SortOrder.RATING -> items.sortedWith(compareByDescending<T, Double?>(nullsFirst()) { it.rating }.thenBy { it.providerOrder })
         SortOrder.YEAR_NEWEST -> items.sortedWith(compareByDescending<T, Int?>(nullsFirst()) { it.year }.thenBy { it.providerOrder })
+        SortOrder.POPULAR -> items.sortedWith(compareByDescending<T, Double?>(nullsFirst()) { popularity[it.id] }.thenBy { it.providerOrder })
     }
 }
 
 /** Applies the item-level rules (heading rows, dedupe, then sort). */
-fun <T : CatalogItem> applyItemRules(items: List<T>, rules: CatalogRules): List<T> {
+fun <T : CatalogItem> applyItemRules(items: List<T>, rules: CatalogRules, popularity: Map<Long, Double> = emptyMap()): List<T> {
     val real = if (rules.hideSeparators) items.filterNot { SeparatorRows.isSeparator(it.name) } else items
     val deduped = if (rules.dedupeQualities) QualityDedupe.dedupe(real, rules.qualityPreference) else real
-    return Sorting.sort(deduped, rules.sortOrder)
+    return Sorting.sort(deduped, rules.sortOrder, popularity)
 }
 
 object TitleNormalizer {
@@ -172,22 +186,42 @@ object TitleDedupe {
 
     private val bracketed = Regex("""\s*[(\[][^)\]]*[)\]]""")
 
-    /**
-     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
-     * Used to look a show up elsewhere (TVmaze), so tags, years and bracketed notes go.
-     */
-    fun plainTitle(name: String): String {
+    // A list position before the title: "EN-TOP - 250. Laapataa Ladies (2024)".
+    private val rank = Regex("""^\s*\d{1,3}\.\s+""")
+
+    // Video codec and encoding tags: "Spiderhead (2022) HEVC", "Dune x265 10bit".
+    private val codec = Regex("""(?<![A-Za-z0-9])[\[(]?(?:HEVC|[HX]\.?26[45]|AVC|10[ -]?BIT)[\])]?(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+
+    // Quality tags left at the end of a title once the year has gone: "Dune 4K", "Dune UHD".
+    private val trailingQuality = Regex("""(?:\s+[\[(]?(?:SD|HD|FHD|UHD|FULL ?HD|4K|480P|720P|1080P|2160P)[\])]?)+\s*$""", RegexOption.IGNORE_CASE)
+
+    /** The name without leading provider tags ("SOC - ", "4K-D+ - "): what the provider calls it. */
+    fun withoutTags(name: String): String {
         var s = name
         repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
-        return s.replace(bracketed, "").replace(Regex("""\s+"""), " ").trim().ifBlank { name.trim() }
+        return s
     }
 
-    /** The title without provider and quality tags, normalised: equal keys mean the same title. */
-    fun key(name: String): String {
+    /** The name without leading provider tags and list positions. */
+    private fun untagged(name: String): String {
         var s = name
         repeat(2) { leadingTags.forEach { tag -> s = tag.replaceFirst(s, "") } }
-        return QualityDedupe.baseKey(s).ifBlank { TitleNormalizer.normalize(name) }
+        return s.replaceFirst(rank, "")
     }
+
+    /**
+     * The title as a person would type it: "EN - Rick and Morty (2013) (US)" -> "Rick and Morty".
+     * Used to look titles up elsewhere (TVmaze, TMDB, Trakt), so tags, list positions, years,
+     * bracketed notes, codecs and quality go.
+     */
+    fun plainTitle(name: String): String {
+        val s = untagged(name).replace(bracketed, "").replace(codec, " ").replace(Regex("""\s+"""), " ").trim()
+        return s.replace(trailingQuality, "").trim().ifBlank { s }.ifBlank { name.trim() }
+    }
+
+    /** The title without provider, codec and quality tags, normalised: equal keys mean the same title. */
+    fun key(name: String): String =
+        QualityDedupe.baseKey(untagged(name).replace(codec, " ")).ifBlank { TitleNormalizer.normalize(name) }
 
     /**
      * What tells this copy apart from the others: its provider tags and quality, e.g. "IN-CAM",
@@ -205,6 +239,7 @@ object TitleDedupe {
             }
         }
         QualityDedupe.detectQuality(s)?.let { tags += it.name }
+        codec.find(s)?.let { tags += it.value.trim('[', ']', '(', ')').uppercase() }
         return tags.filter { it.isNotBlank() }.distinct().joinToString(" · ").ifBlank { null }
     }
 

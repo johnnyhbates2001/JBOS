@@ -51,6 +51,7 @@ import dev.jbos.tv.ui.common.jbosViewModel
 import dev.jbos.tv.ui.movies.PosterTile
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.components.ChannelTile
+import dev.jbos.data.repo.labelled
 
 /**
  * Search across channels, movies and series. Type with the on-screen keyboard; results appear
@@ -67,8 +68,11 @@ fun SearchScreen(
     scope: ContentType? = null,
     /** Opened on its own (not as a shell section): Back leaves. */
     onBack: (() -> Unit)? = null,
+    /** Search sport replays and teams only (from the Sport section); OK on a team follows it. */
+    sport: Boolean = false,
 ) {
-    val vm = jbosViewModel(key = "search-" + (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope) }
+    val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport) }
+    val followedTeams by vm.followedTeams.collectAsStateWithLifecycle()
     if (onBack != null) BackHandler(onBack = onBack)
     val query by vm.query.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -83,7 +87,7 @@ fun SearchScreen(
         JbosInputField(
             value = query,
             onValueChange = { vm.query.value = it },
-            label = scope.searchLabel,
+            label = if (sport) "Search sport: a team or a match" else scope.searchLabel,
             placeholder = "Press OK to type",
             doneLabel = "Search",
             // Search closes the keyboard and moves to the results.
@@ -98,7 +102,53 @@ fun SearchScreen(
         )
 
         when (val state = ui) {
-            SearchUi.Idle -> RecentSearches(recent, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent)
+            SearchUi.Idle -> RecentSearches(
+                recent, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent,
+                hint = if (sport) "Press OK on the box above to type a team, like Arsenal or Lakers. Press OK on a team to follow it: its matches go in My teams."
+                else "Press OK on the box above to type a name: a channel, a programme, a film or a series.",
+            )
+            is SearchUi.Sport -> {
+                val r = state.results
+                if (r.isEmpty) {
+                    Text(
+                        "No matches or teams found for “${r.query}”. Replays in hidden categories aren't shown.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = JbosPalette.Secondary,
+                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (r.teams.isNotEmpty()) {
+                            item(key = "teams") {
+                                ResultRow("Teams: OK to follow", r.teams.labelled(), firstResult, key = { it.first.key }) { (team, label) ->
+                                    val following = team.key in followedTeams
+                                    JbosButton(
+                                        (if (following) "★ " else "☆ ") + label,
+                                        selected = following,
+                                        onClick = {
+                                            vm.setTeamFollowed(team.key, !following)
+                                            toast.show(if (following) "Stopped following $label" else "★ Following $label: its matches are in My teams")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (r.games.isNotEmpty()) {
+                            item(key = "games") {
+                                ResultRow("Matches (${r.games.size})", r.games, firstResult.takeIf { r.teams.isEmpty() }, key = { it.id }) { m ->
+                                    Box(Modifier.width(120.dp)) {
+                                        PosterTile(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             SearchUi.Searching -> LoadingState()
             is SearchUi.Results -> {
                 val r = state.results
@@ -162,11 +212,11 @@ fun SearchScreen(
 }
 
 @Composable
-private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (String) -> Unit, onClear: () -> Unit) {
+private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (String) -> Unit, onClear: () -> Unit, hint: String) {
     Column(Modifier.padding(top = 24.dp)) {
         if (recent.isEmpty()) {
             Text(
-                "Press OK on the box above to type a name: a channel, a programme, a film or a series.",
+                hint,
                 style = MaterialTheme.typography.bodyLarge,
                 color = JbosPalette.Secondary,
             )

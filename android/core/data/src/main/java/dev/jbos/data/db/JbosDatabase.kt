@@ -29,8 +29,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ChannelListItemEntity::class,
         SeriesEpisodeCountEntity::class,
         MovieGenreEntity::class,
+        SeriesTmdbEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -49,6 +50,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun channelListDao(): ChannelListDao
     abstract fun seriesEpisodeCountDao(): SeriesEpisodeCountDao
     abstract fun movieGenreDao(): MovieGenreDao
+    abstract fun seriesTmdbDao(): SeriesTmdbDao
     abstract fun profileDao(): ProfileDao
 
     companion object {
@@ -171,7 +173,24 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+        /**
+         * 11 → 12: films' TMDB id and popularity (existing rows get null, so they are looked up
+         * again), and the same for shows (new table).
+         */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `movie_genres` ADD COLUMN `tmdbId` INTEGER")
+                db.execSQL("ALTER TABLE `movie_genres` ADD COLUMN `popularity` REAL")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_movie_genres_accountId_tmdbId` ON `movie_genres` (`accountId`, `tmdbId`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `series_tmdb` (`accountId` TEXT NOT NULL, `seriesId` INTEGER NOT NULL, `tmdbId` INTEGER NOT NULL, " +
+                        "`popularity` REAL, `checkedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `seriesId`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_series_tmdb_accountId_tmdbId` ON `series_tmdb` (`accountId`, `tmdbId`)")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

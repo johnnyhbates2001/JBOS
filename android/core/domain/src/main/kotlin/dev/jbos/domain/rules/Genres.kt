@@ -14,7 +14,7 @@ import dev.jbos.domain.ContentType
 enum class Genre(val type: ContentType, val label: String, internal val words: List<String>) {
     // Movies and TV Shows (one list for both; [forType] gives each its own copy).
     ACTION(ContentType.MOVIE, "Action & Adventure", listOf("action", "adventure", "abenteuer", "aventure", "aventura", "avventura", "azione", "accion", "acao", "superhero", "marvel", "war", "western", "krieg", "guerre", "guerra")),
-    COMEDY(ContentType.MOVIE, "Comedy", listOf("comedy", "comedie", "comedia", "commedia", "komodie", "komedie", "komedi", "stand up", "standup", "sitcom")),
+    COMEDY(ContentType.MOVIE, "Comedy", listOf("comedy", "comedie", "comedia", "commedia", "komodie", "komedie", "komedi", "sitcom")),
     DRAMA(ContentType.MOVIE, "Drama", listOf("drama", "dramma", "drame", "soap", "telenovela", "novela", "dizi", "diziler")),
     THRILLER(ContentType.MOVIE, "Thriller & Mystery", listOf("thriller", "mystery", "suspense", "mystere", "misterio", "mistero")),
     HORROR(ContentType.MOVIE, "Horror", listOf("horror", "horreur", "terror", "terrore")),
@@ -25,6 +25,9 @@ enum class Genre(val type: ContentType, val label: String, internal val words: L
     ANIMATION(ContentType.MOVIE, "Animation & Anime", listOf("animation", "animated", "anime", "animi", "animacion", "animacao", "animazione", "cartoon", "cartoons", "dessin anime")),
     KIDS(ContentType.MOVIE, "Kids & Family", listOf("kids", "kid", "family", "familie", "famille", "familia", "famiglia", "children", "kinder", "enfants", "infantil", "infantiles", "bambini", "barn", "born", "lapset", "cocuklar", "disney junior", "nickelodeon", "cbbc", "cbeebies")),
     REALITY(ContentType.MOVIE, "Reality & Talk", listOf("reality", "talk", "game show", "tv show", "realite")),
+    // Kinds of programme rather than film genres: the provider's category decides (TODO 50).
+    MUSIC(ContentType.MOVIE, "Music & Concerts", listOf("music", "musik", "musique", "musica", "musical", "concert", "konzert", "music video")),
+    STAGE(ContentType.MOVIE, "Stand-up & Stage", listOf("stand up", "standup", "theater", "theatre", "theatro", "teatro", "spectacle", "cabaret", "kabarett")),
 
     // Live TV.
     LIVE_ENTERTAINMENT(ContentType.LIVE, "Entertainment", listOf("entertainment", "general", "generalist", "unterhaltung", "divertissement", "intrattenimento")),
@@ -37,6 +40,12 @@ enum class Genre(val type: ContentType, val label: String, internal val words: L
     LIVE_LIFESTYLE(ContentType.LIVE, "Lifestyle", listOf("lifestyle", "food", "cooking", "travel", "home", "fashion", "tlc", "hgtv", "shopping", "quest", "really")),
     LIVE_RELIGION(ContentType.LIVE, "Religion", listOf("religion", "religious", "islam", "islamic", "quran", "christian", "church", "god", "gospel", "catholic", "bible")),
     ;
+
+    /**
+     * A kind of programme (concerts, stand-up) more than a film genre: a title is in it when its
+     * category says so, whatever genres TMDB gives it (TMDB files a concert under Documentary).
+     */
+    val byCategory: Boolean get() = this == MUSIC || this == STAGE
 
     /** The category id this genre has in the lists. Movies and TV Shows share genres. */
     fun categoryId(type: ContentType): String = "jbos:genre:${type.name.lowercase()}:$name"

@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
@@ -108,6 +109,9 @@ fun SettingsScreen(
     val activeProfile by profilesVm.active.collectAsStateWithLifecycle()
     var addingProfile by remember { mutableStateOf(false) }
     var renamingProfile by remember { mutableStateOf<Profile?>(null) }
+    val traktVm = jbosViewModel { TraktViewModel(traktRepository) }
+    val traktUser by traktVm.connectedAs.collectAsStateWithLifecycle()
+    val traktSignIn by traktVm.signIn.collectAsStateWithLifecycle()
     // Deleting a profile removes the focused button: focus then goes to "Add profile…", not nowhere.
     val addProfileFocus = remember { FocusRequester() }
     var refocusAfterDelete by remember { mutableStateOf(false) }
@@ -167,6 +171,36 @@ fun SettingsScreen(
             if (profiles.size < Profiles.MAX_PROFILES) {
                 JbosButton("Add profile…", onClick = { addingProfile = true }, modifier = Modifier.focusRequester(addProfileFocus))
             }
+        }
+
+        if (traktVm.available) SettingsPanel("Trakt") {
+            val signIn = traktSignIn
+            when {
+                signIn is dev.jbos.data.repo.TraktSignIn.Waiting -> {
+                    Hint("On your phone or computer, go to ${signIn.url.removePrefix("https://")} and enter this code:")
+                    Text(signIn.code, style = JbosType.Headline.copy(fontSize = JbosType.Headline.fontSize * 1.6f, letterSpacing = 6.sp))
+                    Hint("Waiting for it to be entered… The code works for ${((signIn.expiresAtMs - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)} minutes.")
+                }
+                signIn is dev.jbos.data.repo.TraktSignIn.Starting -> Hint("Getting a code from Trakt…")
+                traktUser != null -> Hint(
+                    "${activeProfile.name} is connected" + (traktUser?.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") +
+                        ". What ${activeProfile.name} watches in JBOS is recorded on Trakt.",
+                )
+                else -> Hint(
+                    "Connect ${activeProfile.name}'s Trakt account to record what you watch and pick up where you left off in other apps. " +
+                        "JBOS sends Trakt the titles and how far through you are, never your IPTV account or channels.",
+                )
+            }
+            if (signIn is dev.jbos.data.repo.TraktSignIn.Failed) Text(signIn.message, style = JbosType.Body, color = JbosPalette.Error)
+            // One button whose label changes, so focus stays on it.
+            JbosButton(
+                when {
+                    signIn is dev.jbos.data.repo.TraktSignIn.Waiting || signIn is dev.jbos.data.repo.TraktSignIn.Starting -> "Cancel"
+                    traktUser != null -> "Disconnect"
+                    else -> "Connect Trakt"
+                },
+                onClick = traktVm::onButton,
+            )
         }
 
         SettingsPanel("Servers") {
