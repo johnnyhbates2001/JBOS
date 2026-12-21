@@ -797,7 +797,9 @@ already clicks on its own (double sounds), and the frame rate of the fades. Slid
 rail sections was left out: during a crossfade both sections are on screen and focusable,
 which the focus code doesn't expect.
 
-## 41. Match the TV's refresh rate to the content `[ ]`
+## 41. Match the TV's refresh rate to the content `[x]`
+
+**Done:** 2026-12-21. Commit "Match the TV's refresh rate to the video". Spike: the owner's Stick (Fire TV Stick 4K, Android 7.1.2) outputs 3840×2160 at 59.94 Hz and offers 50, 25, 24 and 23.976 Hz at 4K and 1080p (`dumpsys display`). Live TS streams don't state a frame rate, so the player counts the decoder's frames for 2 s after playback settles and snaps to a standard rate (`FrameRateMatch.measured`); films that state one use it. `FrameRateMatch.pick` chooses a mode at the current resolution whose rate suits the video (25/50 → 50 Hz, 23.976/24 → the same, 30/60 → about 60 Hz), and nothing when the current mode already suits it. `MatchDisplayMode` sets the window's `preferredDisplayModeId` while the player is open and puts it back on leaving. Fire OS honours it with no other setting. On the TV: Sky Sports channels measured 50.0 fps, the TV switched 59.94 → 50 Hz ("Display:" log line), two zaps to other 50 fps channels didn't switch again, and Back returned to 59.94 Hz (mode 3). Settings → Match frame rate (on by default). Tests: FrameRateMatchTest. Not checked: a film at 24 Hz (no film was played in this test).
 
 **Why:** UK broadcasts are 50 frames per second (25 fps for some films and dramas), but the
 Fire TV usually outputs 60 Hz. Showing 50 fps on a 60 Hz display causes judder, most visible

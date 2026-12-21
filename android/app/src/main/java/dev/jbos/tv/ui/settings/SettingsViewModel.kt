@@ -121,6 +121,12 @@ class SettingsViewModel(
 
     val livePreviews: StateFlow<Boolean> = settings.livePreviews.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    val matchFrameRate: StateFlow<Boolean> = settings.matchFrameRate.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setMatchFrameRate(enabled: Boolean) {
+        viewModelScope.launch { settings.setMatchFrameRate(enabled) }
+    }
+
     val lastSync: StateFlow<Long?> = accounts.credentials
         .flatMapLatest { c -> if (c == null) flowOf(null) else settings.lastSyncEpochMs(c.accountId) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)

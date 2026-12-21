@@ -125,6 +125,9 @@ fun PlayerScreen(
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val canSwitchServer by vm.canSwitchServer.collectAsStateWithLifecycle()
+    val frameRate by vm.frameRate.collectAsStateWithLifecycle()
+    val matchFrameRate by dev.jbos.tv.ui.common.LocalAppContainer.current.settingsStore.matchFrameRate.collectAsStateWithLifecycle(initialValue = false)
+    MatchDisplayMode(frameRate, matchFrameRate)
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val rootFocus = remember { FocusRequester() }

@@ -336,6 +336,9 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
   them: **Add server…** checks an address before saving it, **Use this one** switches, and **Test all**
   shows how fast each answers. Switching keeps favourites, Continue watching and the catalog, and
   when a stream fails the player offers **Try another server**.
+- While something plays, JBOS switches the TV to the video's refresh rate: 50 Hz for UK channels
+  (measured from the stream, which doesn't say), 24 Hz for most films. Leaving the player switches back.
+  **Settings → Match frame rate** turns it off.
 - Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
   HLS (`.m3u8`) in **Settings → Live stream format**.
 - Code shrinking (R8) is off. The APK is about 16 MB.

@@ -87,6 +87,7 @@ fun SettingsScreen(
     val liveFormat by vm.liveFormat.collectAsStateWithLifecycle()
     val lastSync by vm.lastSync.collectAsStateWithLifecycle()
     val livePreviews by vm.livePreviews.collectAsStateWithLifecycle()
+    val matchFrameRate by vm.matchFrameRate.collectAsStateWithLifecycle()
     val stripPrefixes by vm.stripPrefixes.collectAsStateWithLifecycle()
     val hiddenFormats by vm.hiddenFormats.collectAsStateWithLifecycle()
     val hideSeparators by vm.hideSeparators.collectAsStateWithLifecycle()
@@ -302,6 +303,17 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
                 JbosButton("Off", onClick = { vm.setLivePreviews(false) }, selected = !livePreviews)
+            }
+        }
+
+        SettingsPanel("Match frame rate") {
+            Hint(
+                "Switches the TV to 50 Hz for UK channels (and 24 Hz for most films) while they play, so pans and sport " +
+                    "don't judder. The screen goes dark for a moment when it switches.",
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("On", onClick = { vm.setMatchFrameRate(true) }, selected = matchFrameRate)
+                JbosButton("Off", onClick = { vm.setMatchFrameRate(false) }, selected = !matchFrameRate)
             }
         }
 

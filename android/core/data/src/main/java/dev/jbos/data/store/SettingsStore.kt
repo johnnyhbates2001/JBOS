@@ -46,6 +46,7 @@ class SettingsStore(context: Context) {
 
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")
+    private val matchFrameRateKey = booleanPreferencesKey("match_frame_rate")
     private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
     private val navigationSoundsKey = booleanPreferencesKey("navigation_sounds")
     private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
@@ -73,6 +74,13 @@ class SettingsStore(context: Context) {
 
     suspend fun setLivePreviews(enabled: Boolean) {
         dataStore.edit { it[livePreviewsKey] = enabled }
+    }
+
+    /** Switch the TV's refresh rate to the video's while playing (TODO 41). */
+    val matchFrameRate: Flow<Boolean> = dataStore.data.map { it[matchFrameRateKey] ?: true }
+
+    suspend fun setMatchFrameRate(enabled: Boolean) {
+        dataStore.edit { it[matchFrameRateKey] = enabled }
     }
 
     /** Soft clicks when moving around the menus (they also follow the TV's own sound setting). On by default. */

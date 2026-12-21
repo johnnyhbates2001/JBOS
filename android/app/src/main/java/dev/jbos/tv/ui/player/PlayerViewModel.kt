@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
+import dev.jbos.domain.rules.FrameRateMatch
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
@@ -644,6 +645,41 @@ class PlayerViewModel(
     private fun episodeTitle(ep: Episode): String =
         listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
+    // ---------- The video's frame rate, for the TV's refresh rate (TODO 41) ----------
+
+    private val _frameRate = MutableStateFlow<Float?>(null)
+    /**
+     * The playing video's frame rate once known. It stays at the last value while a new channel
+     * is measured, so zapping between channels with the same rate doesn't switch the TV again.
+     */
+    val frameRate: StateFlow<Float?> = _frameRate.asStateFlow()
+    private var frameRateJob: Job? = null
+
+    /** Frames the decoder has put out so far (shown, skipped or dropped). */
+    private fun framesOut(): Int? = player.videoDecoderCounters?.let { c ->
+        c.ensureUpdated()
+        c.renderedOutputBufferCount + c.skippedOutputBufferCount + c.droppedBufferCount
+    }
+
+    /** Finds the frame rate: from the stream if it says (films usually do), otherwise by counting frames for 2 s. */
+    private fun measureFrameRate() {
+        frameRateJob?.cancel()
+        frameRateJob = viewModelScope.launch {
+            while (!(player.playbackState == Player.STATE_READY && player.isPlaying)) delay(250)
+            val stated = player.videoFormat?.frameRate?.takeIf { it > 0 && FrameRateMatch.smoothRates(it).isNotEmpty() }
+            val fps = stated ?: run {
+                delay(1_000) // past the first frames, which come in a burst
+                val f1 = framesOut() ?: return@launch
+                val t1 = android.os.SystemClock.elapsedRealtime()
+                delay(2_000)
+                val f2 = framesOut() ?: return@launch
+                FrameRateMatch.measured(f2 - f1, android.os.SystemClock.elapsedRealtime() - t1)
+            }
+            JbosLog.i(TAG, "Frame rate: " + (fps?.let { "$it fps" + if (stated != null) "" else " (measured)" } ?: "unknown"))
+            if (fps != null) _frameRate.value = fps
+        }
+    }
+
     private val _canSwitchServer = MutableStateFlow(false)
     /** Whether the error panel offers "Try another server". */
     val canSwitchServer: StateFlow<Boolean> = _canSwitchServer.asStateFlow()
@@ -864,6 +900,7 @@ class PlayerViewModel(
             }
             listener.onTracksChanged(player.currentTracks) // already known: it won't fire again
             player.play()
+            measureFrameRate()
             return
         }
         continuingPreview = false
@@ -876,6 +913,7 @@ class PlayerViewModel(
         )
         player.prepare()
         player.play()
+        measureFrameRate()
     }
 
     fun retry() {
