@@ -404,7 +404,9 @@ when it isn't today ("Tomorrow 20:00"). `GuideViewModel` already has the window
 
 **Done when:** a Robolectric test pages ahead and back and returns to now with Play.
 
-## 23. Switch between the provider's server URLs `[ ]`
+## 23. Switch between the provider's server URLs `[x]`
+
+**Done:** 2026-12-21. Commit "Switch between the provider's server URLs". `XtreamCredentials` has an optional `fixedAccountId`; `onServer(url)` gives the same account on another URL, keeping its id (so every table and setting keyed by it stays). `CredentialStore` saves the server list (`"servers"`) and the fixed id (`"id"`) in the same encrypted JSON, and reads the old form (one server, no id) unchanged, so no migration step is needed: the id is fixed the first time the user switches. `AccountRepository`: `servers`, `addServer` (checks the address with `player_api.php` using the same login first), `useServer`, `removeServer` (not the one in use), `nextServer`, `timeServers`. Settings → Servers lists them with **Use this one**, **Remove**, **Add server…** (URL keyboard) and **Test all** (answer times). The player's error panel shows **Try another server** when there is more than one: it switches and reopens the channel, or the film or episode at the same point. "Change account" still starts a new account. Tests: ServerSwitchTest (old saved form, switch keeps the id and catalog, stream URLs use the new server, the active one can't be removed, Settings lists them). **Still to do:** the owner adds their other two URLs, and checks they are mirrors (same stream ids). Adding one needs a working address, so this was checked on the TV only up to the panel.
 
 **Why:** the owner's provider gave three server URLs that accept the same username and
 password. When one is slow or down, switching should take a couple of presses, without

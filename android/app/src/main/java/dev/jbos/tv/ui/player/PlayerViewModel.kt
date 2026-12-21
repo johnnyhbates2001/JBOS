@@ -154,6 +154,10 @@ class PlayerViewModel(
     private val online: StateFlow<Boolean> = MutableStateFlow(true),
     /** Fresh account status (connections in use), to explain a refused stream. Null when unknown. */
     private val accountStatus: suspend () -> AccountStatus? = { null },
+    /** The provider's next server URL for this account, if it has more than one (TODO 23). */
+    private val otherServer: suspend () -> String? = { null },
+    /** Switches the account to that server URL. */
+    private val useServer: suspend (String) -> Unit = {},
     /** The guide's preview player already playing this channel, to carry on with (TODO 38). */
     handedOver: ExoPlayer? = null,
 ) : ViewModel() {
@@ -640,7 +644,35 @@ class PlayerViewModel(
     private fun episodeTitle(ep: Episode): String =
         listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
 
-    private suspend fun start() {
+    private val _canSwitchServer = MutableStateFlow(false)
+    /** Whether the error panel offers "Try another server". */
+    val canSwitchServer: StateFlow<Boolean> = _canSwitchServer.asStateFlow()
+
+    init {
+        viewModelScope.launch { _canSwitchServer.value = runCatching { otherServer() }.getOrNull() != null }
+    }
+
+    /** After a failure: switch to the provider's next server URL and reopen what was playing (TODO 23). */
+    fun tryAnotherServer() {
+        viewModelScope.launch {
+            val next = runCatching { otherServer() }.getOrNull() ?: return@launch
+            if (runCatching { useServer(next) }.isFailure) return@launch
+            // The URL isn't logged: the log only ever names what is played.
+            JbosLog.i(TAG, "Switched to another of the provider's servers")
+            reconnectJob?.cancel()
+            reconnectAttempts = 0
+            _state.update { it.copy(error = null, isBuffering = true) }
+            val position = player.currentPosition
+            if (route.kind == PlayerKind.LIVE) {
+                val channel = _state.value.channel
+                tune(channel?.id ?: route.streamId, channel?.name ?: route.title.orEmpty())
+            } else {
+                start(startPositionMs = position.takeIf { it > 0 } ?: route.startPositionMs)
+            }
+        }
+    }
+
+    private suspend fun start(startPositionMs: Long = route.startPositionMs) {
         try {
             when (route.kind) {
                 PlayerKind.LIVE -> {
@@ -662,14 +694,14 @@ class PlayerViewModel(
                 }
                 PlayerKind.MOVIE -> {
                     val url = repo.movieStreamUrl(route.streamId, route.containerExtension)
-                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = route.startPositionMs)
+                    setMedia(url, route.title.orEmpty(), "movie ${route.streamId}", startPositionMs = startPositionMs)
                 }
                 PlayerKind.EPISODE -> {
                     val ep = episode ?: return
                     val title = episodeTitle(ep)
                     _state.update { it.copy(title = title) }
                     val url = repo.episodeStreamUrl(ep.id, ep.containerExtension)
-                    setMedia(url, title, "episode ${ep.id}", startPositionMs = route.startPositionMs)
+                    setMedia(url, title, "episode ${ep.id}", startPositionMs = startPositionMs)
                 }
             }
         } catch (e: Exception) {

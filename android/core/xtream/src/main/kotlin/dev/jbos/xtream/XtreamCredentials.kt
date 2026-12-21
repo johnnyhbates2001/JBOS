@@ -11,6 +11,11 @@ data class XtreamCredentials(
     val serverUrl: String,
     val username: String,
     val password: String,
+    /**
+     * The account's id, fixed when it was first saved, so that switching to another of the
+     * provider's server URLs keeps its data (TODO 23). Null: worked out from the URL, as before.
+     */
+    val fixedAccountId: String? = null,
 ) {
     /** Parsed base URL; guaranteed valid for instances built via [create]. */
     val baseUrl: HttpUrl
@@ -18,7 +23,10 @@ data class XtreamCredentials(
 
     /** Stable id for this account (used to key cached data in Room). Never contains the password. */
     val accountId: String
-        get() = "${baseUrl.host}:${baseUrl.port}/${username}".lowercase()
+        get() = fixedAccountId ?: "${baseUrl.host}:${baseUrl.port}/${username}".lowercase()
+
+    /** The same account on another of the provider's server URLs: same id, same data. */
+    fun onServer(serverUrl: String): XtreamCredentials = copy(serverUrl = serverUrl, fixedAccountId = accountId)
 
     // Keep the password out of logs and crash reports.
     override fun toString(): String = "XtreamCredentials(serverUrl=$serverUrl, username=$username, password=***)"

@@ -118,10 +118,13 @@ fun PlayerScreen(
         PlayerViewModel(
             app, route, catalogRepository, libraryRepository, epgRepository, settingsStore, playerHttpClient, appScope, networkMonitor.online,
             accountStatus = { accountRepository.refreshStatus() },
+            otherServer = { accountRepository.nextServer() },
+            useServer = { accountRepository.useServer(it) },
             handedOver = if (route.kind == dev.jbos.tv.ui.nav.PlayerKind.LIVE) previewHandoff.take(route.streamId) else previewHandoff.take(-1),
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val canSwitchServer by vm.canSwitchServer.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val rootFocus = remember { FocusRequester() }
@@ -521,6 +524,7 @@ fun PlayerScreen(
                     }
                     Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
+                        if (canSwitchServer) JbosButton("Try another server", onClick = vm::tryAnotherServer)
                         JbosButton("Back", onClick = onExit)
                     }
                 }

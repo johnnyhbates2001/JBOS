@@ -330,6 +330,10 @@ first. Open it, then hold the Menu button and choose *Move* to put it on the fro
 - Text boxes use JBOS's own QWERTY keyboard (`ui/components/Keyboard.kt`), drawn in the app's
   window, not the Fire TV keyboard, so there is no voice typing.
 - One active account at a time. The database is already keyed per account.
+- Providers often give several server addresses for the same login. **Settings → Servers** keeps
+  them: **Add server…** checks an address before saving it, **Use this one** switches, and **Test all**
+  shows how fast each answers. Switching keeps favourites, Continue watching and the catalog, and
+  when a stream fails the player offers **Try another server**.
 - Live streams default to MPEG-TS (`.ts`). If a provider's live streams fail, switch to
   HLS (`.m3u8`) in **Settings → Live stream format**.
 - Code shrinking (R8) is off. The APK is about 16 MB.

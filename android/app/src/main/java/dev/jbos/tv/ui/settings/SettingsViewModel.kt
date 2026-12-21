@@ -142,6 +142,49 @@ class SettingsViewModel(
         }
     }
 
+    // ---------- The provider's server URLs (TODO 23) ----------
+
+    val servers: StateFlow<List<String>> = accounts.servers.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _serverTimes = MutableStateFlow<Map<String, Long?>>(emptyMap())
+    /** Each server's answer time from the last "Test all", in ms; null if it failed. */
+    val serverTimes: StateFlow<Map<String, Long?>> = _serverTimes.asStateFlow()
+
+    private val _serverMessage = MutableStateFlow<String?>(null)
+    /** "Checking…", or why a server couldn't be added. */
+    val serverMessage: StateFlow<String?> = _serverMessage.asStateFlow()
+
+    fun addServer(url: String) {
+        _serverMessage.value = "Checking the address…"
+        viewModelScope.launch {
+            _serverMessage.value = try {
+                accounts.addServer(url)
+                null
+            } catch (e: Exception) {
+                "Couldn't add it: " + Format.error(e)
+            }
+        }
+    }
+
+    fun useServer(url: String) {
+        viewModelScope.launch {
+            accounts.useServer(url)
+            refreshStatus()
+        }
+    }
+
+    fun removeServer(url: String) {
+        viewModelScope.launch { accounts.removeServer(url) }
+    }
+
+    fun testServers() {
+        _serverMessage.value = "Testing…"
+        viewModelScope.launch {
+            _serverTimes.value = accounts.timeServers()
+            _serverMessage.value = null
+        }
+    }
+
     /** Whether country tags ("UK| ", "UK: ", "EN - ") are removed from names. */
     val stripPrefixes: StateFlow<Boolean> = catalog.stripPrefixes().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

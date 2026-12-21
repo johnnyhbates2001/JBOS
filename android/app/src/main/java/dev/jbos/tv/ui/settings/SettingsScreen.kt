@@ -5,6 +5,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.window.DialogProperties
 import dev.jbos.tv.ui.components.KeyboardHost
+import dev.jbos.tv.ui.components.KeyboardKind
 import dev.jbos.tv.ui.components.JbosInputField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -93,6 +94,10 @@ fun SettingsScreen(
     val providerCategories by vm.providerCategories.collectAsStateWithLifecycle()
     val guideState by vm.guideState.collectAsStateWithLifecycle()
     val guideUpdatedAt by vm.guideUpdatedAt.collectAsStateWithLifecycle()
+    val servers by vm.servers.collectAsStateWithLifecycle()
+    val serverTimes by vm.serverTimes.collectAsStateWithLifecycle()
+    val serverMessage by vm.serverMessage.collectAsStateWithLifecycle()
+    var addingServer by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -119,6 +124,35 @@ fun SettingsScreen(
                 JbosButton("Change account", onClick = onChangeAccount)
                 JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
             }
+        }
+
+        SettingsPanel("Servers") {
+            Hint("If your provider gave you more than one address for the same login, add them here and switch when one is slow or down. Favourites, Continue watching and the catalog stay as they are.")
+            for (url in servers) {
+                val active = url == creds?.serverUrl
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val time = when {
+                        url !in serverTimes -> ""
+                        serverTimes[url] == null -> "  ·  not answering"
+                        else -> "  ·  ${serverTimes[url]} ms"
+                    }
+                    Text(
+                        url + (if (active) "  ·  in use" else "") + time,
+                        style = JbosType.Body,
+                        color = if (active) JbosPalette.Text else JbosPalette.Secondary,
+                        modifier = Modifier.width(560.dp),
+                    )
+                    if (!active) {
+                        JbosButton("Use this one", onClick = { vm.useServer(url) })
+                        JbosButton("Remove", onClick = { vm.removeServer(url) })
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Add server…", onClick = { addingServer = true })
+                if (servers.size > 1) JbosButton("Test all", onClick = vm::testServers)
+            }
+            serverMessage?.let { Hint(it) }
         }
 
         SettingsPanel("Catalog") {
@@ -287,6 +321,15 @@ fun SettingsScreen(
     renaming?.let { list ->
         TextDialog("Rename ${list.name}", list.name, "Save", onDone = { vm.renameList(list, it); renaming = null }, onDismiss = { renaming = null })
     }
+    if (addingServer) {
+        TextDialog(
+            "Add server", "http://", "Add",
+            label = "Server address",
+            kind = KeyboardKind.URL,
+            onDone = { vm.addServer(it); addingServer = false },
+            onDismiss = { addingServer = false },
+        )
+    }
     if (addingFollow) {
         TextDialog("Follow", "", "Add", onDone = { vm.setFollowing(it, true); addingFollow = false }, onDismiss = { addingFollow = false })
     }
@@ -294,7 +337,15 @@ fun SettingsScreen(
 
 /** Asks for a line of text: a channel list's new name, or a keyword to follow. */
 @Composable
-private fun TextDialog(title: String, initial: String, action: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+private fun TextDialog(
+    title: String,
+    initial: String,
+    action: String,
+    onDone: (String) -> Unit,
+    onDismiss: () -> Unit,
+    label: String = "Name",
+    kind: KeyboardKind = KeyboardKind.TEXT,
+) {
     var name by remember(title) { mutableStateOf(initial) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
       KeyboardHost {
@@ -309,8 +360,9 @@ private fun TextDialog(title: String, initial: String, action: String, onDone: (
             JbosInputField(
                 value = name,
                 onValueChange = { name = it },
-                label = "Name",
+                label = label,
                 placeholder = "Press OK to type",
+                kind = kind,
                 onDone = { if (name.isNotBlank()) onDone(name.trim()) },
                 modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
