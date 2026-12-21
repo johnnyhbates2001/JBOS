@@ -45,10 +45,10 @@ class GuideDataDialogTest {
     @Test fun pickAFeedChannelByHand() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
 
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Guide data…")

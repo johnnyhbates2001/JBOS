@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.flowOf
 import dev.jbos.domain.rules.HomeSlot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 data class PosterList(val categoryId: String, val items: List<PosterItem>)
@@ -159,7 +161,20 @@ class PosterBrowserViewModel(
     /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
     fun toggleFavorite(item: PosterItem): Boolean {
         val nowFavorite = item.id !in favoriteIds.value
-        viewModelScope.launch { library.setFavorite(type, item.id, nowFavorite) }
+        if (nowFavorite) {
+            viewModelScope.launch { library.setFavorite(type, item.id, true) }
+        } else {
+            lastRemoval = viewModelScope.async { library.removeFavorite(type, item.id) }
+        }
         return nowFavorite
+    }
+
+    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+
+    /** Puts back the favourite removed last, in its old place. */
+    fun undoFavoriteRemoval() {
+        val removal = lastRemoval ?: return
+        lastRemoval = null
+        viewModelScope.launch { removal.await()?.invoke() }
     }
 }

@@ -70,6 +70,7 @@ import dev.jbos.tv.ui.components.ListItem
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.undoKey
 import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.entryFocus
@@ -162,7 +163,7 @@ fun PosterBrowserScreen(
     /** Up from the top row of posters: Sort (Search in Sport, which has no Sort). */
     val headerFocus = remember { FocusRequester() }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().undoKey(toast)) {
         Row(
             Modifier
                 .fillMaxSize()
@@ -305,7 +306,7 @@ fun PosterBrowserScreen(
                                         }
                                     }
                                     val added = vm.toggleFavorite(movie)
-                                    toast.show(if (added) "★ Added ${movie.name} to Favourites" else "Removed ${movie.name} from Favourites")
+                                    toast.show(if (added) "★ Added ${movie.name} to Favourites" else "Removed ${movie.name} from Favourites", undo = if (added) null else vm::undoFavoriteRemoval)
                                 }
                                 // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
                                 val toggleFavorite: () -> Unit = {

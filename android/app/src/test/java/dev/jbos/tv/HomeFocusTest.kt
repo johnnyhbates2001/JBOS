@@ -145,16 +145,16 @@ class HomeFocusTest {
         // Moving down the rail switches section at once.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.screenshot("01_live")
 
         // Right enters the content at the selected category, Right again the channels.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
-        compose.awaitFocusOn("3  News 3")
+        compose.awaitFocusOn("News 3")
         compose.screenshot("02_live_channel_focused")
 
         // Select plays the focused channel.
@@ -167,15 +167,15 @@ class HomeFocusTest {
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | Sport")
-        compose.awaitText("101  Sport 1", 5_000)
+        compose.awaitText("Sport 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("101  Sport 1")
+        compose.awaitFocusOn("Sport 1")
 
         // Back from inside the content jumps to the rail; Right restores the last channel.
         back()
         compose.awaitFocusOn("Live")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("101  Sport 1")
+        compose.awaitFocusOn("Sport 1")
     }
 
     @Test
@@ -222,13 +222,13 @@ class HomeFocusTest {
         startOnHomeThenRail()
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
-        compose.awaitFocusOn("5  News 5")
+        compose.awaitFocusOn("News 5")
 
         // Play: the stream host doesn't exist, so the player must show a readable error, not crash.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -243,7 +243,7 @@ class HomeFocusTest {
 
         // Back to the guide: focus returns to the channel we left from.
         back()
-        compose.awaitFocusOn("5  News 5", timeoutMs = 5_000)
+        compose.awaitFocusOn("News 5", timeoutMs = 5_000)
 
         // Back: the rail. Up to Home: the last channel is Live now's preview, News 5 a recent channel.
         back()

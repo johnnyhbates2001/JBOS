@@ -53,9 +53,9 @@ class FavouriteOrderTest {
         compose.awaitFocusOn("UK | News", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("★ Favourites")
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
 
         compose.press(KeyEvent.KEYCODE_MENU)
         // The menu is a dialog (its own window); key presses here go to the activity, so click it.
@@ -72,8 +72,32 @@ class FavouriteOrderTest {
 
         // Placed: Up/Down move focus again, and the order stays.
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
-        compose.awaitFocusOn("3  News 3")
+        compose.awaitFocusOn("News 3")
         assertEquals(listOf(1002L, 1003L, 1001L), favouriteIds())
+    }
+
+    @Test fun guide_removingAFavourite_canBeUndone_inItsOldPlace() {
+        compose.showSection(container, Section.LIVE)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("★ Favourites")
+        compose.awaitText("News 2", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("News 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News 2")
+
+        compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Remove from Favourites")
+        compose.onNode(androidx.compose.ui.test.hasText("Remove from Favourites")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.awaitText("Removed News 2 from Favourites")
+        compose.awaitText("Undo")
+        check(compose.waitFor(3_000) { favouriteIds() == listOf(1001L, 1003L) })
+        compose.screenshot("16_favourite_undo")
+
+        compose.press(KeyEvent.KEYCODE_MEDIA_REWIND)
+        compose.awaitText("Undone")
+        check(compose.waitFor(3_000) { favouriteIds() == listOf(1001L, 1002L, 1003L) }) // back in the middle
     }
 
     @Test fun movies_holdOnAFavourite_movesIt() {

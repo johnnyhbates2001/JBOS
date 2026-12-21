@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -40,10 +41,12 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -62,6 +65,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.EpgProgramme
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.ToastHost
+import dev.jbos.tv.ui.common.undoKey
 import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.domain.Category
@@ -183,7 +187,7 @@ fun GuideScreen(
     val rowListState = rememberSaveable(selectedId, saver = LazyListState.Saver) { LazyListState() }
     val rowMemory = rememberFocusMemory(selectedId)
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().undoKey(toast)) {
     Row(Modifier.fillMaxSize().padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal)) {
         LazyColumn(
             state = categoryListState,
@@ -288,7 +292,7 @@ fun GuideScreen(
                             val removeFavorite = {
                                 if (list.categoryId == Category.FAVORITES_ID) leaveRow()
                                 val added = vm.toggleFavorite(channel)
-                                toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites")
+                                toast.show(if (added) "★ Added ${channel.name} to Favourites" else "Removed ${channel.name} from Favourites", undo = if (added) null else vm::undoFavoriteRemoval)
                             }
                             // Holding OK (or ☰) opens the channel menu: Favourites, Move (in Favourites), Guide data….
                             val toggleFavorite: () -> Unit = {
@@ -600,10 +604,20 @@ private fun GuideRow(
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 44.dp, height = 28.dp))
-                Spacer(Modifier.width(8.dp))
+                // Number, logo (when there is one) and name, each once.
                 Text(
-                    listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                    channel.number?.toString().orEmpty(),
+                    style = JbosType.Meta,
+                    color = if (focused || moving) JbosPalette.OnFocus.copy(alpha = 0.6f) else JbosPalette.Tertiary,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(min = 30.dp).padding(end = 6.dp),
+                )
+                if (channel.logoUrl != null) {
+                    ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 48.dp, height = 30.dp), placeholder = false)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(
+                    channel.name,
                     style = JbosType.BodyStrong,
                     color = if (focused || moving) JbosPalette.OnFocus else onCell,
                     maxLines = 1,
@@ -622,17 +636,18 @@ private fun GuideRow(
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 val windowEnd = windowStartMs + GuideViewModel.WINDOW_MS
                 val visible = programmes.orEmpty().filter { it.stopMs > windowStartMs && it.startMs < windowEnd }
-                if (visible.isEmpty()) {
-                    Text(
-                        when {
-                            channel.epgChannelId.isNullOrBlank() -> "No guide information"
-                            loading -> ""
-                            else -> "No listings for this time"
-                        },
-                        style = JbosType.Meta,
-                        color = JbosPalette.Tertiary,
-                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
-                    )
+                if (visible.isEmpty() && !(loading && !channel.epgChannelId.isNullOrBlank())) {
+                    // Nothing to show: a striped panel, so the gap reads as "no data", not as a gap.
+                    Box(
+                        Modifier.fillMaxSize().padding(end = 3.dp).clip(JbosShapes.Row).noDataStripes().padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            if (channel.epgChannelId.isNullOrBlank()) "No guide information" else "No listings for this time",
+                            style = JbosType.Meta,
+                            color = JbosPalette.Tertiary,
+                        )
+                    }
                 }
                 val now = System.currentTimeMillis()
                 for (prog in visible) {
@@ -671,5 +686,18 @@ private fun GuideRow(
                 NowMarker(windowStartMs, Modifier.fillMaxHeight())
             }
         }
+    }
+}
+
+/** Faint diagonal stripes over a dim panel: where the guide has nothing for a channel. */
+private fun Modifier.noDataStripes(): Modifier = drawBehind {
+    drawRect(Color.White.copy(alpha = 0.03f))
+    val gap = 14.dp.toPx()
+    val stroke = 4.dp.toPx()
+    val stripe = Color.White.copy(alpha = 0.035f)
+    var x = -size.height
+    while (x < size.width) {
+        drawLine(stripe, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = stroke)
+        x += gap
     }
 }

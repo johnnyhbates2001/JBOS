@@ -44,10 +44,10 @@ class LibraryFocusTest {
     fun menuKey_addsChannelToFavourites_inGuide() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000) // empty Favourites is not the default category
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
 
         // Menu opens the channel menu (a dialog: click it, as keys go to the activity).
         compose.press(KeyEvent.KEYCODE_MENU)
@@ -65,9 +65,9 @@ class LibraryFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("★ Favourites")
         // Wait for the Favourites list itself (News 1 gone, News 2 shown), not just the loading state.
-        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("1  News 1")).fetchSemanticsNodes().isEmpty() && compose.onAllNodes(hasText("2  News 2")).fetchSemanticsNodes().isNotEmpty() })
+        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("News 1")).fetchSemanticsNodes().isEmpty() && compose.onAllNodes(hasText("News 2")).fetchSemanticsNodes().isNotEmpty() })
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
 
         // In Favourites, the menu also offers Move (a dialog: click it, as keys go to the activity).
         // Removing must leave focus on something in the list area.
@@ -83,7 +83,7 @@ class LibraryFocusTest {
     fun right_whileChannelsLoad_keepsFocusInCategories() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | Sport")
         compose.press(KeyEvent.KEYCODE_DPAD_UP, settleMs = 1) // one frame: well inside the 120 ms debounce
@@ -98,9 +98,9 @@ class LibraryFocusTest {
         compose.awaitFocusOn("★ Favourites")
         // Once channels are there, Right enters them as usual.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitText("1  News 1")
+        compose.awaitText("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
     }
 
     @Test

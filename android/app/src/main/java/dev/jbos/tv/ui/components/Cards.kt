@@ -218,15 +218,16 @@ fun monogram(name: String): String =
  * Channel logo, never cropped or stretched: the whole image fills as much of the box as its own
  * shape allows. A panel with the channel's initials shows until it loads, and stays when there
  * is no logo or it fails; a loaded logo has no panel behind it (TODO 45).
+ * Without [placeholder] the box stays empty instead, for places that show the name beside it.
  */
 @Composable
-fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier) {
+fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier, placeholder: Boolean = true) {
     var loaded by remember(logoUrl) { mutableStateOf(false) }
     Box(
-        modifier.clip(JbosShapes.Small).then(if (loaded) Modifier else Modifier.background(JbosPalette.PanelHigh)),
+        modifier.clip(JbosShapes.Small).then(if (loaded || !placeholder) Modifier else Modifier.background(JbosPalette.PanelHigh)),
         contentAlignment = Alignment.Center,
     ) {
-        if (!loaded) Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+        if (!loaded && placeholder) Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
         if (logoUrl != null) {
             AsyncImage(
                 model = logoUrl,

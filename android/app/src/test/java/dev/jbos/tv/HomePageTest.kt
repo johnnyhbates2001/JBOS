@@ -13,7 +13,9 @@ import dev.jbos.tv.ui.shell.Section
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import dev.jbos.tv.ui.common.UNDO_WINDOW_MS
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +67,7 @@ class HomePageTest {
 
     @Test
     fun continueWatching_movie_resumes_andMenuRemovesIt() {
+        container.pendingRemovals.windowMs = 300 // so the removal happens within the test
         runBlocking { container.libraryRepository.savePosition(5003, 30 * 60_000L, 77 * 60_000L) }
         showHome()
         compose.awaitText("Continue watching", 10_000)
@@ -80,9 +83,28 @@ class HomePageTest {
         // Menu removes it from Continue watching; focus moves on, not into nowhere.
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Removed Action Movie 3 from Continue watching")
-        check(compose.waitFor(3_000) { runBlocking { container.libraryRepository.resumePoint(5003) } == null })
         check(compose.waitFor(3_000) { compose.onAllNodes(hasText("Continue watching")).fetchSemanticsNodes().isEmpty() })
         compose.awaitFocusOn("Action Movie 12")
+        // The removal itself waits out the undo window (made short here).
+        check(compose.waitFor(8_000) { runBlocking { container.libraryRepository.resumePoint(5003) } == null })
+    }
+
+    @Test
+    fun continueWatching_removal_canBeUndoneWithRewind() {
+        runBlocking { container.libraryRepository.savePosition(5003, 30 * 60_000L, 77 * 60_000L) }
+        showHome()
+        compose.awaitText("Continue watching", 10_000)
+        compose.awaitFocusOn("Action Movie 3")
+        compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Undo")
+        check(compose.waitFor(3_000) { compose.onAllNodes(hasText("Continue watching")).fetchSemanticsNodes().isEmpty() })
+
+        compose.press(KeyEvent.KEYCODE_MEDIA_REWIND)
+        compose.awaitText("Undone")
+        compose.awaitText("Continue watching", 3_000)
+        // Past the window it is still there: the removal never ran.
+        Thread.sleep(UNDO_WINDOW_MS + 1_000)
+        assertNotNull(runBlocking { container.libraryRepository.resumePoint(5003) })
     }
 
     @Test

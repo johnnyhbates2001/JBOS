@@ -95,7 +95,10 @@ class HomeViewModel(
     private val traktRecs: dev.jbos.data.repo.TraktRecommendations? = null,
     /** TMDB art for the banner: logos and backdrops. */
     private val titleExtras: dev.jbos.data.repo.TitleExtrasRepository? = null,
+    /** Removals wait here a moment so they can be undone. */
+    private val pendingRemovals: dev.jbos.tv.ui.common.PendingRemovals? = null,
 ) : ViewModel() {
+    private val pending: Flow<Set<String>> = pendingRemovals?.pending ?: flowOf(emptySet())
 
     /** Trakt's recommendations the provider has: "Films for you", "TV shows for you" (TODO 26). */
     val forYouMovies: StateFlow<dev.jbos.data.repo.ForYouRow> = repo.forYou(dev.jbos.domain.ContentType.MOVIE)
@@ -104,14 +107,14 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, dev.jbos.data.repo.ForYouRow.EMPTY)
 
     /** null while loading. */
-    val continueWatching: StateFlow<List<ContinueItem>?> = repo.continueWatching(CONTINUE_LIMIT)
+    val continueWatching: StateFlow<List<ContinueItem>?> = combine(repo.continueWatching(CONTINUE_LIMIT), pending) { items, gone -> items?.filterNot { "continue:${it.key}" in gone } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val favouriteChannels: StateFlow<List<Channel>> = repo.channels(Category.FAVORITES_ID)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Channels watched recently, after the one on Continue watching. */
-    val recentChannels: StateFlow<List<Channel>> = repo.recentChannels()
+    val recentChannels: StateFlow<List<Channel>> = combine(repo.recentChannels(), pending) { channels, gone -> channels.filterNot { "recent:${it.id}" in gone } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Now/next for the favourite, recent and Continue watching channels, by guide id. */
@@ -268,19 +271,23 @@ class HomeViewModel(
         }
     }
 
-    /** Takes [item] off Continue watching. */
-    fun remove(item: ContinueItem) {
-        viewModelScope.launch {
-            when (item) {
-                is ContinueItem.LiveChannel -> repo.forgetLastChannel()
-                is ContinueItem.MovieItem -> {
-                    library.clearPosition(item.movie.id)
-                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
-                }
-                is ContinueItem.SeriesItem -> {
-                    library.clearSeriesProgress(item.series.id)
-                    trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
-                }
+    /** Takes [item] off Continue watching. Returns the undo, while there is time for it. */
+    fun remove(item: ContinueItem): (() -> Unit)? {
+        val pending = pendingRemovals ?: run { viewModelScope.launch { forget(item) }; return null }
+        val undo = pending.remove("continue:${item.key}") { forget(item) }
+        return { undo() }
+    }
+
+    private suspend fun forget(item: ContinueItem) {
+        when (item) {
+            is ContinueItem.LiveChannel -> repo.forgetLastChannel()
+            is ContinueItem.MovieItem -> {
+                library.clearPosition(item.movie.id)
+                trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
+            }
+            is ContinueItem.SeriesItem -> {
+                library.clearSeriesProgress(item.series.id)
+                trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
             }
         }
     }
@@ -344,8 +351,11 @@ class HomeViewModel(
     /** A recent channel plays within its own category. */
     fun recentRoute(channel: Channel): PlayerRoute = liveRoute(channel, channel.categoryId)
 
-    fun removeRecent(channel: Channel) {
-        viewModelScope.launch { repo.removeRecentChannel(channel.id) }
+    /** Takes [channel] off Recent channels. Returns the undo, while there is time for it. */
+    fun removeRecent(channel: Channel): (() -> Unit)? {
+        val pending = pendingRemovals ?: run { viewModelScope.launch { repo.removeRecentChannel(channel.id) }; return null }
+        val undo = pending.remove("recent:${channel.id}") { repo.removeRecentChannel(channel.id) }
+        return { undo() }
     }
 
     /** A followed programme on now plays its channel within the channel's category. */

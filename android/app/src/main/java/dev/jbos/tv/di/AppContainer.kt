@@ -39,6 +39,8 @@ class AppContainer(
 
     /** Lives as long as the process; used for work that must outlive a screen (sync). */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Removals waiting out their undo window (see PendingRemovals). */
+    val pendingRemovals = dev.jbos.tv.ui.common.PendingRemovals(appScope)
 
     /** Tests only: answers requests instead of the network (UiTourTest serves made-up replies). */
     @androidx.annotation.VisibleForTesting

@@ -53,7 +53,7 @@ class BrowseFeaturesTest {
 
         // Right enters the grid on the first channel, at what's on now.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         val bulletin = programme("Morning Bulletin")
         val weather = programme("Weather Watch")
         compose.awaitText("The headlines.")
@@ -63,7 +63,7 @@ class BrowseFeaturesTest {
         // Right moves to the next programme on the same channel.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitText(Format.timeRange(weather.startEpochMs, weather.stopEpochMs), substring = true)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
 
         // Left goes back to now, and Left again leaves for the categories.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -73,9 +73,9 @@ class BrowseFeaturesTest {
 
         // Select on a row plays that channel.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { played != null })
         assertEquals(1002L, played)

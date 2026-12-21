@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The channels of one category. */
@@ -101,8 +103,21 @@ class GuideViewModel(
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
     fun toggleFavorite(channel: Channel): Boolean {
         val add = channel.id !in favoriteIds.value
-        viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, add) }
+        if (add) {
+            viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, true) }
+        } else {
+            lastRemoval = viewModelScope.async { library.removeFavorite(ContentType.LIVE, channel.id) }
+        }
         return add
+    }
+
+    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+
+    /** Puts back the favourite removed last, in its old place. */
+    fun undoFavoriteRemoval() {
+        val removal = lastRemoval ?: return
+        lastRemoval = null
+        viewModelScope.launch { removal.await()?.invoke() }
     }
 
     private val requestedCategory = MutableStateFlow<String?>(null)

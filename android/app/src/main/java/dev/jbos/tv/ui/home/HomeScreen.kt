@@ -60,6 +60,7 @@ import dev.jbos.tv.ui.common.onMenuKey
 import dev.jbos.tv.ui.common.rememberEntryFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
 import dev.jbos.tv.ui.common.rememberToastState
+import dev.jbos.tv.ui.common.undoKey
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.components.AppTile
 import dev.jbos.tv.ui.components.ChannelLogo
@@ -112,7 +113,7 @@ fun HomeScreen(
     onOpenSeries: (Long) -> Unit,
 ) {
     val vm = jbosViewModel {
-        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available }, titleExtras)
+        HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available }, titleExtras, pendingRemovals)
     }
     val loaded by vm.continueWatching.collectAsStateWithLifecycle()
     val heroSlides by vm.heroSlides.collectAsStateWithLifecycle()
@@ -253,6 +254,7 @@ fun HomeScreen(
     Box(
         Modifier
             .fillMaxSize()
+            .undoKey(toast)
             // Quick resume: ▶ anywhere on Home carries on with the first Continue watching item.
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
@@ -350,8 +352,7 @@ fun HomeScreen(
                                                             i > 0 -> focusManager.moveFocus(FocusDirection.Left)
                                                             else -> focusManager.moveFocus(FocusDirection.Down)
                                                         }
-                                                        vm.remove(item)
-                                                        toast.show("Removed ${continueTitle(item)} from Continue watching")
+                                                        toast.show("Removed ${continueTitle(item)} from Continue watching", undo = vm.remove(item))
                                                     }
                                                     ContinueCard(
                                                         item = item,
@@ -376,8 +377,7 @@ fun HomeScreen(
                                                         val now = channel.epgChannelId?.let { nowNext[it] }?.now
                                                         val forget = {
                                                             focusManager.moveFocus(FocusDirection.Right)
-                                                            vm.remove(ContinueItem.LiveChannel(channel, 0))
-                                                            toast.show("Removed ${channel.name} from Continue watching")
+                                                            toast.show("Removed ${channel.name} from Continue watching", undo = vm.remove(ContinueItem.LiveChannel(channel, 0)))
                                                         }
                                                         LivePreviewTile(
                                                             channelName = channel.name,
@@ -466,8 +466,7 @@ fun HomeScreen(
                                                             i > 0 -> focusManager.moveFocus(FocusDirection.Left)
                                                             else -> focusManager.moveFocus(FocusDirection.Up)
                                                         }
-                                                        vm.removeRecent(channel)
-                                                        toast.show("Removed ${channel.name} from Recent channels")
+                                                        toast.show("Removed ${channel.name} from Recent channels", undo = vm.removeRecent(channel))
                                                     }
                                                     ChannelCard(
                                                         channel = channel,

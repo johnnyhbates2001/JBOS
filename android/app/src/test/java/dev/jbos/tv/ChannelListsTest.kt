@@ -73,9 +73,9 @@ class ChannelListsTest {
     @Test fun guide_addToANewList() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Add to list…")
         compose.onNode(hasText("Add to list…")).performSemanticsAction(SemanticsActions.OnClick)

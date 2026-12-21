@@ -281,6 +281,9 @@ interface FavoriteDao {
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType")
     suspend fun nextSortIndex(accountId: String, contentType: String): Int
 
+    @Query("SELECT * FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
+    suspend fun get(accountId: String, contentType: String, contentId: Long): FavoriteEntity?
+
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId)")
     suspend fun exists(accountId: String, contentType: String, contentId: Long): Boolean
 

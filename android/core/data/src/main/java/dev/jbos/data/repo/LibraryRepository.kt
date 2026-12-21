@@ -69,6 +69,19 @@ class LibraryRepository(
         JbosLog.i(TAG, "${if (favorite) "Added" else "Removed"} favourite ${type.name.lowercase()} $contentId")
     }
 
+    /** Removes a favourite and returns what puts it back in the same place; null if it wasn't one. */
+    suspend fun removeFavorite(type: ContentType, contentId: Long): (suspend () -> Unit)? {
+        val id = libraryId()
+        val dao = db.favoriteDao()
+        val row = dao.get(id, type.name, contentId) ?: return null
+        dao.delete(id, type.name, contentId)
+        JbosLog.i(TAG, "Removed favourite ${type.name.lowercase()} $contentId")
+        return {
+            if (!dao.exists(row.accountId, row.contentType, row.contentId)) dao.insert(row)
+            JbosLog.i(TAG, "Put back favourite ${type.name.lowercase()} $contentId")
+        }
+    }
+
     /**
      * Moves [contentId] by [delta] places (−1 = up / earlier) within [order], the favourites as
      * shown, and saves that order. Returns false when it is already at that end.

@@ -45,16 +45,16 @@ class GuidePagingTest {
         val now = GuideViewModel.floorToSlot(System.currentTimeMillis())
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         assertWindowStartsAt(now)
 
         compose.press(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
         assertWindowStartsAt(now + GuideViewModel.PAGE_MS)
         compose.press(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
         assertWindowStartsAt(now + 2 * GuideViewModel.PAGE_MS)
-        compose.awaitFocusOn("1  News 1") // the channel stays the same
+        compose.awaitFocusOn("News 1") // the channel stays the same
         compose.screenshot("22_guide_paged")
 
         compose.press(KeyEvent.KEYCODE_MEDIA_REWIND)
@@ -66,7 +66,7 @@ class GuidePagingTest {
         // Rewind never goes before now.
         compose.press(KeyEvent.KEYCODE_MEDIA_REWIND)
         assertWindowStartsAt(now)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
     }
 
     @Test fun relativeDay_namesTheDay() {
