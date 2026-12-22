@@ -80,6 +80,10 @@ class CatalogRepository(
     private val settings: SettingsStore,
     /** Whose favourites and Continue watching to show (TODO 10); without it, the household's. */
     private val profiles: ProfileRepository? = null,
+    /** Where the film genre index is kept between launches; without it, built anew each launch. */
+    private val cacheDir: java.io.File? = null,
+    /** A film genre index that took this long to build is kept (tests keep every one). */
+    private val filmIndexKeepMs: Long = 300L,
 ) {
     /** Emits the current account id, or nothing useful until one is configured. */
     private val accountId: Flow<String?> = accounts.credentials.map { it?.accountId }
@@ -1091,7 +1095,7 @@ class CatalogRepository(
      */
     private suspend fun filmGenreIndex(id: String, cats: List<Category>): FilmGenreIndex {
         val key = cats.map { it.id + "=" + it.rawName }
-        val have = filmIndexLock.withLock { filmIndexes[id] }?.takeIf { it.key == key }
+        val have = (filmIndexLock.withLock { filmIndexes[id] } ?: loadSavedFilmIndex(id))?.takeIf { it.key == key }
             ?: return buildFilmGenreIndex(id, cats, key)
         if (have.version == filmTablesVersion.get()) return have
         if (have.tookMs < FILM_INDEX_INLINE_MS) return buildFilmGenreIndex(id, cats, key)
@@ -1109,6 +1113,8 @@ class CatalogRepository(
         filmIndexes[id]?.takeIf { it.key == key && it.version == filmTablesVersion.get() }?.let { return it }
         val version = filmTablesVersion.get() // before the scan: a change during it leaves the index stale
         val start = System.nanoTime()
+        // To keep it between launches: what the films looked like as the scan began.
+        val signatureBefore = if (cacheDir == null) null else runCatching { db.movieGenreDao().genreScanSignature(id) }.getOrNull()
         val visible = cats.mapTo(HashSet()) { it.id }
         // Each category's genres by name (only those that have any).
         val categoryGenres = HashMap<String, MutableSet<Genre>>()
@@ -1148,7 +1154,79 @@ class CatalogRepository(
             tookMs = tookMs,
             newest = newest.mapValues { it.value.ids() },
             popular = popular.mapValues { it.value.ids() },
-        ).also { filmIndexes[id] = it }
+        ).also {
+            filmIndexes[id] = it
+            if (signatureBefore != null && tookMs >= filmIndexKeepMs) filmIndexScope.launch { saveFilmIndex(id, it, signatureBefore) }
+        }
+    }
+
+    // Kept between launches: building it reads every film (seconds on a Stick), at each launch.
+    // A fingerprint of the films says whether the saved one still fits; if not, it is used while
+    // a new one builds, as when films change while the app runs.
+
+    private fun filmIndexFile(id: String): java.io.File? = cacheDir?.let { dir ->
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        java.io.File(dir, "film-genres-$hash.bin")
+    }
+
+    /** Saves [index] if the films are still as they were when its scan began ([signature]). */
+    private suspend fun saveFilmIndex(id: String, index: FilmGenreIndex, signature: String) {
+        val file = filmIndexFile(id) ?: return
+        runCatching {
+            if (db.movieGenreDao().genreScanSignature(id) != signature) return // changed during the scan
+            val tmp = java.io.File(file.path + ".tmp")
+            java.io.DataOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(tmp), 64 * 1024)).use { out ->
+                out.writeInt(FILM_INDEX_FORMAT)
+                out.writeUTF(signature)
+                out.writeInt(index.key.size)
+                index.key.forEach(out::writeUTF)
+                out.writeLong(index.builtAtMs)
+                out.writeLong(index.tookMs)
+                for (lists in listOf(index.newest, index.popular)) {
+                    out.writeInt(lists.size)
+                    lists.forEach { (genre, ids) ->
+                        out.writeUTF(genre.name)
+                        out.writeInt(ids.size)
+                        ids.forEach(out::writeLong)
+                    }
+                }
+            }
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }.onFailure { JbosLog.w(TAG, "Couldn't keep the film genre index: ${it.javaClass.simpleName}") }
+    }
+
+    /** The index saved by an earlier launch: current if the films haven't changed since, else stale. */
+    private suspend fun loadSavedFilmIndex(id: String): FilmGenreIndex? {
+        val file = filmIndexFile(id)?.takeIf { it.exists() } ?: return null
+        return filmIndexLock.withLock {
+            filmIndexes[id]?.let { return@withLock it }
+            val version = filmTablesVersion.get()
+            val start = System.nanoTime()
+            runCatching {
+                java.io.DataInputStream(java.io.BufferedInputStream(java.io.FileInputStream(file), 64 * 1024)).use { input ->
+                    if (input.readInt() != FILM_INDEX_FORMAT) return@runCatching null
+                    val signature = input.readUTF()
+                    val key = List(input.readInt()) { input.readUTF() }
+                    val builtAtMs = input.readLong()
+                    val tookMs = input.readLong()
+                    val genres = Genre.entries.associateBy { it.name }
+                    fun lists(): Map<Genre, LongArray> = buildMap {
+                        repeat(input.readInt()) {
+                            val genre = genres[input.readUTF()]
+                            val ids = LongArray(input.readInt()) { input.readLong() }
+                            if (genre != null) put(genre, ids)
+                        }
+                    }
+                    val newest = lists()
+                    val popular = lists()
+                    val current = db.movieGenreDao().genreScanSignature(id) == signature
+                    JbosLog.i(TAG, "Loaded the film genre index in ${JbosLog.msSince(start)} ms" + if (current) "" else " (out of date: rebuilding)")
+                    // Stale (a version that never matches) when the films have changed since.
+                    FilmGenreIndex(key, if (current) version else -1L, builtAtMs, tookMs, newest, popular)
+                }
+            }.onFailure { JbosLog.w(TAG, "Couldn't read the kept film genre index: ${it.javaClass.simpleName}") }
+                .getOrNull()?.also { filmIndexes[id] = it }
+        }
     }
 
     /**
@@ -1518,6 +1596,8 @@ class CatalogRepository(
         const val FILM_INDEX_INLINE_MS = 300L
         /** Otherwise at most this often, in the background. */
         const val FILM_INDEX_REFRESH_MS = 30_000L
+        /** The kept film genre index's file layout; a different one is ignored and rebuilt. */
+        const val FILM_INDEX_FORMAT = 1
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000

@@ -565,6 +565,18 @@ interface MovieGenreDao {
     )
     suspend fun genreScan(accountId: String, after: Long, limit: Int): List<FilmGenreRow>
 
+    /**
+     * A fingerprint of what [genreScan] reads: changes when films come or go, move category or
+     * change date, or their TMDB genres or popularity change. Aggregates only, so it's quick.
+     */
+    @Query(
+        "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(streamId), 0) || ':' || TOTAL(streamId) || ':' || TOTAL(addedEpochSec) || ':' || TOTAL(CAST(categoryId AS INTEGER)) " +
+            "FROM vod_streams WHERE accountId = :accountId) || '/' || " +
+            "(SELECT COUNT(*) || ':' || IFNULL(MAX(checkedAtEpochMs), 0) || ':' || TOTAL(popularity) || ':' || TOTAL(LENGTH(genres)) " +
+            "FROM movie_genres WHERE accountId = :accountId)",
+    )
+    suspend fun genreScanSignature(accountId: String): String
+
     /** Every copy of the films surely matched to any of [tmdbIds]. */
     @Query(
         "SELECT v.*, g.tmdbId AS tmdbId FROM vod_streams v JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
