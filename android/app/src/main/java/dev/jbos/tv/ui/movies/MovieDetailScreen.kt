@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,9 @@ fun MovieDetailScreen(
     val extras by vm.extras.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val resumePoint by vm.resumePoint.collectAsStateWithLifecycle()
+    // The clock, for "ends at": it moves on while the page is open.
+    var clock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock = System.currentTimeMillis() } }
     val toast = rememberToastState()
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
@@ -133,6 +137,7 @@ fun MovieDetailScreen(
                         listOfNotNull(
                             (details?.year ?: movie.year)?.toString(),
                             details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
+                            endsAt(details?.durationSecs, resumePoint?.let { it.durationMs - it.positionMs }, clock),
                             (details?.rating ?: movie.rating)?.takeIf { it > 0 }?.let { "★ " + String.format(Locale.getDefault(), "%.1f", it) },
                             details?.genre,
                         ),
@@ -256,4 +261,10 @@ fun MovieDetailScreen(
         ToastHost(toast)
         dev.jbos.tv.ui.common.RatePromptDialog(vm.rating) { toast.show(it) }
     }
+}
+
+/** "ends at 23:42": when it would end if started (or resumed, [remainingMs] left) at [now]; null without a length. */
+internal fun endsAt(durationSecs: Int?, remainingMs: Long?, now: Long): String? {
+    val left = remainingMs?.takeIf { it > 0 } ?: durationSecs?.takeIf { it > 0 }?.let { it * 1000L } ?: return null
+    return "ends at " + Format.time(now + left)
 }
