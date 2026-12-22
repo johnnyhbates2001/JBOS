@@ -195,7 +195,7 @@ class CatalogRepository(
             else -> combine(db.vodStreamDao().observeByCategory(id, categoryId), r, settings.movieVersionPicks(id)) { rows, rules, picks ->
                 val start = System.nanoTime()
                 val items = applyItemRules(rows.map { it.toDomain() }, rules, popularityFor(id, ContentType.MOVIE, rules))
-                CopyPicker.onePerTitle(items, rules, picks) { it.posterUrl != null }.map { it.renamed(rules) }
+                CopyPicker.onePerTitle(items, rules, picks, storedKeys(rows.associate { it.streamId to it.titleKey })) { it.posterUrl != null }.map { it.renamed(rules) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} movies (${items.size} with copies) in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
         }
@@ -218,10 +218,12 @@ class CatalogRepository(
                         TitleDedupe.distinct(items.asSequence()).map { it.renamed(rules) }.toList()
                     }
             // One poster per show (TODO 48), the best copy standing for it.
-            else ->
-                dao.observeByCategory(id, categoryId).toCatalog("series", r, { it.toDomain() }) { items, rules ->
-                    CopyPicker.onePerTitle(applyItemRules(items, rules, popularityFor(id, ContentType.SERIES, rules)), rules) { it.posterUrl != null }.map { it.renamed(rules) }
-                }
+            else -> combine(dao.observeByCategory(id, categoryId), r) { rows, rules ->
+                val start = System.nanoTime()
+                val items = applyItemRules(rows.map { it.toDomain() }, rules, popularityFor(id, ContentType.SERIES, rules))
+                CopyPicker.onePerTitle(items, rules, keyOf = storedKeys(rows.associate { it.seriesId to it.titleKey })) { it.posterUrl != null }.map { it.renamed(rules) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} series in ${JbosLog.msSince(start)} ms") }
+            }.flowOn(Dispatchers.Default)
         }
     }
 
@@ -666,7 +668,7 @@ class CatalogRepository(
         suspend fun keyAll(next: suspend () -> List<IdAndName>, save: suspend (Long, String) -> Unit) {
             while (true) {
                 val batch = next().ifEmpty { return }
-                val keys = withContext(Dispatchers.Default) { batch.map { it.id to TitleDedupe.key(it.name) } }
+                val keys = withContext(dev.jbos.data.Background.dispatcher) { batch.map { it.id to TitleDedupe.key(it.name) } }
                 db.withTransaction { keys.forEach { (rowId, key) -> save(rowId, key) } }
                 keyed += batch.size
                 delay(KEY_PAUSE_MS)
@@ -784,6 +786,13 @@ class CatalogRepository(
 
     // ---- Helpers ----
 
+    /**
+     * Title keys stored at sync ([TitleDedupe.key] of each row's name), by id, for
+     * [CopyPicker.onePerTitle]; rows synced before keys were stored work theirs out.
+     */
+    private fun storedKeys(byId: Map<Long, String>): (dev.jbos.domain.CatalogItem) -> String =
+        { item -> byId[item.id]?.takeIf { it.isNotEmpty() } ?: TitleDedupe.key(item.name) }
+
     private fun clean(name: String, rules: CatalogRules): String =
         if (rules.renameRules.isEmpty()) name else NameCleaner.clean(name, rules.renameRules)
 
@@ -869,7 +878,7 @@ class CatalogRepository(
         val id = accounts.currentCredentials().accountId
         if (settings.providerCategories(id).first()) return
         listOf(ContentType.LIVE, ContentType.SERIES, ContentType.MOVIE).forEach { type ->
-            withContext(Dispatchers.Default) {
+            withContext(dev.jbos.data.Background.dispatcher) {
                 val cats = providerCategoriesOf(id, type).first()
                 genreIndexFor(id, type, cats)
                 if (type == ContentType.MOVIE) filmGenreIndex(id, cats)
@@ -908,7 +917,7 @@ class CatalogRepository(
 
     private val filmIndexes = HashMap<String, FilmGenreIndex>()
     private val filmIndexLock = Mutex()
-    private val filmIndexScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    private val filmIndexScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + dev.jbos.data.Background.dispatcher)
     @Volatile private var filmRebuild: kotlinx.coroutines.Job? = null
     /** Counts finished background rebuilds, so open genre lists load again from the new index. */
     private val filmIndexBuilds = kotlinx.coroutines.flow.MutableStateFlow(0)
@@ -1050,7 +1059,7 @@ class CatalogRepository(
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
                 val sorted = if (recent) items else Sorting.sort(items, r.sortOrder, popularityFor(id, ContentType.MOVIE, r))
-                CopyPicker.onePerTitle(sorted, r, picks) { it.posterUrl != null }.map { it.renamed(r) }
+                CopyPicker.onePerTitle(sorted, r, picks, storedKeys(rows.associate { it.streamId to it.titleKey })) { it.posterUrl != null }.map { it.renamed(r) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre movies in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
 
@@ -1073,7 +1082,7 @@ class CatalogRepository(
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
                 val sorted = if (recent) items else Sorting.sort(items, r.sortOrder, popularityFor(id, ContentType.SERIES, r))
-                CopyPicker.onePerTitle(sorted, r) { it.posterUrl != null }.map { it.renamed(r) }
+                CopyPicker.onePerTitle(sorted, r, keyOf = storedKeys(rows.associate { it.seriesId to it.titleKey })) { it.posterUrl != null }.map { it.renamed(r) }
                     .also { JbosLog.i(TAG, "Loaded ${it.size} genre series in ${JbosLog.msSince(start)} ms") }
             }.flowOn(Dispatchers.Default)
 

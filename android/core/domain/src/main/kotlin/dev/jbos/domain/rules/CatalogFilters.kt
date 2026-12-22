@@ -247,9 +247,9 @@ object TitleDedupe {
      * One item per title, at the position of the title's first copy; [pick] chooses which copy
      * stands for the group.
      */
-    fun <T : CatalogItem> group(items: List<T>, pick: (List<T>) -> T): List<T> {
+    fun <T : CatalogItem> group(items: List<T>, keyOf: (T) -> String = { key(it.name) }, pick: (List<T>) -> T): List<T> {
         val groups = LinkedHashMap<String, MutableList<T>>()
-        items.forEach { groups.getOrPut(key(it.name)) { mutableListOf() }.add(it) }
+        items.forEach { groups.getOrPut(keyOf(it)) { mutableListOf() }.add(it) }
         return groups.values.map { if (it.size == 1) it[0] else pick(it) }
     }
 
@@ -327,6 +327,8 @@ object CopyPicker {
         items: List<T>,
         rules: CatalogRules,
         picks: Set<Long> = emptySet(),
+        /** Each item's [TitleDedupe.key]: pass the one stored at sync when there is one, as working it out is slow on a Stick. */
+        keyOf: (T) -> String = { TitleDedupe.key(it.name) },
         hasPoster: (T) -> Boolean = { true },
-    ): List<T> = TitleDedupe.group(items.filterNot { isLanguageHidden(it.name, rules) }) { best(it, rules, picks, hasPoster) }
+    ): List<T> = TitleDedupe.group(items.filterNot { isLanguageHidden(it.name, rules) }, keyOf) { best(it, rules, picks, hasPoster) }
 }
