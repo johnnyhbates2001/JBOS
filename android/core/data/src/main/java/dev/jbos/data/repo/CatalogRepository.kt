@@ -1040,6 +1040,7 @@ class CatalogRepository(
         ) { cats, r, picks, _ -> Triple(cats, r, picks) }
             .mapLatest { (cats, r, picks) ->
                 val start = System.nanoTime()
+                var tIndex = 0L
                 val recent = Genre.isRecent(categoryId)
                 val rows = if (recent) {
                     val visible = cats.mapTo(HashSet()) { it.id }
@@ -1052,15 +1053,20 @@ class CatalogRepository(
                         // The genre's films, worked out ahead of time (filmGenreIndex): a lookup by id.
                         // Most popular first when sorting by it, so the cap keeps the popular ones.
                         val index = filmGenreIndex(id, cats)
+                        tIndex = JbosLog.msSince(start)
                         val ids = (if (r.sortOrder == SortOrder.POPULAR) index.popular[genre] else index.newest[genre]) ?: LongArray(0)
                         val order = HashMap<Long, Int>(ids.size * 2).apply { ids.forEachIndexed { i, s -> put(s, i) } }
                         ids.toList().chunked(SQL_CHUNK).flatMap { db.vodStreamDao().getByIds(id, it) }.sortedBy { order[it.streamId] }
                     }
                 }
+                val tRows = JbosLog.msSince(start)
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
                 val sorted = if (recent) items else Sorting.sort(items, r.sortOrder, popularityFor(id, ContentType.MOVIE, r))
-                CopyPicker.onePerTitle(sorted, r, picks, storedKeys(rows.associate { it.streamId to it.titleKey })) { it.posterUrl != null }.map { it.renamed(r) }
-                    .also { JbosLog.i(TAG, "Loaded ${it.size} genre movies in ${JbosLog.msSince(start)} ms") }
+                val tSort = JbosLog.msSince(start)
+                val picked = CopyPicker.onePerTitle(sorted, r, picks, storedKeys(rows.associate { it.streamId to it.titleKey })) { it.posterUrl != null }
+                val tPick = JbosLog.msSince(start)
+                picked.map { it.renamed(r) }
+                    .also { JbosLog.i(TAG, "Loaded ${it.size} genre movies in ${JbosLog.msSince(start)} ms (index $tIndex, rows $tRows, sort $tSort, pick $tPick, renames ${r.renameRules.size})") }
             }.flowOn(Dispatchers.Default)
 
     private fun genreSeries(id: String, categoryId: String): Flow<List<Series>> =

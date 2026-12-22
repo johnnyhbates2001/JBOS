@@ -51,4 +51,33 @@ class TitleDedupeTest {
         val grouped = TitleDedupe.group(items) { copies -> copies.last() }
         assertEquals(listOf(3L, 2L), grouped.map { it.id })
     }
+
+    private data class Film(override val id: Long, override val name: String) : CatalogItem {
+        override val addedEpochSec: Long? = null
+        override val rating: Double? = null
+        override val year: Int? = null
+        override val providerOrder: Int = id.toInt()
+    }
+
+    @Test fun aCopyWithoutItsYear_joinsTheOnlyDatedOne() {
+        val items = listOf(
+            Film(1, "XX - Summer Swap (2006)"),
+            Film(2, "YY - Night Train"),
+            Film(3, "ZZ - Summer Swap"),
+            Film(4, "QQ - Summer Swap  (2006)"),
+        )
+        val grouped = TitleDedupe.group(items) { copies -> copies.first() }
+        assertEquals(listOf(1L, 2L), grouped.map { it.id })
+        // Wherever the undated copy comes first, the title keeps that place.
+        val undatedFirst = TitleDedupe.group(listOf(Film(3, "ZZ - Summer Swap"), Film(2, "YY - Night Train"), Film(1, "XX - Summer Swap (2006)"))) { it.last() }
+        assertEquals(listOf(1L, 2L), undatedFirst.map { it.id })
+    }
+
+    @Test fun anUndatedCopy_staysApart_whenTheTitleHasTwoYears_orItsYearIsPartOfTheTitle() {
+        val twoYears = listOf(Film(1, "XX - The Gremlin (2000)"), Film(2, "XX - The Gremlin (2018)"), Film(3, "YY - The Gremlin"))
+        assertEquals(listOf(1L, 2L, 3L), TitleDedupe.group(twoYears) { it.first() }.map { it.id })
+        // "Runner 2049" is not a dated "Runner".
+        val inTitle = listOf(Film(1, "XX - Runner 2049"), Film(2, "YY - Runner"))
+        assertEquals(listOf(1L, 2L), TitleDedupe.group(inTitle) { it.first() }.map { it.id })
+    }
 }
