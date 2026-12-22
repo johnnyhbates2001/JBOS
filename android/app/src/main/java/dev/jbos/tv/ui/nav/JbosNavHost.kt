@@ -155,12 +155,10 @@ private fun JbosNavGraph(container: AppContainer) {
         }
         composable<SearchRoute> { entry ->
             val focus = rememberEntryFocus()
-            // Focus the search box once it is laid out.
-            LaunchedEffect(Unit) {
-                repeat(10) { if (focus.tryFocus()) return@LaunchedEffect else withFrameNanos { } }
-            }
             SearchScreen(
                 entry = focus,
+                // The box on opening; the result opened last on coming back from it.
+                focusBoxOnOpen = true,
                 scope = entry.toRoute<SearchRoute>().type.takeIf { it != SearchRoute.SPORT }?.let { ContentType.valueOf(it) },
                 sport = entry.toRoute<SearchRoute>().type == SearchRoute.SPORT,
                 onPlayChannel = { channel -> nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },

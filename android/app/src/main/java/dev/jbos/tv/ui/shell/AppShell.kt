@@ -287,6 +287,8 @@ private fun SectionContent(
             onPlayChannel = { channel -> onPlay(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
             onOpenMovie = onOpenMovie,
             onOpenSeries = { onOpenSeries(it.id) },
+            beforeLeave = ctx.beforeLeave,
+            onFocusRestored = ctx.onFocusRestored,
         )
         Section.SETTINGS -> SettingsScreen(
             entry = ctx.entry,
@@ -294,6 +296,7 @@ private fun SectionContent(
             onResync = onResync,
             onManageCategories = { ctx.beforeLeave(); onManageCategories(it) },
             onSignedOut = onSignedOut,
+            onFocusRestored = ctx.onFocusRestored,
         )
     }
 }

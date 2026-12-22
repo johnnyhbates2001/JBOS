@@ -30,6 +30,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.saveable.rememberSaveable
+import dev.jbos.tv.ui.common.rememberMoved
+import dev.jbos.tv.ui.common.trackMoves
+import dev.jbos.tv.ui.common.tryRequestFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -126,6 +134,11 @@ fun SeriesDetailScreen(
     val seasonMemory = rememberFocusMemory()
     val episodeMemory = rememberFocusMemory()
     val episodeEntry = rememberEntryFocus()
+    // Once the viewer moves, a late change of the Play button's label mustn't pull focus back to it.
+    val moved = rememberMoved()
+    // Back from an episode started in the list: focus goes back to that episode, not Play.
+    var playedFromList by rememberSaveable { mutableStateOf(false) }
+    val returningToEpisode = remember { playedFromList }
     BackHandler(onBack = onBack)
 
     val series = state.series
@@ -141,12 +154,20 @@ fun SeriesDetailScreen(
     }
 
     val target = details?.let { vm.playTarget(it, progress) }
-    InitialFocus(playFocus, key = target?.label)
+    InitialFocus(playFocus, key = target?.label, enabled = !moved.value && !returningToEpisode)
+    if (returningToEpisode) {
+        LaunchedEffect(Unit) {
+            var back = false
+            repeat(20) { if (!back) { withFrameNanos { }; back = episodeMemory.entry.tryFocus() } }
+            playedFromList = false
+            if (back) moved.value = true else playFocus.tryRequestFocus()
+        }
+    }
 
     val title = DisplayTitle.of(series.name)
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().trackMoves(moved)) {
         DetailArt(
             backdropUrl = extras.backdropUrl ?: details?.backdropUrl,
             posterUrl = series.posterUrl,
@@ -189,7 +210,7 @@ fun SeriesDetailScreen(
                             target.label,
                             icon = JbosIcons.Play,
                             primary = true,
-                            onClick = { onPlay(target.episode, target.startPositionMs, series) },
+                            onClick = { playedFromList = false; onPlay(target.episode, target.startPositionMs, series) },
                             modifier = Modifier.focusRequester(playFocus),
                         )
                     } else if (state.error != null) {
@@ -313,7 +334,7 @@ fun SeriesDetailScreen(
                             watched = watched,
                             progress = resume?.fraction,
                             timeLeft = resume?.let { Format.timeLeft(it.positionMs, it.durationMs) },
-                            onClick = { onPlay(episode, resume?.positionMs ?: 0L, series) },
+                            onClick = { playedFromList = true; onPlay(episode, resume?.positionMs ?: 0L, series) },
                             onLongClick = toggleWatched,
                             modifier = Modifier
                                 .onMenuKey(toggleWatched)

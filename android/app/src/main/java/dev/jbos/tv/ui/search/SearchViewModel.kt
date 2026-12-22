@@ -49,6 +49,9 @@ class SearchViewModel(
     /** Search only sport replays and teams (from the Sport section). */
     private val sport: Boolean = false,
 ) : ViewModel() {
+    /** The result opened last ("m12", "s34", "c5"…), until focus has gone back to it. */
+    var lastOpened: String? = null
+
 
     /** Sport: the teams the profile follows (their keys). */
     val followedTeams: StateFlow<Set<String>> = (if (sport) repo.followedSportTeams() else kotlinx.coroutines.flow.flowOf(emptySet()))

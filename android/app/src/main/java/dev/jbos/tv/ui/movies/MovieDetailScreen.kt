@@ -38,6 +38,8 @@ import dev.jbos.tv.ui.common.ExpandablePlot
 import dev.jbos.tv.ui.common.stopLeft
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
+import dev.jbos.tv.ui.common.rememberMoved
+import dev.jbos.tv.ui.common.trackMoves
 import dev.jbos.tv.ui.common.LoadingState
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.MetaRow
@@ -87,6 +89,8 @@ fun MovieDetailScreen(
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     BackHandler(onBack = onBack)
+    // Once the viewer moves, the resume point arriving late mustn't pull focus back to Play.
+    val moved = rememberMoved()
 
     val movie = state.movie
     val details = state.details
@@ -101,12 +105,12 @@ fun MovieDetailScreen(
     }
 
     // Re-run when the resume point arrives: it swaps the Play button for Resume.
-    InitialFocus(playFocus, key = resumePoint != null)
+    InitialFocus(playFocus, key = resumePoint != null, enabled = !moved.value)
 
     val title = DisplayTitle.of(details?.title ?: movie.name)
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().trackMoves(moved)) {
         val screenHeight = maxHeight
         // The artwork stays put while the page scrolls, darkening as the rows come up.
         DetailArt(
