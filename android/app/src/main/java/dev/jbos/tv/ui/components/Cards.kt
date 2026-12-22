@@ -157,7 +157,7 @@ fun PosterCard(
                 color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+                modifier = Modifier.padding(top = 6.dp).captionDrop(p),
             )
         }
     }
@@ -201,10 +201,10 @@ fun LandscapeCard(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p),
         )
         if (subtitle != null) {
-            Text(subtitle, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.captionDrop(p))
         }
     }
 }
@@ -275,7 +275,7 @@ fun ChannelTile(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p),
         )
     }
 }
@@ -346,7 +346,7 @@ fun AppTile(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p).height(18.dp),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p).height(18.dp),
         )
     }
 }

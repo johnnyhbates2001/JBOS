@@ -11,7 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import dev.jbos.tv.ui.theme.FocusSpec
 import dev.jbos.tv.ui.theme.JbosMotion
 
@@ -68,3 +72,11 @@ fun Modifier.sheen(progress: Float): Modifier = drawWithContent {
         )
     }
 }
+
+/**
+ * Moves a card's caption down by [by] × [progress] as the card grows. It only moves where the
+ * caption is drawn: the card's size, and so the height of its row or grid line, never changes, and
+ * the rows below don't jump while focus moves.
+ */
+fun Modifier.captionDrop(progress: Float, by: Dp = 6.dp): Modifier =
+    offset { IntOffset(0, (by.toPx() * progress).roundToInt()) }

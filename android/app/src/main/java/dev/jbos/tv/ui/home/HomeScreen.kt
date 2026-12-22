@@ -22,7 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -201,7 +202,10 @@ fun HomeScreen(
             message = "Films you start, channels you watch and your favourites will gather here. Pick Live, Movies or Series to begin.",
         )
     }
-    val current = vm.lastFocusedKey?.takeIf { it in keys } ?: keys.first()
+    // The item focus returns to. Read only inside each item (through derivedStateOf), so a focus
+    // move recomposes the two items whose flag changed, not the whole page.
+    val keysNow = rememberUpdatedState(keys)
+    val current = remember { derivedStateOf { vm.lastFocusedKey?.takeIf { it in keysNow.value } ?: keysNow.value.firstOrNull() } }
     val restoreEntry = rememberEntryFocus()
     // Entering a row for the first time lands on its first card, not the geometrically nearest.
     val rowFirst = remember { mutableMapOf<String, EntryFocus>() }
@@ -217,8 +221,10 @@ fun HomeScreen(
                 onFocus()
             }
         }
-        .entryFocus(entry, active = key == current)
-        .entryFocus(restoreEntry, active = key == current)
+        .let { m ->
+            val isCurrent by remember(key) { derivedStateOf { current.value == key } }
+            m.entryFocus(entry, active = isCurrent).entryFocus(restoreEntry, active = isCurrent)
+        }
 
     val leave: () -> Unit = {
         beforeLeave()
@@ -243,7 +249,7 @@ fun HomeScreen(
     }
 
     val scroll = rememberScrollState()
-    val rowTops = remember { mutableStateMapOf<String, Int>() }
+    val rowTops = remember { mutableMapOf<String, Int>() } // read only in callbacks: no snapshot writes per layout
     // The banner and the row just below it share the first screen; later rows scroll to the top.
     val firstRow = layout.visible.firstOrNull { rowKeys(it).isNotEmpty() }?.key
     fun Modifier.homeRow(id: String): Modifier = this

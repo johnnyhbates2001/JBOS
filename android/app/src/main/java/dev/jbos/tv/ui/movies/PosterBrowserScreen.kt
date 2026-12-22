@@ -3,6 +3,7 @@ package dev.jbos.tv.ui.movies
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.common.Isolated
 import dev.jbos.tv.ui.common.PosterGridSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -250,6 +252,8 @@ fun PosterBrowserScreen(
                         Column(Modifier.fillMaxSize()) {
                         // The header: the focused poster's name and facts (posters carry no labels), else
                         // the category. Sort and Search on the right: Up from the top row of posters.
+                        // Its own recompose scope: it follows focus, and the rest of the screen needn't.
+                        Isolated {
                         Row(
                             Modifier.fillMaxWidth().padding(top = 12.dp, start = 8.dp, end = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -286,6 +290,7 @@ fun PosterBrowserScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
+                        }
                         }
                         LazyVerticalGrid(
                             state = gridState,
@@ -362,8 +367,11 @@ fun PosterBrowserScreen(
                                         }
                                         .rememberedFocus(posterMemory, movie.id)
                                         .entryFocus(firstPosterEntry, active = index == 0)
-                                        .entryFocus(entry, active = vm.focusInGrid && movie.id == vm.lastFocusedId)
-                                        .entryFocus(restoreEntry, active = movie.id == vm.lastFocusedId),
+                                        .let { m ->
+                                            // derivedStateOf: a move recomposes the two posters whose flag changed, not every one on screen.
+                                            val isLast by remember(movie.id) { derivedStateOf { movie.id == vm.lastFocusedId } }
+                                            m.entryFocus(entry, active = isLast && vm.focusInGrid).entryFocus(restoreEntry, active = isLast)
+                                        },
                                 )
                             }
                         }

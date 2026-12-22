@@ -49,6 +49,7 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Episode
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.captionDrop
 import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.common.DetailSkeleton
 import dev.jbos.tv.ui.common.CastRow
@@ -392,15 +393,15 @@ private fun EpisodeCard(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp + 4.dp * p),
+            modifier = Modifier.padding(top = 8.dp).captionDrop(p, 4.dp),
         )
         val sub = listOfNotNull(
             timeLeft ?: episode.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
             if (watched && progress == null) "Watched" else null,
         ).joinToString("  ·  ")
-        if (sub.isNotEmpty()) Text(sub, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1)
+        if (sub.isNotEmpty()) Text(sub, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, modifier = Modifier.captionDrop(p, 4.dp))
         episode.plot?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).captionDrop(p, 4.dp))
         }
     }
 }
