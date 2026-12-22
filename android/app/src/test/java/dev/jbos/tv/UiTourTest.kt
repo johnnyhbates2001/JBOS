@@ -24,6 +24,10 @@ import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.series.SeriesDetailScreen
 import dev.jbos.tv.ui.shell.Section
 import dev.jbos.tv.ui.theme.JbosTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -124,6 +128,31 @@ class UiTourTest {
         compose.onNode(hasSetTextAction()).performTextReplacement("harbour")
         settle(3_000)
         compose.screenshot("tour_5_search")
+    }
+
+    @Test fun nextEpisodePopUp() {
+        compose.setContent {
+            JbosTheme {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.fillMaxSize().background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF2B4A5C), androidx.compose.ui.graphics.Color(0xFF0E1418))),
+                    ),
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(48.dp),
+                    ) {
+                        dev.jbos.tv.ui.player.NextUpCard(
+                            dev.jbos.tv.ui.player.NextUpUi(
+                                title = "What the Gulls Saw", secondsLeft = 7, code = "S1 E4",
+                                imageUrl = "http://img.jbos-test.invalid/still/104.png", showName = "Harbour Lights",
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        settle(2_000)
+        compose.screenshot("tour_7_next_episode")
     }
 
     @Test fun settings() {

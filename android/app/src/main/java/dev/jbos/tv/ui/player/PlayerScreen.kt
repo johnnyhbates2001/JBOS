@@ -6,6 +6,8 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -42,6 +44,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.em
+import coil3.compose.AsyncImage
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -1114,25 +1121,101 @@ private fun SkipPill(label: String) {
     }
 }
 
-/** Near the end of an episode: the next one, a countdown, and what OK / Back do. */
+/**
+ * Near the end of an episode: the next one with its picture, a countdown bar that empties until
+ * it plays, and what OK and Back do. It isn't focusable: OK plays now, Back keeps watching.
+ */
 @Composable
-private fun NextUpCard(nextUp: NextUpUi) {
-    Column(
+internal fun NextUpCard(nextUp: NextUpUi) {
+    val total = nextUp.countdownSecs.coerceAtLeast(1)
+    // The seconds tick once a second; the bar glides between them.
+    val left by animateFloatAsState(
+        targetValue = ((nextUp.secondsLeft - 1).coerceAtLeast(0).toFloat() / total),
+        animationSpec = tween(durationMillis = 1_000, easing = LinearEasing),
+        label = "nextUpCountdown",
+    )
+    Row(
         Modifier
-            .width(380.dp)
-            .background(JbosPalette.Panel.copy(alpha = 0.9f), JbosShapes.Panel)
+            .width(560.dp)
+            .background(JbosPalette.Panel.copy(alpha = 0.94f), JbosShapes.Panel)
             .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
-            .padding(20.dp),
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Next episode", style = JbosType.Meta, color = JbosPalette.Secondary)
-        Text(nextUp.title, style = JbosType.BodyStrong, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (nextUp.secondsLeft > 0) "Playing in ${nextUp.secondsLeft} s" else "Starting…",
-            style = JbosType.Headline,
-            color = JbosPalette.Text,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text("OK  Play now   ·   Back  Keep watching", style = JbosType.Body, color = JbosPalette.Secondary)
+        Box(
+            Modifier
+                .width(208.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(JbosPalette.PanelHigh),
+        ) {
+            if (nextUp.imageUrl != null) {
+                AsyncImage(
+                    model = nextUp.imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            // A play mark over the picture, and the countdown along its bottom edge.
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(44.dp)
+                    .background(JbosPalette.Base.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("▶", style = JbosType.BodyStrong, color = JbosPalette.Text)
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(JbosPalette.Base.copy(alpha = 0.6f)),
+            ) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(left.coerceIn(0f, 1f)).background(JbosPalette.Accent))
+            }
+        }
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (nextUp.secondsLeft > 0) "NEXT EPISODE IN ${nextUp.secondsLeft}" else "NEXT EPISODE",
+                style = JbosType.Meta.copy(letterSpacing = 0.12.em),
+                color = JbosPalette.Accent,
+            )
+            Spacer(Modifier.height(4.dp))
+            val sub = listOfNotNull(nextUp.code, nextUp.showName).joinToString("  ·  ")
+            if (sub.isNotEmpty()) {
+                Text(sub, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(nextUp.title, style = JbosType.Headline, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                KeyHint(
+                    if (nextUp.secondsLeft > 0) "Play now" else "Starting…",
+                    key = "OK",
+                    filled = true,
+                )
+                KeyHint("Keep watching", key = "Back", filled = false)
+            }
+        }
+    }
+}
+
+/** A pill naming what a remote key does here, e.g. "Play now · OK". Not focusable. */
+@Composable
+private fun KeyHint(label: String, key: String, filled: Boolean) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier
+            .then(if (filled) Modifier.background(JbosPalette.Focus, shape) else Modifier.background(JbosPalette.GlassFill, shape).border(1.dp, JbosPalette.GlassStroke, shape))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = if (filled) JbosPalette.OnFocus else JbosPalette.Text
+        Text(label, style = JbosType.BodyStrong, color = color, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        Text(key, style = JbosType.Meta, color = color.copy(alpha = 0.55f), maxLines = 1)
     }
 }
