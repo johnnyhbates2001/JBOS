@@ -37,6 +37,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.PhotoOver
 import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.components.ArtFallback
 import dev.jbos.tv.ui.theme.JbosPalette
@@ -152,13 +153,14 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
                 .aspectRatio(if (isLogo) 16f / 9f else 2f / 3f)
                 .clip(RoundedCornerShape(8.dp))
             Box(artModifier) {
-                if (!isLogo) ArtFallback(title, Modifier.fillMaxSize())
-                if (art != null) {
+                if (!isLogo) {
+                    PhotoOver(art) { ArtFallback(title, Modifier.fillMaxSize()) }
+                } else if (art != null) {
                     AsyncImage(
-                        model = if (isLogo) art else photoModel(art),
+                        model = art,
                         contentDescription = null,
-                        contentScale = if (isLogo) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().then(if (isLogo) Modifier.padding(10.dp) else Modifier),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(10.dp),
                     )
                 }
             }

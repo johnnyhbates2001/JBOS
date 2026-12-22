@@ -41,6 +41,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import coil3.compose.AsyncImagePainter
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,8 +64,11 @@ internal fun ArtCard(
     interaction: MutableInteractionSource,
     progress: State<Float>,
     modifier: Modifier,
+    /** False when [content] always covers the card (a photo or its fallback): the card colour under it is then not painted. */
+    filled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val container = if (filled) JbosPalette.PanelHigh else Color.Transparent
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -72,9 +77,9 @@ internal fun ArtCard(
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.PanelHigh,
+            containerColor = container,
             contentColor = JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.PanelHigh,
+            focusedContainerColor = container,
             focusedContentColor = JbosPalette.Text,
         ),
         border = ClickableSurfaceDefaults.border(
@@ -87,6 +92,40 @@ internal fun ArtCard(
         Box(Modifier.fillMaxSize().sheen(progress)) { content() }
     }
 }
+
+/**
+ * A photo ([url], cropped to fill) over [fallback], which stops being drawn once the photo covers
+ * it: right away from the memory cache, after the fade-in otherwise. Drawing both on every frame
+ * cost the Stick's GPU several screens of fill in a full grid, and a gradient texture per title.
+ */
+@Composable
+fun PhotoOver(url: String?, modifier: Modifier = Modifier.fillMaxSize(), contentDescription: String? = null, fallback: @Composable () -> Unit) {
+    var covered by remember(url) { mutableStateOf(false) }
+    var fadedIn by remember(url) { mutableStateOf<Boolean?>(null) } // null until it loads; true once it has
+    LaunchedEffect(fadedIn) {
+        if (fadedIn == false) delay(PHOTO_FADE_MS)
+        if (fadedIn != null) covered = true
+    }
+    if (!covered) fallback()
+    if (url != null) {
+        AsyncImage(
+            model = photoModel(url),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+            onState = { state ->
+                when (state) {
+                    // From memory there is no fade (Coil only fades what it had to fetch or decode).
+                    is AsyncImagePainter.State.Success -> fadedIn = state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
+                    else -> { fadedIn = null; covered = false }
+                }
+            },
+        )
+    }
+}
+
+/** Coil's fade-in (its default, 200 ms), with a frame or two to spare. */
+private const val PHOTO_FADE_MS = 250L
 
 /**
  * Drawn in the card until (or if never) the artwork loads: a gradient of the title's own colours
@@ -143,11 +182,8 @@ fun PosterCard(
     val shown = remember(title) { DisplayTitle.of(title) }
     val year = remember(title) { DisplayTitle.year(title) }
     Column(modifier.zIndex(if (focused) 1f else 0f).then(if (width != null) Modifier.width(width) else Modifier)) {
-        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-            ArtFallback(shown, year = year)
-            if (imageUrl != null) {
-                AsyncImage(model = photoModel(imageUrl), contentDescription = shown, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f), filled = false) {
+            PhotoOver(imageUrl, contentDescription = shown) { ArtFallback(shown, year = year) }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
             badges()
         }
@@ -184,14 +220,11 @@ fun LandscapeCard(
     val p = focusProgress(focused)
     val shown = remember(title, isLogo) { if (isLogo) title else DisplayTitle.of(title) }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f), filled = isLogo) {
             if (isLogo) {
                 ChannelLogo(title, imageUrl, Modifier.align(Alignment.Center).fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp))
             } else {
-                ArtFallback(shown)
-                if (imageUrl != null) {
-                    AsyncImage(model = photoModel(imageUrl), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+                PhotoOver(imageUrl) { ArtFallback(shown) }
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
