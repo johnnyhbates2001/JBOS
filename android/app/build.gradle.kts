@@ -80,6 +80,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
+        // Release code under JBOS Test's name and debug key: installs over JBOS Test (keeping its login
+        // and catalog) so performance can be measured and driven on the TV without touching JBOS.
+        // ./gradlew deployBench
+        create("bench") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            resValue("string", "app_name", "JBOS Test")
+            buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + localProps.getProperty("trakt.dev.clientId", "").trim() + "\"")
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {
@@ -185,4 +196,12 @@ tasks.register<CompileOnDeviceTask>("deployRelease") {
     dependsOn("installRelease")
     adb.set(androidComponents.sdkComponents.adb)
     applicationId.set(android.defaultConfig.applicationId)
+}
+
+tasks.register<CompileOnDeviceTask>("deployBench") {
+    group = "install"
+    description = "Installs the bench build (release code as JBOS Test) and pre-compiles it."
+    dependsOn("installBench")
+    adb.set(androidComponents.sdkComponents.adb)
+    applicationId.set(android.defaultConfig.applicationId + ".debug")
 }
