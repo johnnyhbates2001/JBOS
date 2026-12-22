@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -154,7 +155,13 @@ fun PosterBrowserScreen(
 
     // While the grid is loading or empty there is nothing to move to. Without this, Right falls
     // through to Android's own focus search, which jumps to the tab bar.
-    val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && it.items.isNotEmpty() }
+    // For you holds the Watchlist as a row above its picks.
+    val forYou = !sport && selectedId == Category.FOR_YOU_ID
+    val watchlistState by vm.watchlist.collectAsStateWithLifecycle()
+    val watchlist = if (forYou) watchlistState.orEmpty() else emptyList()
+    val watchlistMemory = rememberFocusMemory()
+    val firstWatchlistEntry = rememberEntryFocus()
+    val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && (it.items.isNotEmpty() || watchlist.isNotEmpty()) }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
     val posterMemory = rememberFocusMemory(selectedId, sortOrder)
     // In the posters, the categories fold away and the grid takes the room: more per row.
@@ -203,7 +210,10 @@ fun PosterBrowserScreen(
                             .focusProperties {
                                 right = when {
                                     !canEnterGrid -> FocusRequester.Cancel
+                                    vm.focusInWatchlist && watchlistMemory.entry.attached -> watchlistMemory.entry.requester
                                     posterMemory.entry.attached -> posterMemory.entry.requester
+                                    // For you: the Watchlist first, it is on top.
+                                    firstWatchlistEntry.attached -> firstWatchlistEntry.requester
                                     else -> firstPosterEntry.orDefault()
                                 }
                             }
@@ -222,12 +232,8 @@ fun PosterBrowserScreen(
                 val list = movieList
                 when {
                     list == null || list.categoryId != selectedId -> PosterGridSkeleton(columns)
-                    list.items.isEmpty() && list.categoryId == Category.FAVORITES_ID -> MessageState(
-                        title = "No favourite $noun yet",
-                        message = "Hold Select (or press ≡ Menu) on a poster to add it here.",
-                    )
                     list.items.isEmpty() && sport -> MessageState(title = "No replays here now", message = "Replays come and go as your provider adds and removes them.")
-                    list.items.isEmpty() -> MessageState(title = "No $noun in this category", message = null)
+                    list.items.isEmpty() && !forYou -> MessageState(title = "No $noun in this category", message = null)
                     else -> {
                         LaunchedEffect(list) {
                             if (vm.scrollToTop) {
@@ -239,9 +245,15 @@ fun PosterBrowserScreen(
                             if (!restoreFocus) return@LaunchedEffect
                             var restored = false
                             val index = list.items.indexOfFirst { it.id == vm.lastFocusedId }
-                            if (index >= 0) {
-                                val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == index }
-                                if (!visible) gridState.scrollToItem(index)
+                            if (vm.focusInWatchlist && watchlist.any { it.id == vm.lastFocusedId }) {
+                                // The Watchlist row is the grid's first item.
+                                if (gridState.firstVisibleItemIndex > 0) gridState.scrollToItem(0)
+                                repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
+                            } else if (index >= 0) {
+                                // For you: the Watchlist row comes first in the grid.
+                                val at = index + if (forYou) 1 else 0
+                                val visible = gridState.layoutInfo.visibleItemsInfo.any { it.index == at }
+                                if (!visible) gridState.scrollToItem(at)
                                 // Wait until the item is laid out and its requester attached.
                                 repeat(5) { if (!restored) { withFrameNanos { }; restored = restoreEntry.tryFocus() } }
                             }
@@ -259,7 +271,7 @@ fun PosterBrowserScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val item = focusedItem?.takeIf { f -> inGrid && list.items.any { it.id == f.id } }
+                            val item = focusedItem?.takeIf { f -> inGrid && (list.items.any { it.id == f.id } || watchlist.any { it.id == f.id }) }
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     item?.let { DisplayTitle.of(it.name) } ?: cats.firstOrNull { it.id == selectedId }?.name.orEmpty(),
@@ -301,34 +313,79 @@ fun PosterBrowserScreen(
                             horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
                             verticalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
                         ) {
-                            itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
-                                val removeFavorite = {
-                                    if (list.categoryId == Category.FAVORITES_ID) {
-                                        // The poster is about to disappear: move focus off it first.
-                                        when {
-                                            index < list.items.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
-                                            index > 0 -> focusManager.moveFocus(FocusDirection.Left)
-                                            else -> categoryEntry.tryFocus()
-                                        }
-                                    }
-                                    val added = vm.toggleFavorite(movie)
-                                    toast.show(if (added) "★ Added ${movie.name} to Favourites" else "Removed ${movie.name} from Favourites", undo = if (added) null else vm::undoFavoriteRemoval)
+                            if (forYou) {
+                                item(key = "watchlist", span = { GridItemSpan(maxLineSpan) }, contentType = "watchlist") {
+                                    WatchlistRow(
+                                        items = watchlist,
+                                        noun = noun,
+                                        columns = columns,
+                                        movingId = movingId,
+                                        progress = progress,
+                                        newEpisodeIds = newEpisodeIds,
+                                        memory = watchlistMemory,
+                                        firstEntry = firstWatchlistEntry,
+                                        isLast = { id -> vm.focusInWatchlist && id == vm.lastFocusedId },
+                                        entry = entry,
+                                        restoreEntry = restoreEntry,
+                                        upTarget = headerFocus,
+                                        leftTarget = { categoryEntry.orDefault() },
+                                        // Down into the picks, on the one focused last, else the first.
+                                        downTarget = { if (posterMemory.entry.attached) posterMemory.entry.requester else firstPosterEntry.orDefault() },
+                                        onOpen = onOpen,
+                                        onFocused = { item ->
+                                            vm.lastFocusedId = item.id
+                                            vm.focusInGrid = true
+                                            vm.focusInWatchlist = true
+                                            focusedItem = item
+                                            setBackdrop(item.posterUrl)
+                                        },
+                                        onMenu = { item, index ->
+                                            favouriteMenu = item to {
+                                                // The poster is about to disappear: move focus off it first.
+                                                when {
+                                                    index < watchlist.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                                    index > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                                    list.items.isNotEmpty() -> firstPosterEntry.tryFocus()
+                                                    else -> categoryEntry.tryFocus()
+                                                }
+                                                vm.toggleFavorite(item)
+                                                toast.show("Removed ${DisplayTitle.of(item.name)} from your Watchlist", undo = vm::undoFavoriteRemoval)
+                                            }
+                                        },
+                                        onMove = { item, delta -> vm.moveFavorite(item, delta, watchlist) },
+                                        onPlaced = { item ->
+                                            movingId = null
+                                            toast.show("Placed ${DisplayTitle.of(item.name)}")
+                                        },
+                                    )
                                 }
-                                // In Favourites, holding OK offers Move or Remove; elsewhere it adds or removes.
+                                if (list.items.isEmpty()) item(key = "no-picks", span = { GridItemSpan(maxLineSpan) }, contentType = "message") {
+                                    Text(
+                                        "Picks for you appear here once Trakt is connected (Settings → Trakt).",
+                                        style = JbosType.Body,
+                                        color = JbosPalette.Secondary,
+                                        modifier = Modifier.padding(top = 24.dp),
+                                    )
+                                }
+                            }
+                            itemsIndexed(list.items, key = { _, m -> m.id }) { index, movie ->
+                                // Holding OK adds the poster to the Watchlist, or takes it off.
                                 val toggleFavorite: () -> Unit = {
                                     if (sport) scope.launch {
                                         val teams = vm.teamsOf(movie)
                                         if (teams.isEmpty()) toast.show("This one isn't a match between two teams")
                                         else teamMenu = movie to teams
                                     }
-                                    else if (list.categoryId == Category.FAVORITES_ID) favouriteMenu = movie to removeFavorite else removeFavorite()
+                                    else {
+                                        val added = vm.toggleFavorite(movie)
+                                        val title = DisplayTitle.of(movie.name)
+                                        toast.show(if (added) "Added $title to your Watchlist" else "Removed $title from your Watchlist", undo = if (added) null else vm::undoFavoriteRemoval)
+                                    }
                                 }
-                                val moving = movingId == movie.id
                                 PosterTile(
                                     movie = movie,
                                     isFavorite = !sport && movie.id in favoriteIds,
                                     newEpisodes = movie.id in newEpisodeIds,
-                                    moving = moving,
                                     progress = progress[movie.id],
                                     onClick = { onOpen(movie) },
                                     onLongClick = toggleFavorite,
@@ -336,31 +393,15 @@ fun PosterBrowserScreen(
                                     modifier = Modifier
                                         // Left from the first column opens the folded categories, on the selected one.
                                         .then(if (index % columns == 0) Modifier.focusProperties { left = categoryEntry.orDefault() } else Modifier)
-                                        .then(if (index < columns) Modifier.focusProperties { up = headerFocus } else Modifier)
+                                        // Up from the top row: the Watchlist above (For you), else Sort and Search.
+                                        .then(if (index < columns) Modifier.focusProperties { up = if (watchlist.isNotEmpty()) (if (watchlistMemory.entry.attached) watchlistMemory.entry.requester else firstWatchlistEntry.orDefault()) else headerFocus } else Modifier)
                                         // Right stops at the end of a row, rather than jumping up to Sort and Search.
                                         .then(if (index % columns == columns - 1 || index == list.items.lastIndex) Modifier.focusProperties { right = FocusRequester.Cancel } else Modifier)
-                                        .onPreviewKeyEvent { event ->
-                                            if (!moving) return@onPreviewKeyEvent false
-                                            // Moving a favourite: arrows move it (Up/Down by a row), OK or Back places it.
-                                            val down = event.type == KeyEventType.KeyDown
-                                            val delta = when (event.key) {
-                                                Key.DirectionLeft -> -1
-                                                Key.DirectionRight -> 1
-                                                Key.DirectionUp -> -columns
-                                                Key.DirectionDown -> columns
-                                                else -> 0
-                                            }
-                                            if (delta != 0) { if (down) vm.moveFavorite(movie, delta, list.items); return@onPreviewKeyEvent true }
-                                            if (event.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Back) && !down) {
-                                                movingId = null
-                                                toast.show("Placed ${DisplayTitle.of(movie.name)}")
-                                            }
-                                            true
-                                        }
                                         .onFocusChanged {
                                             if (it.hasFocus) {
                                                 vm.lastFocusedId = movie.id
                                                 vm.focusInGrid = true
+                                                vm.focusInWatchlist = false
                                                 focusedItem = movie
                                                 setBackdrop(movie.posterUrl)
                                             }
@@ -370,7 +411,7 @@ fun PosterBrowserScreen(
                                         .let { m ->
                                             // derivedStateOf: a move recomposes the two posters whose flag changed, not every one on screen.
                                             val isLast by remember(movie.id) { derivedStateOf { movie.id == vm.lastFocusedId } }
-                                            m.entryFocus(entry, active = isLast && vm.focusInGrid).entryFocus(restoreEntry, active = isLast)
+                                            m.entryFocus(entry, active = isLast && vm.focusInGrid && !vm.focusInWatchlist).entryFocus(restoreEntry, active = isLast && !vm.focusInWatchlist)
                                         },
                                 )
                             }
@@ -414,7 +455,7 @@ fun PosterBrowserScreen(
     }
     favouriteMenu?.let { (item, remove) ->
         FavouriteMenu(
-            name = item.name,
+            name = DisplayTitle.of(item.name),
             onMove = {
                 favouriteMenu = null
                 movingId = item.id
@@ -498,7 +539,7 @@ internal fun PosterTile(
             Text("↕", style = JbosType.BodyStrong, color = JbosPalette.Text)
         }
         if (isFavorite) Badge(Modifier.align(Alignment.TopEnd)) {
-            Icon(JbosIcons.Star, contentDescription = "Favourite", tint = JbosPalette.Text, modifier = Modifier.size(14.dp))
+            Icon(JbosIcons.Bookmark, contentDescription = "On your Watchlist", tint = JbosPalette.Text, modifier = Modifier.size(14.dp))
         }
     }
 }

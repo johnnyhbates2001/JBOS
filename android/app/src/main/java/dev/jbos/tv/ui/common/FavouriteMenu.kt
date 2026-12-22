@@ -22,7 +22,7 @@ import androidx.tv.material3.Text
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.theme.JbosPalette
 
-/** Hold OK (or ☰) on a favourite, inside Favourites: move it, or take it off the list. */
+/** Hold OK (or ☰) on a poster in the Watchlist: move it, or take it off the list. */
 @Composable
 fun FavouriteMenu(name: String, onMove: () -> Unit, onRemove: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
@@ -30,15 +30,15 @@ fun FavouriteMenu(name: String, onMove: () -> Unit, onRemove: () -> Unit, onDism
         InitialFocus(moveFocus, key = name)
         Column(
             Modifier
-                .widthIn(min = 360.dp, max = 560.dp)
+                .widthIn(min = 360.dp, max = 760.dp)
                 .background(JbosPalette.Panel, RoundedCornerShape(16.dp))
                 .padding(24.dp),
         ) {
             Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                JbosButton("↕  Move", onClick = onMove, modifier = Modifier.focusRequester(moveFocus))
-                JbosButton("Remove from Favourites", onClick = onRemove)
+                JbosButton("↔  Move", onClick = onMove, modifier = Modifier.focusRequester(moveFocus))
+                JbosButton("Remove from Watchlist", onClick = onRemove)
                 JbosButton("Cancel", onClick = onDismiss)
             }
         }

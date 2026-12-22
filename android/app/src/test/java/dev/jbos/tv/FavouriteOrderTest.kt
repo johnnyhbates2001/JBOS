@@ -100,18 +100,19 @@ class FavouriteOrderTest {
         check(compose.waitFor(3_000) { favouriteIds() == listOf(1001L, 1002L, 1003L) }) // back in the middle
     }
 
-    @Test fun movies_holdOnAFavourite_movesIt() {
+    @Test fun movies_holdOnAWatchlistPoster_movesIt() {
         runBlocking { listOf(5001L, 5002L).forEach { container.libraryRepository.setFavorite(ContentType.MOVIE, it, true) } }
         fun movieIds() = runBlocking { container.catalogRepository.movies(Category.FAVORITES_ID).first().map { it.id } }
         compose.showSection(container, Section.MOVIES)
-        compose.awaitFocusOn("★ Favourites", 5_000)
+        // For you comes first, with the Watchlist (the favourites) as a row above its picks.
+        compose.awaitFocusOn("For you", 5_000)
         compose.awaitText("Action Movie 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 1")
 
         compose.press(KeyEvent.KEYCODE_MENU)
-        compose.awaitText("↕  Move")
-        compose.onNode(androidx.compose.ui.test.hasText("↕  Move")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.awaitText("↔  Move")
+        compose.onNode(androidx.compose.ui.test.hasText("↔  Move")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitText(MOVE_HINT)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, settleMs = 400)
         check(compose.waitFor(3_000) { movieIds() == listOf(5002L, 5001L) })

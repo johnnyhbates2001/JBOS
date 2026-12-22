@@ -235,7 +235,7 @@ fun SettingsScreen(
                 SettingsPage.PROFILES -> {
                     SettingsPanel("Profiles") {
                         Hint(
-                            "Everyone gets their own favourites, lists and Continue watching. Switch from the top of the side menu.",
+                            "Everyone gets their own favourite channels, lists, Watchlist and Continue watching. Switch from the top of the side menu.",
                         )
                         profiles.forEach { profile ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -99,26 +99,22 @@ class CatalogRepository(
 
     /**
      * Visible categories, after the user's hide rules and renames, with the virtual ones first.
-     * Live: Favourites. Movies: Continue watching (when there is something to resume), then Favourites.
+     * Live: Favourites. Movies and Series: For you (with the Watchlist above its picks).
      */
     fun categories(type: ContentType): Flow<List<Category>> = perLibrary(emptyList()) { id, lib ->
         // JBOS's genres (TODO 43), or the provider's own categories when the user prefers them.
         val provider = settings.providerCategories(id).flatMapLatest { useProvider ->
             if (useProvider) providerCategoriesOf(id, type) else genreCategories(id, type)
         }
-        val hasResumable = when (type) {
-            ContentType.MOVIE -> db.playbackPositionDao().observeMovies(id, lib, limit = 1).map { it.isNotEmpty() }
-            ContentType.SERIES -> db.seriesDao().observeInProgress(id, lib, limit = 1).map { it.isNotEmpty() }
-            ContentType.LIVE -> flowOf(false)
-        }
         // Live: the user's own channel lists, under Favourites.
         val lists = if (type == ContentType.LIVE) db.channelListDao().observeLists(lib) else flowOf(emptyList())
         val forYou = if (type == ContentType.LIVE) flowOf(null) else settings.forYou(lib, type).map { it.takeIf { l -> l.picks.isNotEmpty() }?.title }.distinctUntilChanged()
-        combine(provider, hasResumable, lists, hasTrending(id, type), forYou) { cats, resumable, own, trending, forYouTitle ->
+        combine(provider, lists, hasTrending(id, type), forYou) { cats, own, trending, forYouTitle ->
             buildList {
-                if (resumable) add(Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
-                add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
-                if (forYouTitle != null) add(Category(Category.FOR_YOU_ID, type, forYouTitle))
+                // Live: Favourites. Movies and Series: For you first, always, as it holds the
+                // Watchlist above the picks (Continue watching is on Home).
+                if (type == ContentType.LIVE) add(Category(Category.FAVORITES_ID, type, "★ Favourites"))
+                else add(Category(Category.FOR_YOU_ID, type, forYouTitle ?: FOR_YOU_TITLE))
                 if (trending) add(Category(Category.TRENDING_ID, type, "Trending"))
                 own.forEach { add(Category(Category.channelListId(it.listId), type, it.name)) }
                 addAll(cats)
@@ -134,8 +130,13 @@ class CatalogRepository(
 
     /** Lists and genres plus the provider's categories, for naming a category pinned to Home. */
     fun namedCategories(type: ContentType): Flow<List<Category>> =
-        if (type == ContentType.MOVIE) combine(categories(type), providerCategories(type), sportCategories()) { shown, provider, sport -> shown + provider + sport }
-        else combine(categories(type), providerCategories(type)) { shown, provider -> shown + provider }
+        if (type == ContentType.MOVIE) combine(categories(type), providerCategories(type), sportCategories()) { shown, provider, sport -> shown + provider + sport + retiredLists(type) }
+        else combine(categories(type), providerCategories(type)) { shown, provider -> shown + provider + retiredLists(type) }
+
+    /** Lists the section no longer shows, still named for a Home row pinned before. */
+    private fun retiredLists(type: ContentType): List<Category> =
+        if (type == ContentType.LIVE) emptyList()
+        else listOf(Category(Category.FAVORITES_ID, type, WATCHLIST_TITLE), Category(Category.CONTINUE_WATCHING_ID, type, "Continue watching"))
 
     /** The provider's categories the user shows; for films, without the sport ones (they have their own section, TODO 50). */
     private fun providerCategoriesOf(id: String, type: ContentType): Flow<List<Category>> =
@@ -481,8 +482,10 @@ class CatalogRepository(
                 // One card per title, not per language or quality copy: the copy CopyPicker
                 // would play (English first), not just the newest, whose words may be in Persian.
                 .let { CopyPicker.onePerTitle(it, r, keyOf = keys) { item -> item.posterUrl != null } }
+                .take(limit)
+                // The newest rows may hold only some copies of a title (the English one can be older).
+                .map { m -> bestCopy(m, keys(m), visible) { key -> db.vodStreamDao().findByTitleKey(id, key, COPY_LOOKUP_LIMIT).map { it.categoryId to it.toDomain() } }.let { all -> CopyPicker.best(all, r) { it.posterUrl != null } } }
                 .map { it.renamed(r) }
-                .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
 
@@ -551,8 +554,10 @@ class CatalogRepository(
                 // One card per title, not per language or quality copy: the copy CopyPicker
                 // would play (English first), not just the newest, whose words may be in Persian.
                 .let { CopyPicker.onePerTitle(it, r, keyOf = keys) { item -> item.posterUrl != null } }
+                .take(limit)
+                // The newest rows may hold only some copies of a title (the English one can be older).
+                .map { s -> bestCopy(s, keys(s), visible) { key -> db.seriesDao().findByTitleKey(id, key, COPY_LOOKUP_LIMIT).map { it.categoryId to it.toDomain() } }.let { all -> CopyPicker.best(all, r) { it.posterUrl != null } } }
                 .map { it.renamed(r) }
-                .take(limit).toList()
         }.flowOn(Dispatchers.Default)
     }
 
@@ -809,6 +814,21 @@ class CatalogRepository(
      */
     private fun storedKeys(byId: Map<Long, String>): (dev.jbos.domain.CatalogItem) -> String =
         { item -> byId[item.id]?.takeIf { it.isNotEmpty() } ?: TitleDedupe.key(item.name) }
+
+    /**
+     * [item] and every other copy of its title ([key]) in a visible category, for CopyPicker to
+     * choose from. [copiesOf] gives each copy with its category.
+     */
+    private suspend inline fun <T : dev.jbos.domain.CatalogItem> bestCopy(
+        item: T,
+        key: String,
+        visible: Set<String>,
+        copiesOf: (String) -> List<Pair<String?, T>>,
+    ): List<T> {
+        if (key.isBlank()) return listOf(item)
+        val others = copiesOf(key).filter { (cat, copy) -> copy.id != item.id && (cat == null || cat in visible) }.map { it.second }
+        return listOf(item) + others
+    }
 
     private fun clean(name: String, rules: CatalogRules): String =
         if (rules.renameRules.isEmpty()) name else NameCleaner.clean(name, rules.renameRules)
@@ -1391,6 +1411,12 @@ class CatalogRepository(
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
+        // Copies of one title looked at to choose which one Home shows.
+        const val COPY_LOOKUP_LIMIT = 60
+        /** Movies and Series: the first list, before the profile has Trakt picks. */
+        const val FOR_YOU_TITLE = "For you"
+        /** The films and shows the user means to watch (kept as their favourites). */
+        const val WATCHLIST_TITLE = "Watchlist"
     }
 }
 

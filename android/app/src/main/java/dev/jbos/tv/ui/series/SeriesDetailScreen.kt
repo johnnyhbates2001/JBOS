@@ -196,11 +196,11 @@ fun SeriesDetailScreen(
                         JbosButton("Retry", icon = JbosIcons.Refresh, onClick = vm::load, modifier = Modifier.focusRequester(playFocus))
                     }
                     JbosButton(
-                        if (isFavorite) "Favourite" else "Add to Favourites",
-                        icon = if (isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
+                        if (isFavorite) "On your Watchlist" else "Add to Watchlist",
+                        icon = if (isFavorite) JbosIcons.Bookmark else JbosIcons.BookmarkOutline,
                         onClick = {
                             val added = vm.toggleFavorite()
-                            toast.show(if (added) "★ Added $title to Favourites" else "Removed $title from Favourites")
+                            toast.show(if (added) "Added $title to your Watchlist" else "Removed $title from your Watchlist")
                         },
                         selected = isFavorite,
                         modifier = if (target == null && state.error == null) Modifier.focusRequester(playFocus) else Modifier,

@@ -57,6 +57,13 @@ class PosterBrowserViewModel(
     val favoriteIds: StateFlow<Set<Long>> = loadedFavoriteIds.map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /**
+     * The Watchlist (kept as the profile's favourites): what the user means to watch, shown as a
+     * row above For you's picks. Null until loaded; always empty in Sport.
+     */
+    val watchlist: StateFlow<List<PosterItem>?> = (if (sport) flowOf(emptyList()) else repo.posters(type, Category.FAVORITES_ID))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** Categories of this type pinned to Home. */
     val pinnedCategoryIds: StateFlow<Set<String>> = repo.homeLayout()
         .map { l -> l.entries.mapNotNullTo(HashSet()) { (it.slot as? HomeSlot.Pinned)?.takeIf { p -> p.type == type }?.categoryId } as Set<String> }
@@ -118,15 +125,20 @@ class PosterBrowserViewModel(
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
+    /** For you with neither picks (no Trakt yet) nor anything on the Watchlist; null until known. */
+    private val forYouEmpty: Flow<Boolean?> =
+        if (sport) flowOf(false)
+        else combine(watchlist, repo.posters(type, Category.FOR_YOU_ID)) { w, picks -> w?.let { it.isEmpty() && picks.isEmpty() } }
+
     /**
-     * The focused category, else the first one, skipping an empty Favourites. Null until the
-     * categories and favourites have both loaded: deciding earlier skipped a Favourites that
-     * just hadn't loaded yet.
+     * The focused category, else the first one, skipping an empty Favourites (Live) or an empty
+     * For you. Null until all of those have loaded: deciding earlier skipped a list that just
+     * hadn't loaded yet.
      */
-    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, loadedFavoriteIds) { cats, requested, favs ->
-        if (cats.isNullOrEmpty() || favs == null) null
+    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, loadedFavoriteIds, forYouEmpty) { cats, requested, favs, forYouIsEmpty ->
+        if (cats.isNullOrEmpty() || favs == null || forYouIsEmpty == null) null
         else requested?.takeIf { r -> cats.any { it.id == r } }
-            ?: cats.firstOrNull { !(it.id == Category.FAVORITES_ID && favs.isEmpty()) }?.id
+            ?: cats.firstOrNull { !(it.id == Category.FAVORITES_ID && favs.isEmpty()) && !(it.id == Category.FOR_YOU_ID && forYouIsEmpty) }?.id
             ?: cats.first().id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -148,6 +160,9 @@ class PosterBrowserViewModel(
 
     /** Whether focus was last in the poster grid (true) or the category list (false). */
     var focusInGrid by mutableStateOf(false)
+
+    /** In For you: whether that focus was in the Watchlist row above the picks. */
+    var focusInWatchlist by mutableStateOf(false)
 
     fun selectCategory(id: String) {
         requestedCategory.value = id

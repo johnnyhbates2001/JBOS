@@ -100,7 +100,7 @@ class PopularAndTrendingTest {
         // 999 isn't on this provider.
         container.settingsStore.setTrending(ContentType.MOVIE, listOf(999, 307, 301), System.currentTimeMillis())
         container.settingsStore.setTrending(ContentType.SERIES, listOf(703, 702), System.currentTimeMillis())
-        assertEquals(listOf("★ Favourites", "Trending", "Recently added"), repo.categories(ContentType.MOVIE).first().map { it.name }.take(3))
+        assertEquals(listOf("For you", "Trending", "Recently added"), repo.categories(ContentType.MOVIE).first().map { it.name }.take(3))
         assertEquals(listOf("Action Movie 7 (2017)", "Action Movie 1 (2011)"), repo.movies(Category.TRENDING_ID).first().map { it.name })
         assertEquals(listOf(7003L, 7002L), repo.series(Category.TRENDING_ID).first().map { it.id })
 

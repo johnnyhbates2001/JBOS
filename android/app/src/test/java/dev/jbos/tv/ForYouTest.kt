@@ -75,8 +75,9 @@ class ForYouTest {
         assertEquals("For you", cats.first { it.id == Category.FOR_YOU_ID }.name)
         assertEquals(listOf(5003L, 5007L), repo.movies(Category.FOR_YOU_ID).first().map { it.id })
         assertEquals(listOf(5003L, 5007L), repo.forYou(ContentType.MOVIE).first().items.map { it.id })
-        // No shows suggested: no list.
-        assertTrue(repo.categories(ContentType.SERIES).first().none { it.id == Category.FOR_YOU_ID })
+        // No shows suggested: For you is still there (it holds the Watchlist), with no picks.
+        assertEquals(Category.FOR_YOU_ID, repo.categories(ContentType.SERIES).first().first().id)
+        assertTrue(repo.series(Category.FOR_YOU_ID).first().isEmpty())
         // Not worked out again for a while.
         paths.clear()
         container.traktRecommendations.refresh()

@@ -193,11 +193,11 @@ fun MovieDetailScreen(
                             )
                         }
                         JbosButton(
-                            if (isFavorite) "Favourite" else "Add to Favourites",
-                            icon = if (isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
+                            if (isFavorite) "On your Watchlist" else "Add to Watchlist",
+                            icon = if (isFavorite) JbosIcons.Bookmark else JbosIcons.BookmarkOutline,
                             onClick = {
                                 val added = vm.toggleFavorite()
-                                toast.show(if (added) "★ Added to Favourites" else "Removed from Favourites")
+                                toast.show(if (added) "Added to your Watchlist" else "Removed from your Watchlist")
                             },
                             selected = isFavorite,
                         )

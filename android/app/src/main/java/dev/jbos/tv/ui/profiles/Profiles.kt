@@ -157,7 +157,7 @@ fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) ->
                 }
                 Spacer(Modifier.height(48.dp))
                 Text(
-                    if (profiles.size == 1) "Add people in Settings → Profiles. Each has their own favourites and Continue watching."
+                    if (profiles.size == 1) "Add people in Settings → Profiles. Each has their own favourite channels, Watchlist and Continue watching."
                     else "Add, rename or remove people in Settings → Profiles.",
                     style = JbosType.Meta,
                     color = JbosPalette.Tertiary,

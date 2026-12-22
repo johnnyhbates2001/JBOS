@@ -42,11 +42,11 @@ class GenreCategoriesTest {
         // The player's channel up/down follows the genre too.
         assertEquals(12, repo.channelsInCategory(Genre.LIVE_NEWS.categoryId(ContentType.LIVE)).size)
 
-        assertEquals(listOf("★ Favourites", "Recently added", "Action & Adventure", "Comedy"), repo.categories(ContentType.MOVIE).first().map { it.name })
+        assertEquals(listOf("For you", "Recently added", "Action & Adventure", "Comedy"), repo.categories(ContentType.MOVIE).first().map { it.name })
         assertEquals(12, repo.movies(Genre.ACTION.categoryId(ContentType.MOVIE)).first().size)
         assertEquals("Action Movie 12 (2022)", repo.movies(Genre.recentId(ContentType.MOVIE)).first().first().name)
 
-        assertEquals(listOf("★ Favourites", "Recently added", "Drama"), repo.categories(ContentType.SERIES).first().map { it.name })
+        assertEquals(listOf("For you", "Recently added", "Drama"), repo.categories(ContentType.SERIES).first().map { it.name })
         assertEquals(3, repo.series(Genre.DRAMA.categoryId(ContentType.SERIES)).first().size)
         // Search still covers what the provider's shown categories hold.
         assertTrue(repo.search("action movie").movies.isNotEmpty())

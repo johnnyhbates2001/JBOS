@@ -183,6 +183,11 @@ class LibraryRepository(
         val dao = db.playbackPositionDao()
         if (!isResumable(positionMs, durationMs)) {
             dao.delete(id, ContentType.MOVIE.name, movieId)
+            // Watched to the end: off the Watchlist (films only; a show stays until taken off).
+            if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION && db.favoriteDao().exists(id, ContentType.MOVIE.name, movieId)) {
+                db.favoriteDao().delete(id, ContentType.MOVIE.name, movieId)
+                JbosLog.i(TAG, "Watched film $movieId: off the Watchlist")
+            }
             return
         }
         dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, atMs))
