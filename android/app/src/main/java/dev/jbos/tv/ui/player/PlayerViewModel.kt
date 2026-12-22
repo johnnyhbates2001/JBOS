@@ -258,7 +258,7 @@ class PlayerViewModel(
             // OkHttp follows http<->https redirects, which IPTV load balancers commonly use.
             DefaultMediaSourceFactory(
                 OkHttpDataSource.Factory(httpClient).setUserAgent(AppContainer.USER_AGENT),
-            ),
+            ).setSubtitleParserFactory(SafeSubtitleParserFactory()),
         )
         .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -424,7 +424,10 @@ class PlayerViewModel(
             }
             if (!online.value) return showOffline()
             val httpCode = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-            val pause = if (ReconnectPolicy.isRecoverable(error.errorCode, httpCode, _state.value.isLive)) {
+            // A film or episode that can't be read from here reads the same way again: say so, not "connection".
+            val readingFault = !_state.value.isLive &&
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED && PlaybackErrors.isReadingFault(error)
+            val pause = if (!readingFault && ReconnectPolicy.isRecoverable(error.errorCode, httpCode, _state.value.isLive)) {
                 ReconnectPolicy.delayBefore(reconnectAttempts)
             } else {
                 null
@@ -446,9 +449,9 @@ class PlayerViewModel(
                 return
             }
             _state.update { it.copy(reconnecting = false) }
-            val shown = PlaybackErrors.describe(error, _state.value.isLive)
+            val shown = if (readingFault) PlaybackErrors.UNREADABLE else PlaybackErrors.describe(error, _state.value.isLive)
             _state.update { it.copy(error = shown, isBuffering = false) }
-            if (PlaybackErrors.mightBeConnectionLimit(error.errorCode, httpCode)) explainConnectionLimit(shown)
+            if (!readingFault && PlaybackErrors.mightBeConnectionLimit(error.errorCode, httpCode)) explainConnectionLimit(shown)
             // Retries didn't help: grey the channel out in the guide until it plays again.
             _state.value.channel?.id?.takeIf { _state.value.isLive }?.let { id ->
                 JbosLog.i(TAG, "Channel $id failed to play: marking it as not working")

@@ -19,6 +19,27 @@ object PlaybackErrors {
         "The provider stopped sending this channel and it didn't come back. Retry, or pick another channel.",
     )
 
+    /** The file arrived but couldn't be read from this point: a fault in the file, not the connection. */
+    val UNREADABLE = PlayerError(
+        "This video couldn't be read",
+        "Part of this file is damaged or in a form the player can't read. Try starting it from the beginning, or another version.",
+    )
+
+    /**
+     * Whether an "I/O" error is really a fault reading the file: the player reports a crash while
+     * reading (a [RuntimeException] somewhere in the causes) as unspecified I/O. Reconnecting
+     * reads the same bytes again, and it says nothing about the account's connections.
+     */
+    fun isReadingFault(error: Throwable): Boolean {
+        var cause: Throwable? = error
+        var depth = 0
+        while (cause != null && depth++ < 10) {
+            if (cause is RuntimeException && cause !is PlaybackException) return true
+            cause = cause.cause
+        }
+        return false
+    }
+
     /** Shown instead of the provider's error while there is no internet connection. */
     val OFFLINE = PlayerError(
         "No internet connection",

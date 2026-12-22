@@ -25,6 +25,7 @@ import dev.jbos.tv.ui.shell.Section
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,7 +46,8 @@ class NavigationSoundsTest {
 
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
-        runBlocking { container.settingsStore.setNavigationSounds(true) }
+        // A time limit: this write once never finished, which hung the whole suite instead of failing.
+        runBlocking { withTimeout(10_000) { container.settingsStore.setNavigationSounds(true) } }
         compose.closeDatabase(container)
     }
 
