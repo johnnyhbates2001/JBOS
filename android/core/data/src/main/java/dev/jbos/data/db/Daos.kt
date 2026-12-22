@@ -574,11 +574,13 @@ interface MovieGenreDao {
 
     /**
      * A fingerprint of what [genreScan] reads: changes when films come or go, move category or
-     * change date, or their TMDB genres or popularity change. Aggregates only, so it's quick.
+     * change date, or their TMDB genres or popularity change. Aggregates only, so it's quick: each
+     * film column is summed on its own, so SQLite reads an index for it rather than every film.
      */
     @Query(
-        "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(streamId), 0) || ':' || TOTAL(streamId) || ':' || TOTAL(addedEpochSec) || ':' || TOTAL(CAST(categoryId AS INTEGER)) " +
-            "FROM vod_streams WHERE accountId = :accountId) || '/' || " +
+        "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(streamId), 0) || ':' || TOTAL(streamId) FROM vod_streams WHERE accountId = :accountId) || ':' || " +
+            "(SELECT TOTAL(addedEpochSec) FROM vod_streams WHERE accountId = :accountId) || ':' || " +
+            "(SELECT TOTAL(CAST(categoryId AS INTEGER)) FROM vod_streams WHERE accountId = :accountId) || '/' || " +
             "(SELECT COUNT(*) || ':' || IFNULL(MAX(checkedAtEpochMs), 0) || ':' || TOTAL(popularity) || ':' || TOTAL(LENGTH(genres)) " +
             "FROM movie_genres WHERE accountId = :accountId)",
     )
