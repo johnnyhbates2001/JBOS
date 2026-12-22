@@ -125,6 +125,8 @@ fun PlayerScreen(
             useServer = { accountRepository.useServer(it) },
             handedOver = if (route.kind == dev.jbos.tv.ui.nav.PlayerKind.LIVE) previewHandoff.take(route.streamId) else previewHandoff.take(-1),
             trakt = traktRepository.takeIf { it.available },
+            skipTimes = skipTimesLookup,
+            subtitles = subtitles.takeIf { it.available },
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -576,6 +578,7 @@ fun PlayerScreen(
                 toast.show(if (option == null) "Subtitles off" else "Subtitles: ${option.label}")
             },
             onSize = vm::setSubtitleSize,
+            onFindSubtitles = vm::findSubtitles,
             onMarkIntroEnd = {
                 val at = vm.markIntroEnd()
                 toast.show(at?.let { "Intro ends at ${Format.clock(it)}. Skip intro will offer this in other episodes." } ?: "Play to the end of the intro first")
@@ -987,6 +990,7 @@ private fun TracksDialog(
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitles: (TrackOption?) -> Unit,
     onSize: (SubtitleSize) -> Unit,
+    onFindSubtitles: () -> Unit,
     onMarkIntroEnd: () -> Unit,
     onForgetIntro: () -> Unit,
     onMarkRecapEnd: () -> Unit,
@@ -1033,9 +1037,21 @@ private fun TracksDialog(
                     itemsIndexed(tracks) { index, option ->
                         TrackRow(option.label, option.selected, { onSelectSubtitles(option) }, if (index == selected) Modifier.focusRequester(subtitleFocus) else Modifier)
                     }
+                    // No English subtitles in the stream: look for some online (OpenSubtitles).
+                    if (state.canFindSubtitles && tracks.none { it.language == null || it.language.startsWith("en") } && state.subtitleSearch != SubtitleSearch.SEARCHING) {
+                        item { TrackRow("Find English subtitles online", false, onFindSubtitles, Modifier) }
+                    }
+                }
+                state.subtitleSearch?.let {
+                    Text(it.message, style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
                 }
                 if (tracks.isEmpty()) {
-                    Text("This stream has no subtitles.", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
+                    if (state.subtitleSearch == null) {
+                        Text(
+                            if (state.canFindSubtitles) "This stream has no subtitles of its own." else "This stream has no subtitles.",
+                            style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 } else {
                     Text("Text size", style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

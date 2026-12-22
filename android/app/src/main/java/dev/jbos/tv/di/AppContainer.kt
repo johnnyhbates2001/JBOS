@@ -101,6 +101,51 @@ class AppContainer(
             tvmaze.episodes(show.id).map { dev.jbos.domain.rules.ListedEpisode(it.season, it.number, it.name, it.airdate) }
         }
     }
+    /**
+     * An episode's real intro, recap and credits times from IntroDB, by (series name, year, season,
+     * episode). Only the show's title and year go to TVmaze (for its IMDb id), and only that id
+     * and the numbers to IntroDB. Tests set it to null, so they never reach the internet.
+     */
+    var skipTimesLookup: (suspend (String, Int?, Int, Int) -> dev.jbos.domain.rules.EpisodeTimes?)? = { name, year, season, episode ->
+        skipTimes.times(name, year, season, episode)
+    }
+    private val skipTimes: dev.jbos.data.repo.SkipTimesRepository by lazy {
+        val tvmaze = dev.jbos.xtream.tvmaze.TvmazeClient(okHttpClient)
+        val introDb = dev.jbos.xtream.introdb.IntroDbClient(okHttpClient)
+        dev.jbos.data.repo.SkipTimesRepository(
+            findImdbId = { title, year -> tvmaze.findShow(title, year)?.imdb },
+            segments = { imdb, season, episode ->
+                introDb.segments(imdb, season, episode)?.let { s ->
+                    dev.jbos.domain.rules.EpisodeTimes(
+                        introStartMs = s.intro?.startMs, introEndMs = s.intro?.endMs,
+                        recapStartMs = s.recap?.startMs, recapEndMs = s.recap?.endMs,
+                        creditsStartMs = s.credits?.startMs,
+                        noIntro = s.noIntro, noRecap = s.noRecap,
+                    )
+                }
+            },
+        )
+    }
+    /** OpenSubtitles, with the owner's key; null without one. Tests set it to null, so they never reach it. */
+    var openSubtitlesClient: dev.jbos.xtream.opensubtitles.OpenSubtitlesClient? =
+        BuildConfig.OPENSUBTITLES_API_KEY.takeIf { it.isNotBlank() }?.let {
+            dev.jbos.xtream.opensubtitles.OpenSubtitlesClient(okHttpClient, it, userAgent = "JBOS v" + BuildConfig.VERSION_NAME)
+        }
+    /** The household's OpenSubtitles sign-in (encrypted). */
+    val openSubtitlesStore: dev.jbos.data.store.OpenSubtitlesStore by lazy {
+        credentialCipher?.let { dev.jbos.data.store.OpenSubtitlesStore(app, it) } ?: dev.jbos.data.store.OpenSubtitlesStore(app)
+    }
+    /** Subtitles for films and episodes whose streams have none (kept on the device once downloaded). */
+    val subtitles: dev.jbos.data.repo.SubtitleRepository by lazy {
+        val tvmaze = dev.jbos.xtream.tvmaze.TvmazeClient(okHttpClient)
+        dev.jbos.data.repo.SubtitleRepository(
+            dir = java.io.File(app.filesDir, "subtitles"),
+            client = openSubtitlesClient,
+            store = openSubtitlesStore,
+            tmdbIdOf = { t -> if (t.episode) catalogRepository.seriesTmdbId(t.seriesId) else catalogRepository.tmdbId(t.id) },
+            showImdbIdOf = { title, year -> tvmaze.findShow(title, year)?.imdb },
+        )
+    }
     val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
         dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
     }

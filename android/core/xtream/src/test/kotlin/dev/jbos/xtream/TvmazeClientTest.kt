@@ -18,8 +18,8 @@ class TvmazeClientTest {
     @AfterEach fun tearDown() = server.shutdown()
 
     private val search = """
-        [{"score":0.9,"show":{"id":216,"name":"Rick and Morty","premiered":"2013-12-02","network":null}},
-         {"score":0.7,"show":{"id":70000,"name":"Rick and Morty: The Anime","premiered":"2024-08-15"}}]
+        [{"score":0.9,"show":{"id":216,"name":"Rick and Morty","premiered":"2013-12-02","network":null,"externals":{"tvrage":1,"thetvdb":2,"imdb":"tt0000001"}}},
+         {"score":0.7,"show":{"id":70000,"name":"Rick and Morty: The Anime","premiered":"2024-08-15","externals":{"imdb":null}}}]
     """.trimIndent()
 
     @Test fun findsTheShowForTheYear_sendingOnlyTheTitle() = runTest {
@@ -28,7 +28,9 @@ class TvmazeClientTest {
         val request = server.takeRequest()
         assertEquals("/search/shows?q=Rick%20and%20Morty", request.path)
         server.enqueue(MockResponse().setBody(search))
-        assertEquals(216L, client.findShow("Rick and Morty", null)?.id)
+        val show = client.findShow("Rick and Morty", null)
+        assertEquals(216L, show?.id)
+        assertEquals("tt0000001", show?.imdb) // for IntroDB
         server.enqueue(MockResponse().setBody("[]"))
         assertNull(client.findShow("Nothing", null))
     }

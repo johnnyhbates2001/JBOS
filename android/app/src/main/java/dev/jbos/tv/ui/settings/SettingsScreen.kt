@@ -125,6 +125,12 @@ fun SettingsScreen(
     val traktVm = jbosViewModel { TraktViewModel(traktRepository) }
     val traktUser by traktVm.connectedAs.collectAsStateWithLifecycle()
     val traktSignIn by traktVm.signIn.collectAsStateWithLifecycle()
+    val subtitlesVm = jbosViewModel { OpenSubtitlesViewModel(subtitles, openSubtitlesStore) }
+    val subtitlesUser by subtitlesVm.signedInAs.collectAsStateWithLifecycle()
+    val subtitlesMessage by subtitlesVm.message.collectAsStateWithLifecycle()
+    /** Signing in to OpenSubtitles: the username typed so far (asked first), then the password. */
+    var subtitlesSignIn by remember { mutableStateOf<String?>(null) }
+    var askingSubtitlesUser by remember { mutableStateOf(false) }
     // Deleting a profile removes the focused button: focus then goes to "Add profile…", not nowhere.
     val addProfileFocus = remember { FocusRequester() }
     var refocusAfterDelete by remember { mutableStateOf(false) }
@@ -452,11 +458,32 @@ fun SettingsScreen(
                             JbosButton("Off", onClick = { vm.setNavigationSounds(false) }, selected = !navigationSounds)
                         }
                     }
+                    if (subtitlesVm.available) {
+                        SettingsPanel("Subtitles") {
+                            Hint(
+                                "Films and episodes without subtitles of their own get English ones from OpenSubtitles. " +
+                                    "Signing in to a free OpenSubtitles account allows more downloads a day.",
+                            )
+                            val user = subtitlesUser
+                            if (user != null) {
+                                Text("Signed in to OpenSubtitles as $user", style = JbosType.Body, color = JbosPalette.Secondary)
+                                JbosButton("Sign out of OpenSubtitles", onClick = subtitlesVm::signOut)
+                            } else {
+                                JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
+                            }
+                            subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
+                        }
+                    }
                 }
                 SettingsPage.ABOUT -> {
                     SettingsPanel("About") {
                         Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
                         Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
+                        Text(
+                            "Skip intro, Skip recap and Next episode times contain data from IntroDB (introdb.app), available under the ODbL.",
+                            style = JbosType.Meta, color = JbosPalette.Tertiary,
+                        )
+                        Text("Subtitles a stream lacks come from OpenSubtitles.com.", style = JbosType.Meta, color = JbosPalette.Tertiary)
                     }
                 }
             }
@@ -472,6 +499,18 @@ fun SettingsScreen(
             kind = KeyboardKind.URL,
             onDone = { vm.addServer(it); addingServer = false },
             onDismiss = { addingServer = false },
+        )
+    }
+    if (askingSubtitlesUser) {
+        TextDialog(
+            "OpenSubtitles username", "", "Next", label = "Username",
+            onDone = { subtitlesSignIn = it; askingSubtitlesUser = false }, onDismiss = { askingSubtitlesUser = false },
+        )
+    }
+    subtitlesSignIn?.let { user ->
+        TextDialog(
+            "OpenSubtitles password", "", "Sign in", label = "Password", isPassword = true,
+            onDone = { subtitlesVm.signIn(user, it); subtitlesSignIn = null }, onDismiss = { subtitlesSignIn = null },
         )
     }
     if (addingProfile) {
@@ -495,6 +534,7 @@ private fun TextDialog(
     onDismiss: () -> Unit,
     label: String = "Name",
     kind: KeyboardKind = KeyboardKind.TEXT,
+    isPassword: Boolean = false,
 ) {
     var name by remember(title) { mutableStateOf(initial) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -513,6 +553,7 @@ private fun TextDialog(
                 label = label,
                 placeholder = "Press OK to type",
                 kind = kind,
+                isPassword = isPassword,
                 onDone = { if (name.isNotBlank()) onDone(name.trim()) },
                 modifier = Modifier.fillMaxWidth().focusRequester(field),
             )
@@ -570,6 +611,6 @@ enum class SettingsPage(val title: String, val blurb: String) {
     HOME("Home page", "Rows and things you follow"),
     LIVE("Live TV", "Guide, lists and streams"),
     CATALOG("Catalog", "Sync and categories"),
-    PLAYBACK("Playback", "Frame rate and sounds"),
+    PLAYBACK("Playback", "Frame rate, sounds and subtitles"),
     ABOUT("About", "Version"),
 }

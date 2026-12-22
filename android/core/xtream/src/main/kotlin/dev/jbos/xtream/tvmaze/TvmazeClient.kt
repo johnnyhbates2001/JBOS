@@ -14,7 +14,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-data class TvmazeShow(val id: Long, val name: String, val premieredYear: Int?)
+/** [imdb]: the show's IMDb id ("tt…") when TVmaze knows it, for looking up its skip times. */
+data class TvmazeShow(val id: Long, val name: String, val premieredYear: Int?, val imdb: String? = null)
 
 data class TvmazeEpisode(val season: Int, val number: Int, val name: String?, val airdate: String?)
 
@@ -65,9 +66,10 @@ object TvmazeParser {
 
     private fun show(o: JsonObject): TvmazeShow? {
         val id = o["id"]?.jsonPrimitive?.longOrNull ?: return null
-        return TvmazeShow(id, o.string("name") ?: return null, o.string("premiered")?.take(4)?.toIntOrNull())
+        val imdb = (o["externals"] as? JsonObject)?.string("imdb")?.takeIf { it.startsWith("tt") }
+        return TvmazeShow(id, o.string("name") ?: return null, o.string("premiered")?.take(4)?.toIntOrNull(), imdb)
     }
 
     private fun JsonObject.string(key: String): String? =
-        this[key]?.jsonPrimitive?.takeIf { it.isString }?.content
+        (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
 }
