@@ -36,7 +36,13 @@ enum class PictureMode(val label: String) {
  * [language] is the language of the track last chosen (an IETF tag such as "en"), or null when
  * that track didn't say: then tracks without a language are picked.
  */
-data class SubtitlePrefs(val enabled: Boolean = false, val language: String? = null, val size: SubtitleSize = SubtitleSize.MEDIUM)
+data class SubtitlePrefs(
+    val enabled: Boolean = false,
+    val language: String? = null,
+    val size: SubtitleSize = SubtitleSize.MEDIUM,
+    /** The language to look for online when a stream has none in it (OpenSubtitles' code, e.g. "en", "pt-BR"). */
+    val online: String = "en",
+)
 
 /** One run of the nightly background sync. */
 data class BackgroundSyncRun(val atEpochMs: Long, val ok: Boolean)
@@ -54,6 +60,7 @@ class SettingsStore(context: Context) {
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
+    private val onlineSubtitlesKey = stringPreferencesKey("subtitle_online_language")
     private val audioLanguageKey = stringPreferencesKey("audio_language")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
     private fun recentChannelsKey(accountId: String) = stringPreferencesKey("recent_channels:$accountId") // "<id>,<id>,…"
@@ -116,6 +123,7 @@ class SettingsStore(context: Context) {
             enabled = choice?.startsWith("on:") == true,
             language = choice?.removePrefix("on:")?.takeIf { choice.startsWith("on:") && it.isNotBlank() },
             size = prefs[subtitleSizeKey]?.let { runCatching { SubtitleSize.valueOf(it) }.getOrNull() } ?: SubtitleSize.MEDIUM,
+            online = prefs[onlineSubtitlesKey] ?: "en",
         )
     }
 
@@ -133,6 +141,11 @@ class SettingsStore(context: Context) {
 
     suspend fun setSubtitleSize(size: SubtitleSize) {
         dataStore.safeEdit { it[subtitleSizeKey] = size.name }
+    }
+
+    /** The language to look for subtitles in online (OpenSubtitles' code). */
+    suspend fun setOnlineSubtitleLanguage(code: String) {
+        dataStore.safeEdit { it[onlineSubtitlesKey] = code }
     }
 
     // ---- Profiles (TODO 10) ----

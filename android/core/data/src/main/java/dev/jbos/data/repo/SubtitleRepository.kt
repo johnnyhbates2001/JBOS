@@ -34,7 +34,7 @@ sealed interface SubtitleResult {
 }
 
 /**
- * English subtitles from OpenSubtitles for films and episodes whose streams have none. A file is
+ * Subtitles from OpenSubtitles (English, or the language chosen in Settings) for films and episodes whose streams have none. A file is
  * downloaded once and kept in [dir]; each download uses one of the day's allowance (larger when
  * the household's account is signed in). Only TMDB or IMDb ids, the title and year, the season
  * and episode numbers and the file's hash are sent.
@@ -54,16 +54,28 @@ class SubtitleRepository(
     private var login: OpenSubtitlesLogin? = null
     private val notFound = HashSet<String>()
 
-    private fun key(t: SubtitleTarget) = if (t.episode) "e${t.id}" else "m${t.id}"
+    // English files keep their first name ("m12.srt"); other languages add theirs ("m12.fr.srt").
+    private fun key(t: SubtitleTarget, language: String) =
+        (if (t.episode) "e${t.id}" else "m${t.id}") + if (language == "en") "" else ".${language.lowercase()}"
 
-    /** The file already downloaded for [target], if any. */
-    fun cached(target: SubtitleTarget): File? = File(dir, key(target) + ".srt").takeIf { it.isFile && it.length() > 0 }
+    /** The file already downloaded for [target] in [language], if any. */
+    fun cached(target: SubtitleTarget, language: String = "en"): File? =
+        File(dir, key(target, language) + ".srt").takeIf { it.isFile && it.length() > 0 }
+
+    /** How far the viewer moved [file]'s timing (ms, positive: later); 0 until they do. */
+    fun offsetOf(file: File): Long = runCatching { File(file.path + ".offset").readText().trim().toLong() }.getOrDefault(0L)
+
+    /** Remembers [file]'s timing, so it plays in time next time too. */
+    fun setOffset(file: File, offsetMs: Long) {
+        val f = File(file.path + ".offset")
+        runCatching { if (offsetMs == 0L) f.delete() else f.writeText(offsetMs.toString()) }
+    }
 
     /** Finds and downloads subtitles for [target]. [movieHash]: the stream's file hash, when known. */
-    suspend fun fetch(target: SubtitleTarget, movieHash: String?): SubtitleResult {
-        cached(target)?.let { return SubtitleResult.Found(it) }
+    suspend fun fetch(target: SubtitleTarget, movieHash: String?, language: String = "en"): SubtitleResult {
+        cached(target, language)?.let { return SubtitleResult.Found(it) }
         val api = client ?: return SubtitleResult.NotFound
-        val key = key(target)
+        val key = key(target, language)
         return lock.withLock {
             if (key in notFound) return@withLock SubtitleResult.NotFound
             try {
@@ -78,10 +90,10 @@ class SubtitleRepository(
                     season = target.season, episodeNumber = target.episodeNumber, movieHash = movieHash,
                 )
                 val session = session(api)
-                val best = OpenSubtitlesParser.best(api.search(query, apiHost = session?.apiHost))
+                val best = OpenSubtitlesParser.best(api.search(query, language = language, apiHost = session?.apiHost))
                 if (best == null) {
                     notFound += key
-                    JbosLog.i(TAG, "No English subtitles found for $key")
+                    JbosLog.i(TAG, "No $language subtitles found for $key")
                     return@withLock SubtitleResult.NotFound
                 }
                 val bytes = try {
@@ -151,7 +163,7 @@ class SubtitleRepository(
     /** Keeps the newest [KEEP_FILES] files (about 50 KB each). */
     private fun prune() {
         val files = dir.listFiles { f -> f.name.endsWith(".srt") }?.sortedByDescending { it.lastModified() } ?: return
-        files.drop(KEEP_FILES).forEach { it.delete() }
+        files.drop(KEEP_FILES).forEach { it.delete(); File(it.path + ".offset").delete() }
     }
 
     private companion object {

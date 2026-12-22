@@ -50,6 +50,7 @@ import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.SubtitleLanguage
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.sync.NightlySync
@@ -128,9 +129,10 @@ fun SettingsScreen(
     val traktVm = jbosViewModel { TraktViewModel(traktRepository) }
     val traktUser by traktVm.connectedAs.collectAsStateWithLifecycle()
     val traktSignIn by traktVm.signIn.collectAsStateWithLifecycle()
-    val subtitlesVm = jbosViewModel { OpenSubtitlesViewModel(subtitles, openSubtitlesStore) }
+    val subtitlesVm = jbosViewModel { OpenSubtitlesViewModel(subtitles, openSubtitlesStore, settingsStore) }
     val subtitlesUser by subtitlesVm.signedInAs.collectAsStateWithLifecycle()
     val subtitlesMessage by subtitlesVm.message.collectAsStateWithLifecycle()
+    val subtitlesLanguage by subtitlesVm.language.collectAsStateWithLifecycle()
     /** Signing in to OpenSubtitles: the username typed so far (asked first), then the password. */
     var subtitlesSignIn by remember { mutableStateOf<String?>(null) }
     var askingSubtitlesUser by remember { mutableStateOf(false) }
@@ -483,7 +485,7 @@ fun SettingsScreen(
                     if (subtitlesVm.available) {
                         SettingsPanel("Subtitles") {
                             Hint(
-                                "Films and episodes without subtitles of their own get English ones from OpenSubtitles. " +
+                                "Films and episodes without subtitles of their own get some from OpenSubtitles, in the language below. " +
                                     "Signing in to a free OpenSubtitles account allows more downloads a day.",
                             )
                             val user = subtitlesUser
@@ -494,6 +496,12 @@ fun SettingsScreen(
                                 JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
                             }
                             subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
+                            Text("Language", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (lang in SubtitleLanguage.entries) {
+                                    JbosButton(lang.label, onClick = { subtitlesVm.setLanguage(lang.code) }, selected = lang.code == subtitlesLanguage)
+                                }
+                            }
                         }
                     }
                 }

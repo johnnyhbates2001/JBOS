@@ -73,7 +73,10 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import dev.jbos.data.store.PictureMode
 import dev.jbos.data.store.SubtitleSize
+import dev.jbos.domain.rules.SubtitleLanguage
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import androidx.media3.common.text.Cue
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
@@ -382,21 +385,7 @@ fun PlayerScreen(
                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
-                    subtitleView?.apply {
-                        // Readable from the sofa: white text with a black outline, whatever the file says.
-                        setStyle(
-                            CaptionStyleCompat(
-                                android.graphics.Color.WHITE,
-                                android.graphics.Color.TRANSPARENT,
-                                android.graphics.Color.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                android.graphics.Color.BLACK,
-                                null,
-                            ),
-                        )
-                        setApplyEmbeddedFontSizes(false)
-                        setBottomPaddingFraction(0.07f)
-                    }
+                    subtitleView?.let(::styleSubtitles)
                     player = vm.player
                 }
             },
@@ -411,6 +400,19 @@ fun PlayerScreen(
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
+
+        // Subtitles downloaded from OpenSubtitles: drawn here, in the same style, so their timing can move.
+        if (state.online?.on == true) {
+            val line by vm.subtitleText.collectAsStateWithLifecycle()
+            AndroidView(
+                factory = { ctx -> SubtitleView(ctx).also(::styleSubtitles) },
+                update = { view ->
+                    view.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size))
+                    view.setCues(line?.let { listOf(Cue.Builder().setText(subtitleSpans(it)).build()) } ?: emptyList())
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         if (state.isBuffering && state.error == null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -586,6 +588,12 @@ fun PlayerScreen(
             },
             onSize = vm::setSubtitleSize,
             onFindSubtitles = vm::findSubtitles,
+            onSelectOnline = {
+                vm.selectOnlineSubtitles()
+                showTracks = null
+                toast.show("Subtitles: ${state.online?.language ?: "downloaded"}")
+            },
+            onMoveSubtitles = vm::moveSubtitles,
             onMarkIntroEnd = {
                 val at = vm.markIntroEnd()
                 toast.show(at?.let { "Intro ends at ${Format.clock(it)}. Skip intro will offer this in other episodes." } ?: "Play to the end of the intro first")
@@ -977,6 +985,40 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
 enum class TrackSection { AUDIO, SUBTITLES }
 
 /** Subtitle text height as a fraction of the video height. */
+/** Readable from the sofa: white text with a black outline, whatever the file says. */
+private fun styleSubtitles(view: SubtitleView) {
+    view.setStyle(
+        CaptionStyleCompat(
+            android.graphics.Color.WHITE,
+            android.graphics.Color.TRANSPARENT,
+            android.graphics.Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            android.graphics.Color.BLACK,
+            null,
+        ),
+    )
+    view.setApplyEmbeddedFontSizes(false)
+    view.setBottomPaddingFraction(0.07f)
+}
+
+/** A downloaded line, its <i> and <b> tags made into italics and bold. */
+private fun subtitleSpans(line: String): CharSequence =
+    if ('<' !in line) line
+    else androidx.core.text.HtmlCompat.fromHtml(
+        line.replace("&", "&amp;").replace("\n", "<br>"),
+        androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY,
+    )
+
+/** Each press of Earlier or Later moves downloaded subtitles this far. */
+private const val SUBTITLE_STEP_MS = 250L
+
+/** "on time", "0.5 s later", "1.25 s earlier". */
+internal fun subtitleOffsetLabel(offsetMs: Long): String {
+    if (offsetMs == 0L) return "as downloaded"
+    val secs = java.math.BigDecimal(kotlin.math.abs(offsetMs)).divide(java.math.BigDecimal(1000)).stripTrailingZeros().toPlainString()
+    return "$secs s " + if (offsetMs > 0) "later" else "earlier"
+}
+
 private fun subtitleTextSize(size: SubtitleSize): Float = when (size) {
     SubtitleSize.SMALL -> 0.045f
     SubtitleSize.MEDIUM -> 0.058f
@@ -991,13 +1033,15 @@ private fun shortLabel(option: TrackOption): String = option.label.substringBefo
  * Focus starts on the selected entry of [initialSection].
  */
 @Composable
-private fun TracksDialog(
+internal fun TracksDialog(
     state: PlayerUiState,
     initialSection: TrackSection,
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitles: (TrackOption?) -> Unit,
     onSize: (SubtitleSize) -> Unit,
     onFindSubtitles: () -> Unit,
+    onSelectOnline: () -> Unit,
+    onMoveSubtitles: (Long) -> Unit,
     onMarkIntroEnd: () -> Unit,
     onForgetIntro: () -> Unit,
     onMarkRecapEnd: () -> Unit,
@@ -1036,23 +1080,45 @@ private fun TracksDialog(
                 Text("Subtitles", style = JbosType.Headline)
                 Spacer(Modifier.height(12.dp))
                 val tracks = state.subtitleTracks
-                val selected = tracks.indexOfFirst { it.selected } // -1: Off
+                val online = state.online
+                val onlineOn = online?.on == true
+                val language = SubtitleLanguage.of(state.subtitlePrefs.online)
+                val selected = if (onlineOn) -2 else tracks.indexOfFirst { it.selected } // -1: Off, -2: downloaded
                 LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     item {
-                        TrackRow("Off", selected < 0, { onSelectSubtitles(null) }, if (selected < 0) Modifier.focusRequester(subtitleFocus) else Modifier)
+                        TrackRow("Off", selected == -1, { onSelectSubtitles(null) }, if (selected == -1) Modifier.focusRequester(subtitleFocus) else Modifier)
                     }
                     itemsIndexed(tracks) { index, option ->
-                        TrackRow(option.label, option.selected, { onSelectSubtitles(option) }, if (index == selected) Modifier.focusRequester(subtitleFocus) else Modifier)
+                        TrackRow(option.label, index == selected, { onSelectSubtitles(option) }, if (index == selected) Modifier.focusRequester(subtitleFocus) else Modifier)
                     }
-                    // No English subtitles in the stream: look for some online (OpenSubtitles).
-                    if (state.canFindSubtitles && tracks.none { it.language == null || it.language.startsWith("en") } && state.subtitleSearch != SubtitleSearch.SEARCHING) {
-                        item { TrackRow("Find English subtitles online", false, onFindSubtitles, Modifier) }
+                    if (online != null) {
+                        item {
+                            TrackRow("${online.language} · OpenSubtitles", onlineOn, onSelectOnline, if (onlineOn) Modifier.focusRequester(subtitleFocus) else Modifier)
+                        }
+                    }
+                    // None in the chosen language in the stream: look for some online (OpenSubtitles).
+                    val inStream = tracks.any { language.matches(it.language) || (it.language == null && language == SubtitleLanguage.ENGLISH) }
+                    if (state.canFindSubtitles && !inStream && state.subtitleSearch != SubtitleSearch.SEARCHING) {
+                        item { TrackRow("Find ${language.label} subtitles online", false, onFindSubtitles, Modifier) }
                     }
                 }
                 state.subtitleSearch?.let {
-                    Text(it.message, style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
+                    Text(it.message(language.label), style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 8.dp))
                 }
-                if (tracks.isEmpty()) {
+                if (online != null && onlineOn) {
+                    // Downloaded subtitles can be out of step with this copy: move them until they match.
+                    Text(
+                        "Timing: " + subtitleOffsetLabel(online.offsetMs),
+                        style = JbosType.BodyStrong, color = JbosPalette.Secondary,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        JbosButton("Earlier", onClick = { onMoveSubtitles(-SUBTITLE_STEP_MS) })
+                        JbosButton("Later", onClick = { onMoveSubtitles(SUBTITLE_STEP_MS) })
+                        if (online.offsetMs != 0L) JbosButton("Reset", onClick = { onMoveSubtitles(0L) })
+                    }
+                }
+                if (tracks.isEmpty() && online == null) {
                     if (state.subtitleSearch == null) {
                         Text(
                             if (state.canFindSubtitles) "This stream has no subtitles of its own." else "This stream has no subtitles.",

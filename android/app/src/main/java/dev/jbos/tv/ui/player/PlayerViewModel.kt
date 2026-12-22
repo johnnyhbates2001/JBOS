@@ -47,6 +47,10 @@ import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.rules.EpisodeMarkers
 import dev.jbos.domain.rules.EpisodeTimes
 import dev.jbos.domain.rules.ShowMarkers
+import dev.jbos.domain.rules.SubtitleCues
+import dev.jbos.domain.rules.SubtitleLanguage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.nav.PlayerKind
@@ -82,12 +86,23 @@ data class TrackOption(
 )
 
 /** How looking for subtitles online went. */
-enum class SubtitleSearch(val message: String) {
-    SEARCHING("Looking for English subtitles…"),
-    NOT_FOUND("No English subtitles found online for this one."),
-    QUOTA_USED("Today's subtitle downloads are used up. Try again tomorrow."),
-    FAILED("Couldn't reach OpenSubtitles. Try again later."),
+enum class SubtitleSearch {
+    SEARCHING, NOT_FOUND, QUOTA_USED, FAILED;
+
+    /** What to say, for subtitles in [language] ("English"). */
+    fun message(language: String): String = when (this) {
+        SEARCHING -> "Looking for $language subtitles…"
+        NOT_FOUND -> "No $language subtitles found online for this one."
+        QUOTA_USED -> "Today's subtitle downloads are used up. More are free tomorrow; signing in to OpenSubtitles in Settings gives more."
+        FAILED -> "Couldn't reach OpenSubtitles. Try again later."
+    }
 }
+
+/**
+ * Subtitles downloaded from OpenSubtitles for this item, drawn by the app: [on] when showing,
+ * moved by [offsetMs] (positive: later) when the viewer fixed their timing.
+ */
+data class OnlineSubtitlesUi(val language: String, val on: Boolean, val offsetMs: Long)
 
 /** The skip/scan marker, while the viewer is moving it. */
 data class ScrubUi(
@@ -121,6 +136,8 @@ data class PlayerUiState(
     val canFindSubtitles: Boolean = false,
     /** The online subtitle search, while it runs or when it found nothing. */
     val subtitleSearch: SubtitleSearch? = null,
+    /** Subtitles downloaded for this item, when there are some. */
+    val online: OnlineSubtitlesUi? = null,
     /** Live: whether the current channel is a favourite. */
     val isFavorite: Boolean = false,
     /** Live: what's on the current channel now and next, from the TV guide. */
@@ -416,7 +433,11 @@ class PlayerViewModel(
             val subtitles = trackOptions(tracks, C.TRACK_TYPE_TEXT)
             _state.update { it.copy(audioTracks = trackOptions(tracks, C.TRACK_TYPE_AUDIO), subtitleTracks = subtitles) }
             logSubtitles(subtitles)
-            if (!tracks.isEmpty) maybeFindSubtitles(subtitles)
+            if (!tracks.isEmpty) {
+                tracksKnown = true
+                maybeShowOnlineSubtitles()
+                maybeFindSubtitles(subtitles)
+            }
             logVideoFormat(tracks)
         }
     }
@@ -1074,13 +1095,14 @@ class PlayerViewModel(
         currentUrl = url
         subtitleSearchJob?.cancel()
         autoSubtitlesTried = false
-        val sideloaded = subtitleTarget()?.let { subtitles?.cached(it) }
-        _state.update { it.copy(subtitleSearch = null, canFindSubtitles = subtitles?.available == true && subtitleTarget() != null && sideloaded == null) }
+        clearOnlineSubtitles()
+        val downloaded = subtitleTarget()?.let { subtitles?.cached(it, onlineLanguage.code) }
+        _state.update { it.copy(subtitleSearch = null, canFindSubtitles = subtitles?.available == true && subtitleTarget() != null && downloaded == null) }
+        downloaded?.let { file -> viewModelScope.launch { loadOnlineSubtitles(file, url) } }
         player.setMediaItem(
             MediaItem.Builder()
                 .setUri(url)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
-                .setSubtitleConfigurations(listOfNotNull(sideloaded?.let(::subtitleConfig)))
                 .build(),
             /* startPositionMs = */ startPositionMs,
         )
@@ -1257,40 +1279,134 @@ class PlayerViewModel(
         else -> null
     }?.takeIf { it.title.isNotBlank() }
 
-    private fun subtitleConfig(file: java.io.File): MediaItem.SubtitleConfiguration =
-        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(file))
-            .setMimeType(MimeTypes.APPLICATION_SUBRIP)
-            .setLanguage("en")
-            .setLabel("OpenSubtitles")
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            .build()
+    /** The language Settings asks for online (English unless changed). */
+    private val onlineLanguage: SubtitleLanguage get() = SubtitleLanguage.of(_state.value.subtitlePrefs.online)
+
+    // Downloaded subtitles are drawn by the app (see [subtitleText]), not added to the stream:
+    // turning them on, or moving their timing, then never reopens the stream.
+    private var onlineCues: SubtitleCues? = null
+    private var onlineFile: java.io.File? = null
+    private var onlineTicker: Job? = null
+    /** Whether this item's track list has arrived (then whether to show them can be decided). */
+    private var tracksKnown = false
+    /** Whether this item has decided by itself whether to show downloaded subtitles. */
+    private var onlineDecided = false
+    private val _subtitleText = MutableStateFlow<String?>(null)
+    /** The downloaded subtitle line to show now, or null. */
+    val subtitleText: StateFlow<String?> = _subtitleText.asStateFlow()
+
+    private fun clearOnlineSubtitles() {
+        onlineTicker?.cancel()
+        onlineCues = null
+        onlineFile = null
+        tracksKnown = false
+        onlineDecided = false
+        _subtitleText.value = null
+        _state.update { it.copy(online = null) }
+    }
+
+    /** Reads [file] (off the main thread); [url]: the item it is for, in case playback moved on. */
+    private suspend fun loadOnlineSubtitles(file: java.io.File, url: String?, show: Boolean? = null) {
+        val repo = subtitles ?: return
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { SubtitleCues.parseSrt(file.readText()) to repo.offsetOf(file) }.getOrNull()
+        }
+        if (currentUrl != url) return
+        if (loaded == null || loaded.first.isEmpty) {
+            JbosLog.w(TAG, "Downloaded subtitles couldn't be read")
+            return
+        }
+        onlineCues = loaded.first
+        onlineFile = file
+        _state.update { it.copy(online = OnlineSubtitlesUi(onlineLanguage.label, on = false, offsetMs = loaded.second)) }
+        if (show != null) showOnlineSubtitles(show) else maybeShowOnlineSubtitles()
+    }
 
     /**
-     * With subtitles on and no English (or unlabelled) track in the stream, looks for English
-     * subtitles online by itself, once per item.
+     * Once per item: with subtitles on and no track of the online language in the stream, shows
+     * the downloaded ones.
+     */
+    private fun maybeShowOnlineSubtitles() {
+        if (onlineDecided || onlineCues == null || !tracksKnown) return
+        onlineDecided = true
+        if (_state.value.subtitlePrefs.enabled && !streamHas(onlineLanguage)) showOnlineSubtitles(true)
+    }
+
+    /** Whether the stream has subtitles in [language] (unlabelled ones count as English). */
+    private fun streamHas(language: SubtitleLanguage): Boolean = _state.value.subtitleTracks.any {
+        language.matches(it.language) || (it.language == null && language == SubtitleLanguage.ENGLISH)
+    }
+
+    private fun showOnlineSubtitles(on: Boolean) {
+        val cues = onlineCues ?: return
+        onlineDecided = true
+        onlineTicker?.cancel()
+        _subtitleText.value = null
+        _state.update { s -> s.copy(online = s.online?.copy(on = on)) }
+        if (!on) return
+        // The stream's own subtitles go off while these show.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+        onlineTicker = viewModelScope.launch {
+            while (true) {
+                val offset = _state.value.online?.offsetMs ?: 0L
+                _subtitleText.value = cues.textAt(player.currentPosition, offset)
+                delay(SUBTITLE_TICK_MS)
+            }
+        }
+    }
+
+    /** Subtitles menu: shows the downloaded subtitles, and remembers subtitles as on in their language. */
+    fun selectOnlineSubtitles() {
+        if (onlineCues == null) return
+        showOnlineSubtitles(true)
+        JbosLog.i(TAG, "Subtitles on: downloaded ${onlineLanguage.code}")
+        val language = onlineLanguage.base
+        appScope.launch { settings.setSubtitles(true, language) }
+    }
+
+    /** Moves the downloaded subtitles [deltaMs] later (negative: earlier); 0 puts them back as they came. */
+    fun moveSubtitles(deltaMs: Long) {
+        val current = _state.value.online ?: return
+        val offset = if (deltaMs == 0L) 0L else (current.offsetMs + deltaMs).coerceIn(-MAX_SUBTITLE_OFFSET_MS, MAX_SUBTITLE_OFFSET_MS)
+        _state.update { it.copy(online = current.copy(offsetMs = offset)) }
+        onlineCues?.let { _subtitleText.value = it.textAt(player.currentPosition, offset) }
+        val file = onlineFile ?: return
+        val repo = subtitles ?: return
+        appScope.launch(Dispatchers.IO) { repo.setOffset(file, offset) }
+    }
+
+    /**
+     * With subtitles on and none in the chosen language in the stream, looks for some online by
+     * itself, once per item.
      */
     private fun maybeFindSubtitles(tracks: List<TrackOption>) {
         if (autoSubtitlesTried || !_state.value.canFindSubtitles || !_state.value.subtitlePrefs.enabled) return
-        if (tracks.any { it.language == null || it.language.startsWith("en") }) return
+        if (streamHas(onlineLanguage)) return
         autoSubtitlesTried = true
-        JbosLog.i(TAG, "No English subtitles in the stream: looking online")
+        JbosLog.i(TAG, "No ${onlineLanguage.code} subtitles in the stream: looking online")
         findSubtitles()
     }
 
-    /** Looks for English subtitles online and, when found, adds them to the stream where it is now. */
+    /** Looks for subtitles in the chosen language online and, when found, shows them. */
     fun findSubtitles() {
         val repo = subtitles ?: return
         val target = subtitleTarget() ?: return
         if (subtitleSearchJob?.isActive == true) return
         val url = currentUrl
+        val language = onlineLanguage
         _state.update { it.copy(subtitleSearch = SubtitleSearch.SEARCHING) }
         subtitleSearchJob = viewModelScope.launch {
             val hash = url?.let { runCatching { dev.jbos.xtream.opensubtitles.MovieHash.fetch(hashClient, it) }.getOrNull() }
-            when (val result = repo.fetch(target, hash)) {
+            when (val result = repo.fetch(target, hash, language.code)) {
                 is SubtitleResult.Found -> {
                     if (currentUrl != url) return@launch // moved on to another item meanwhile
-                    attachSubtitles(result.file)
                     _state.update { it.copy(subtitleSearch = null, canFindSubtitles = false) }
+                    loadOnlineSubtitles(result.file, url, show = true)
+                    JbosLog.i(TAG, "Subtitles added at ${Format.clock(player.currentPosition)}")
+                    appScope.launch { settings.setSubtitles(true, language.base) }
                 }
                 SubtitleResult.NotFound -> _state.update { it.copy(subtitleSearch = SubtitleSearch.NOT_FOUND) }
                 SubtitleResult.QuotaUsed -> _state.update { it.copy(subtitleSearch = SubtitleSearch.QUOTA_USED) }
@@ -1299,26 +1415,12 @@ class PlayerViewModel(
         }
     }
 
-    /** Reopens the stream where it is with [file] added, and turns subtitles on in English. */
-    private fun attachSubtitles(file: java.io.File) {
-        val item = player.currentMediaItem ?: return
-        val position = player.currentPosition
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setPreferredTextLanguage("en")
-            .build()
-        player.setMediaItem(item.buildUpon().setSubtitleConfigurations(listOf(subtitleConfig(file))).build(), position)
-        player.prepare()
-        JbosLog.i(TAG, "Subtitles added at ${Format.clock(position)}")
-        appScope.launch { settings.setSubtitles(true, "en") }
-    }
-
     /**
      * Shows [option]'s subtitles, or none when null. The choice is remembered: later movies and
      * episodes start with subtitles in the same language (or off).
      */
     fun selectSubtitles(option: TrackOption?) {
+        if (_state.value.online?.on == true) showOnlineSubtitles(false)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
             clearOverridesOfType(C.TRACK_TYPE_TEXT)
             setTrackTypeDisabled(C.TRACK_TYPE_TEXT, option == null)
@@ -1419,6 +1521,10 @@ class PlayerViewModel(
             durationMs > 0 && positionMs >= durationMs / 2 && (positionMs >= durationMs - 10 * 60_000L || positionMs >= durationMs * 0.9)
         const val SAVE_INTERVAL_MS = 15_000L
         const val ZAP_DEBOUNCE_MS = 350L
+        /** How often downloaded subtitles check the position: well under a frame of reading time. */
+        const val SUBTITLE_TICK_MS = 100L
+        /** How far their timing can be moved, either way. */
+        const val MAX_SUBTITLE_OFFSET_MS = 60_000L
 
         /**
          * Live TV starts once 1 s is buffered (ExoPlayer's default waits for 2.5 s) and resumes
