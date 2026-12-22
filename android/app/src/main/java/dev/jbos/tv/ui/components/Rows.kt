@@ -115,7 +115,7 @@ fun ListItem(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
-        modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p, JbosShapes.Row),
+        modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
         scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(

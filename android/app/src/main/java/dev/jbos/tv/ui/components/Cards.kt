@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -59,7 +60,7 @@ internal fun ArtCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     interaction: MutableInteractionSource,
-    progress: Float,
+    progress: State<Float>,
     modifier: Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -67,7 +68,7 @@ internal fun ArtCard(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.Card),
+        modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.CardRadius),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(

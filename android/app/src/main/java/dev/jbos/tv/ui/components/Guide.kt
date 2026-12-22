@@ -119,7 +119,7 @@ fun GuideRow(
                 Modifier
                     .width(channelColumn)
                     .fillMaxHeight()
-                    .jbosFocus(JbosFocus.Row, p, JbosShapes.Row)
+                    .jbosFocus(JbosFocus.Row, p)
                     .clip(JbosShapes.Row)
                     .background(if (focused) JbosPalette.Focus else JbosPalette.GlassFill)
                     .padding(horizontal = 10.dp),

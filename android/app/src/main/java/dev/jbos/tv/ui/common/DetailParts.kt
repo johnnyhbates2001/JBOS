@@ -276,7 +276,7 @@ private fun CastCard(person: CastMember) {
         Surface(
             onClick = {},
             interactionSource = interaction,
-            modifier = Modifier.size(84.dp).jbosFocus(JbosFocus.Surface, p, CircleShape),
+            modifier = Modifier.size(84.dp).jbosFocus(JbosFocus.Surface, p),
             shape = ClickableSurfaceDefaults.shape(CircleShape),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
             colors = ClickableSurfaceDefaults.colors(containerColor = JbosPalette.PanelHigh, focusedContainerColor = JbosPalette.PanelHigh),

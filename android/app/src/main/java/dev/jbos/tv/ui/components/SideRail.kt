@@ -135,7 +135,7 @@ private fun RailItem(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.height(40.dp).then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(44.dp))
-            .jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+            .jbosFocus(JbosFocus.Surface, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
         scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(

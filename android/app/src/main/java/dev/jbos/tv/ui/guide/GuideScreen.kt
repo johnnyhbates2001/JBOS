@@ -599,7 +599,7 @@ private fun GuideRow(
                 Modifier
                     .width(NameWidth)
                     .fillMaxHeight()
-                    .jbosFocus(JbosFocus.Row, p, JbosShapes.Row)
+                    .jbosFocus(JbosFocus.Row, p)
                     .clip(JbosShapes.Row)
                     .background(if (focused || moving) JbosPalette.Focus else JbosPalette.GlassFill)
                     .padding(horizontal = 10.dp),

@@ -47,6 +47,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.ContinueItem
 import dev.jbos.domain.Movie
 import dev.jbos.domain.NowNext
+import dev.jbos.tv.ui.common.Isolated
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.LocalAppContainer
@@ -187,16 +188,22 @@ fun HomeScreen(
     }
     val continueSlot = HomeSlot.BuiltIn(HomeRow.CONTINUE)
     // The first is where focus lands by default: Continue watching (if shown), else the banner.
-    val keys = buildList {
-        if (continueSlot in layout.visible) addAll(rowKeys(continueSlot))
-        heroSlides.getOrNull(vm.heroIndex.coerceIn(0, (heroSlides.size - 1).coerceAtLeast(0)))?.let { s ->
+    // The banner's keys depend on the slide showing, read only in [keysNow]: the slides rotate every
+    // few seconds, and reading the index here would recompose the whole page each time.
+    val continueKeys = if (continueSlot in layout.visible) rowKeys(continueSlot) else emptyList()
+    val rowKeysAfter = layout.visible.filterNot { it == continueSlot }.flatMap { rowKeys(it) }
+    val slidesNow = rememberUpdatedState(heroSlides)
+    fun keysNow(): List<String> = buildList {
+        addAll(continueKeys)
+        val slides = slidesNow.value
+        slides.getOrNull(vm.heroIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))?.let { s ->
             add("feature:play")
             if (s.item is Movie) add("feature:details")
         }
-        layout.visible.filterNot { it == continueSlot }.forEach { addAll(rowKeys(it)) }
+        addAll(rowKeysAfter)
     }
     if (loaded == null || !ready) return
-    if (keys.isEmpty()) {
+    if (continueKeys.isEmpty() && heroSlides.isEmpty() && rowKeysAfter.isEmpty()) {
         return MessageState(
             title = "Welcome to JBOS",
             message = "Films you start, channels you watch and your favourites will gather here. Pick Live, Movies or Series to begin.",
@@ -204,8 +211,8 @@ fun HomeScreen(
     }
     // The item focus returns to. Read only inside each item (through derivedStateOf), so a focus
     // move recomposes the two items whose flag changed, not the whole page.
-    val keysNow = rememberUpdatedState(keys)
-    val current = remember { derivedStateOf { vm.lastFocusedKey?.takeIf { it in keysNow.value } ?: keysNow.value.firstOrNull() } }
+    val keysState = rememberUpdatedState(::keysNow)
+    val current = remember { derivedStateOf { keysState.value().let { keys -> vm.lastFocusedKey?.takeIf { it in keys } ?: keys.firstOrNull() } } }
     val restoreEntry = rememberEntryFocus()
     // Entering a row for the first time lands on its first card, not the geometrically nearest.
     val rowFirst = remember { mutableMapOf<String, EntryFocus>() }
@@ -301,7 +308,8 @@ fun HomeScreen(
                     )
                 }
 
-                if (heroSlides.isNotEmpty()) {
+                // Its own recompose scope: only the banner follows the slide index as it rotates.
+                if (heroSlides.isNotEmpty()) Isolated {
                     val heroBackdrop = { s: HeroSlide -> heroArt[s.key]?.backdropUrl ?: s.item.posterUrl }
                     val currentSlide = heroSlides[vm.heroIndex.coerceIn(0, heroSlides.lastIndex)]
                     HomeHero(

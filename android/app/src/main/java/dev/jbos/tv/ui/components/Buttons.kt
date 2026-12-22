@@ -58,7 +58,7 @@ fun JbosButton(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+        modifier = modifier.jbosFocus(JbosFocus.Surface, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(
@@ -108,7 +108,7 @@ fun JbosIconButton(
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.size(size).jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+        modifier = modifier.size(size).jbosFocus(JbosFocus.Surface, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(
@@ -136,7 +136,7 @@ fun Pill(
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+        modifier = modifier.jbosFocus(JbosFocus.Surface, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(
@@ -213,7 +213,7 @@ fun JbosTab(
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
+        modifier = modifier.jbosFocus(JbosFocus.Surface, p),
         shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
         scale = noScale,
         colors = ClickableSurfaceDefaults.colors(
