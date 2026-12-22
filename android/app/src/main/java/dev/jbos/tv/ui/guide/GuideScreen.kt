@@ -117,6 +117,8 @@ fun GuideScreen(
     onPlay: (Channel, String) -> Unit,
     /** OK on a past programme of a catch-up channel (TODO 1). */
     onPlayCatchup: (Channel, EpgProgramme) -> Unit = { _, _ -> },
+    /** Opens search for channels and programmes. */
+    onSearch: () -> Unit = {},
 ) {
     val vm = jbosViewModel { GuideViewModel(catalogRepository, epgRepository, libraryRepository, settingsStore) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
@@ -196,6 +198,14 @@ fun GuideScreen(
             contentPadding = PaddingValues(vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            // Search channels and programmes, as Movies and Series can, without going back to the rail.
+            item(key = "search") {
+                ListItem(onClick = onSearch, modifier = Modifier.padding(bottom = 8.dp)) {
+                    Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Search", style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             itemsIndexed(cats.orEmpty(), key = { _, c -> c.id }) { _, category ->
                 val isSelected = category.id == selectedId
                 ListItem(

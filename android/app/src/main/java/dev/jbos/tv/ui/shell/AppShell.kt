@@ -252,6 +252,7 @@ private fun SectionContent(
                     ),
                 )
             },
+            onSearch = { ctx.beforeLeave(); onSearch(ContentType.LIVE) },
         )
         Section.MOVIES -> PosterBrowserScreen(
             type = ContentType.MOVIE,

@@ -73,6 +73,35 @@ class SectionSearchTest {
         compose.awaitText("⇅  Sort: Popular", 5_000)
     }
 
+    @Test fun liveSearch_atTheTopOfTheCategories_searchesChannels_andBackReturns() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) { JbosTheme { JbosNavHost(container) } }
+        }
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(KeyEvent.KEYCODE_BACK)
+        compose.awaitFocusOn("Home")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Live")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("UK | News", 5_000)
+        // Above Favourites, at the top of the list.
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("★ Favourites")
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("Search")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+
+        compose.awaitText("Search channels and TV programmes", 5_000)
+        compose.onNode(hasSetTextAction()).performTextReplacement("news")
+        compose.awaitText("News 1", 5_000)
+        // Films aren't searched here.
+        compose.onNode(hasSetTextAction()).performTextReplacement("movie 1")
+        compose.awaitText("Nothing found", 5_000, substring = true)
+
+        compose.press(KeyEvent.KEYCODE_BACK)
+        compose.awaitText("★ Favourites", 5_000)
+    }
+
     @Test fun only_keepsOneKind() {
         // "s 1" matches News 1 (a channel) and Drama Series 1.
         val all = runBlocking { container.catalogRepository.search("s 1") }
