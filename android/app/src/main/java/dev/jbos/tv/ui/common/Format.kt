@@ -10,7 +10,8 @@ import java.util.Locale
 
 object Format {
     private val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
-    private val dateTimeFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
+    // The 24-hour clock, like every other time in the app ("22 Dec 2026, 16:02").
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.getDefault())
 
     fun date(epochSec: Long): String =
         dateFormatter.format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))
@@ -49,7 +50,6 @@ object Format {
 
     fun count(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
 
-    /** Playback position: "4:05" or "1:02:15". */
     /** "77 min left", "1 h 17 min left", "Less than a minute left". */
     fun timeLeft(positionMs: Long, durationMs: Long): String {
         val minutes = ((durationMs - positionMs).coerceAtLeast(0) + 59_999) / 60_000
@@ -61,6 +61,7 @@ object Format {
         }
     }
 
+    /** Playback position: "4:05" or "1:02:15". */
     fun clock(ms: Long): String {
         val total = ms / 1000
         val h = total / 3600

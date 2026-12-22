@@ -13,6 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
@@ -139,13 +142,20 @@ fun SettingsScreen(
     /** Signing in to OpenSubtitles: the username typed so far (asked first), then the password. */
     var subtitlesSignIn by remember { mutableStateOf<String?>(null) }
     var askingSubtitlesUser by remember { mutableStateOf(false) }
+    // Focus asked for by name from outside the page (once the focused button has gone): the pane's
+    // own way in, its first control, must not redirect it.
+    val direct = remember { booleanArrayOf(false) }
+    fun focusDirectly(target: FocusRequester) {
+        direct[0] = true
+        try { runCatching { target.requestFocus() } } finally { direct[0] = false }
+    }
     // Deleting a profile removes the focused button: focus then goes to "Add profile…", not nowhere.
     val addProfileFocus = remember { FocusRequester() }
     var refocusAfterDelete by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(profiles.size) {
         if (refocusAfterDelete) {
             refocusAfterDelete = false
-            runCatching { addProfileFocus.requestFocus() }
+            focusDirectly(addProfileFocus)
         }
     }
 
@@ -156,6 +166,8 @@ fun SettingsScreen(
     // Going into a page lands on its first control, wherever the page's entry sits on the left.
     val pageStart = rememberEntryFocus()
     val focusManager = LocalFocusManager.current
+    val remindersTop = remember { FocusRequester() }
+    var lostReminderFocus by remember { mutableStateOf(false) }
     // A row about to go: move up off it first, or focus falls back to the side menu.
     val leaveUp = { focusManager.moveFocus(FocusDirection.Up) || focusManager.moveFocus(FocusDirection.Down) }
     // Back from the screen a button opened (categories, the account): focus that button again.
@@ -211,7 +223,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .fillMaxHeight()
                 .focusProperties {
-                    enter = { if (restoring[0]) FocusRequester.Default else pageStart.orDefault() }
+                    enter = { if (restoring[0] || direct[0]) FocusRequester.Default else pageStart.orDefault() }
                     // Up or Down past the page's first or last button stays put: the nearest thing on screen
                     // there is another entry in the list on the left, which would switch pages.
                     exit = { direction ->
@@ -281,13 +293,16 @@ fun SettingsScreen(
                             "Everyone gets their own favourite channels, lists, Watchlist and Continue watching. Switch from the top of the side menu.",
                         )
                         profiles.forEach { profile ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 ProfileAvatar(profile)
-                                Text(profile.name, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 260.dp))
+                                Text(profile.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 // Stays put when pressed (only its label changes), so focus isn't lost.
                                 val inUse = profile.id == activeProfile.id
                                 JbosButton(if (inUse) "In use" else "Use", onClick = { profilesVm.switchTo(profile) }, selected = inUse, modifier = Modifier.entryFocus(pageStart, active = profile == profiles.first()))
-                                if (!profile.isHousehold) {
+                            }
+                            // On a line of their own: beside the name they'd squeeze it (and each other) in the panel.
+                            if (!profile.isHousehold) {
+                                Row(Modifier.padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     JbosButton("Rename", onClick = { renamingProfile = profile })
                                     JbosButton("Colour", onClick = { profilesVm.nextColor(profile) })
                                     JbosButton("Delete", onClick = { refocusAfterDelete = true; profilesVm.delete(profile) })
@@ -368,21 +383,29 @@ fun SettingsScreen(
                         Hint("When something you follow starts on live TV, a pop-up offers to watch it, wherever you are in the app. Programmes you pick in the guide (hold OK or press ☰), on Home or in Search remind you either way; they're listed here.")
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             JbosButton("Pop up for things I follow", onClick = { vm.setRemindFollows(true) }, selected = remindFollows)
-                            JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows)
+                            JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows, modifier = Modifier.focusRequester(remindersTop))
+                        }
+                        // A reminder leaves the list when it fires; if its Cancel had focus, keep
+                        // focus on this page instead of letting it fall to the side menu.
+                        LaunchedEffect(lostReminderFocus) {
+                            if (lostReminderFocus) { focusDirectly(remindersTop); lostReminderFocus = false }
                         }
                         // The ones set by hand: what's coming, and a way to cancel each.
                         if (reminders.isNotEmpty()) {
                             Text("Set", style = JbosType.Meta, color = JbosPalette.Tertiary, modifier = Modifier.padding(top = 8.dp))
                         }
-                        reminders.forEach { r ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        reminders.forEach { r -> key(r.key) {
+                            var hasFocus by remember { mutableStateOf(false) }
+                            val focusedNow by rememberUpdatedState(hasFocus)
+                            DisposableEffect(Unit) { onDispose { if (focusedNow) lostReminderFocus = true } }
+                            Row(Modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(r.title, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(reminderLine(r), style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 JbosButton("Cancel", onClick = { leaveUp(); vm.cancelReminder(r) })
                             }
-                        }
+                        } }
                     }
                 }
                 SettingsPage.LIVE -> {
@@ -403,7 +426,7 @@ fun SettingsScreen(
                     }
                     SettingsPanel("Your channel lists") {
                         if (channelLists.isEmpty()) {
-                            Hint("Make your own lists, such as Football or Kids: in the guide, hold OK (or press ☰) on a channel, then Add to list….")
+                            Hint("Make your own lists, such as Football or Kids: in the guide, hold OK (or press ☰) on a channel, then Add to list…")
                         } else {
                             Hint("Your lists show under ★ Favourites in the guide, and Up / Down in the player stay within them.")
                             channelLists.forEachIndexed { i, list ->
