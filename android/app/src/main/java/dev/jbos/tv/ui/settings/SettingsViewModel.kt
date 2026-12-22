@@ -7,6 +7,7 @@ import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.GuideState
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.Reminder
 import dev.jbos.domain.ChannelList
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.data.store.BackgroundSyncRun
@@ -95,6 +96,13 @@ class SettingsViewModel(
 
     fun setRemindFollows(on: Boolean) {
         viewModelScope.launch { settings.setRemindFollows(on) }
+    }
+
+    /** The reminders set and still to come, soonest first. */
+    val reminders: StateFlow<List<Reminder>> = catalog.reminders().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun cancelReminder(reminder: Reminder) {
+        viewModelScope.launch { runCatching { catalog.clearReminders(listOf(reminder.key)) } }
     }
 
     /** Keywords for "Coming up for you" on Home. */

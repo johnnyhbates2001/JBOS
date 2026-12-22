@@ -81,6 +81,10 @@ fun ProgrammeCard(
 /** Reminders, for programme cards: which are set, and setting or clearing one with a toast. */
 class ProgrammeReminders(val keys: Set<String>, private val toggleIt: (ProgrammeHit) -> Unit) {
     fun isSet(hit: ProgrammeHit): Boolean = reminderKey(hit) in keys
+    /** Start times of the programmes on channel [channelId] with a reminder set. */
+    fun startsOn(channelId: Long): Set<Long> = keys.mapNotNullTo(HashSet()) { key ->
+        key.substringBefore(':').toLongOrNull()?.takeIf { it == channelId }?.let { key.substringAfter(':').toLongOrNull() }
+    }
     fun toggle(hit: ProgrammeHit) = toggleIt(hit)
 }
 
