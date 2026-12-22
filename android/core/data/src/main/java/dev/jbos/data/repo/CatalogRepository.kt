@@ -47,6 +47,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -868,8 +869,139 @@ class CatalogRepository(
         val id = accounts.currentCredentials().accountId
         if (settings.providerCategories(id).first()) return
         listOf(ContentType.LIVE, ContentType.SERIES, ContentType.MOVIE).forEach { type ->
-            withContext(Dispatchers.Default) { genreIndexFor(id, type, providerCategoriesOf(id, type).first()) }
+            withContext(Dispatchers.Default) {
+                val cats = providerCategoriesOf(id, type).first()
+                genreIndexFor(id, type, cats)
+                if (type == ContentType.MOVIE) filmGenreIndex(id, cats)
+            }
         }
+    }
+
+    // ---- The film genre index ----
+    //
+    // Which films are in each genre: by their TMDB genres when they have them, else by their
+    // category's name (and Music and Stage by category too). Asking SQLite per genre walked the
+    // whole catalog (190,000 films on the owner's provider), seconds on a Fire TV Stick for each
+    // genre opened. Instead one pass over the catalog keeps each genre's newest and most popular
+    // GENRE_LIMIT ids, and opening a genre loads those films by id.
+
+    private class FilmGenreIndex(
+        val key: List<String>,
+        /** [filmTablesVersion] when the scan started. */
+        val version: Long,
+        val builtAtMs: Long,
+        val tookMs: Long,
+        val newest: Map<Genre, LongArray>,
+        val popular: Map<Genre, LongArray>,
+    )
+
+    /** Changes whenever films or their TMDB genres do (a sync, a lookup, the popularity refresh). */
+    private val filmTablesVersion = java.util.concurrent.atomic.AtomicLong()
+
+    init {
+        db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer(arrayOf("vod_streams", "movie_genres")) {
+            override fun onInvalidated(tables: Set<String>) {
+                filmTablesVersion.incrementAndGet()
+            }
+        })
+    }
+
+    private val filmIndexes = HashMap<String, FilmGenreIndex>()
+    private val filmIndexLock = Mutex()
+    private val filmIndexScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+    @Volatile private var filmRebuild: kotlinx.coroutines.Job? = null
+    /** Counts finished background rebuilds, so open genre lists load again from the new index. */
+    private val filmIndexBuilds = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    /**
+     * The index for [cats], built now if there is none. If films or genres changed since it was
+     * built: rebuilt now when that is quick (it took under [FILM_INDEX_INLINE_MS] last time),
+     * otherwise this one is used while a new one builds in the background (at most once per
+     * [FILM_INDEX_REFRESH_MS], so a burst of TMDB lookups can't keep the CPU busy).
+     */
+    private suspend fun filmGenreIndex(id: String, cats: List<Category>): FilmGenreIndex {
+        val key = cats.map { it.id + "=" + it.rawName }
+        val have = filmIndexLock.withLock { filmIndexes[id] }?.takeIf { it.key == key }
+            ?: return buildFilmGenreIndex(id, cats, key)
+        if (have.version == filmTablesVersion.get()) return have
+        if (have.tookMs < FILM_INDEX_INLINE_MS) return buildFilmGenreIndex(id, cats, key)
+        if (filmRebuild?.isActive != true && System.currentTimeMillis() - have.builtAtMs >= FILM_INDEX_REFRESH_MS) {
+            filmRebuild = filmIndexScope.launch {
+                runCatching { buildFilmGenreIndex(id, cats, key) }
+                filmIndexBuilds.value++
+            }
+        }
+        return have
+    }
+
+    private suspend fun buildFilmGenreIndex(id: String, cats: List<Category>, key: List<String>): FilmGenreIndex = filmIndexLock.withLock {
+        // Someone may have built it while this waited for the lock.
+        filmIndexes[id]?.takeIf { it.key == key && it.version == filmTablesVersion.get() }?.let { return it }
+        val version = filmTablesVersion.get() // before the scan: a change during it leaves the index stale
+        val start = System.nanoTime()
+        val visible = cats.mapTo(HashSet()) { it.id }
+        // Each category's genres by name (only those that have any).
+        val categoryGenres = HashMap<String, MutableSet<Genre>>()
+        genreIndexFor(id, ContentType.MOVIE, cats).categoryIds.forEach { (g, ids) -> ids.forEach { categoryGenres.getOrPut(it) { HashSet() }.add(g) } }
+        val decoded = HashMap<String, Set<Genre>>()
+        val newest = HashMap<Genre, TopFilms>()
+        val popular = HashMap<Genre, TopFilms>()
+        fun add(g: Genre, row: dev.jbos.data.db.FilmGenreRow) {
+            newest.getOrPut(g) { TopFilms(GENRE_LIMIT, byPopularity = false) }.offer(row)
+            popular.getOrPut(g) { TopFilms(GENRE_LIMIT, byPopularity = true) }.offer(row)
+        }
+        var after = Long.MIN_VALUE
+        while (true) {
+            val page = db.movieGenreDao().genreScan(id, after, FILM_SCAN_PAGE)
+            for (row in page) {
+                val cat = row.categoryId
+                if (cat != null && cat !in visible) continue // a category the user hides
+                val byCategory = cat?.let { categoryGenres[it] }.orEmpty()
+                val own = row.genres?.takeIf { it.isNotEmpty() }?.let { s -> decoded.getOrPut(s) { Genre.decode(s) } }
+                if (own == null) {
+                    byCategory.forEach { add(it, row) }
+                } else {
+                    // A film's own genres (TMDB) decide when it has them; Music and Stage go by category too.
+                    own.forEach { add(it, row) }
+                    byCategory.forEach { if (it.byCategory && it !in own) add(it, row) }
+                }
+            }
+            if (page.size < FILM_SCAN_PAGE) break
+            after = page.last().streamId
+        }
+        val tookMs = JbosLog.msSince(start)
+        JbosLog.i(TAG, "Built the film genre index in $tookMs ms")
+        FilmGenreIndex(
+            key = key,
+            version = version,
+            builtAtMs = System.currentTimeMillis(),
+            tookMs = tookMs,
+            newest = newest.mapValues { it.value.ids() },
+            popular = popular.mapValues { it.value.ids() },
+        ).also { filmIndexes[id] = it }
+    }
+
+    /**
+     * The best [limit] films offered, kept in a heap with the weakest on top: newest first, or most
+     * popular first (films TMDB has no popularity for after, newest first).
+     */
+    private class TopFilms(private val limit: Int, byPopularity: Boolean) {
+        private class Entry(val id: Long, val added: Long, val popularity: Double?)
+
+        private val better: Comparator<Entry> = if (byPopularity) {
+            compareBy<Entry> { it.popularity == null }.thenByDescending { it.popularity ?: 0.0 }.thenByDescending { it.added }
+        } else {
+            compareByDescending { it.added }
+        }
+        private val heap = java.util.PriorityQueue(limit + 1, better.reversed())
+
+        fun offer(row: dev.jbos.data.db.FilmGenreRow) {
+            val e = Entry(row.streamId, row.addedEpochSec ?: 0L, row.popularity)
+            if (heap.size < limit) heap.add(e)
+            else if (better.compare(e, heap.peek()) < 0) { heap.poll(); heap.add(e) }
+        }
+
+        fun ids(): LongArray = heap.sortedWith(better).map { it.id }.toLongArray()
     }
 
     /** The genre categories with something in them: "Recently added" first (Movies, TV Shows), "Other channels" last (Live). */
@@ -891,36 +1023,29 @@ class CatalogRepository(
         }
 
     private fun genreMovies(id: String, categoryId: String): Flow<List<Movie>> =
-        combine(providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE), settings.movieVersionPicks(id)) { cats, r, picks -> Triple(cats, r, picks) }
+        combine(
+            providerCategoriesOf(id, ContentType.MOVIE),
+            rules(id, ContentType.MOVIE),
+            settings.movieVersionPicks(id),
+            filmIndexBuilds, // a background rebuild of the film index shows here when it finishes
+        ) { cats, r, picks, _ -> Triple(cats, r, picks) }
             .mapLatest { (cats, r, picks) ->
                 val start = System.nanoTime()
-                val visible = cats.mapTo(HashSet()) { it.id }
                 val recent = Genre.isRecent(categoryId)
                 val rows = if (recent) {
+                    val visible = cats.mapTo(HashSet()) { it.id }
                     db.vodStreamDao().observeRecent(id, GENRE_LIMIT * 2).first().filter { it.categoryId == null || it.categoryId in visible }
                 } else {
                     val genre = Genre.fromCategoryId(categoryId)?.second
-                    val catIds = genre?.let { genreIndexFor(id, ContentType.MOVIE, cats).categoryIds[it] }.orEmpty().toSet()
                     if (genre == null) {
                         emptyList()
                     } else {
-                        // A film's own genres (TMDB) decide when it has them; otherwise its category's name does.
-                        val chunks = catIds.toList().chunked(SQL_CHUNK).ifEmpty { listOf(listOf("")) }
-                        val popular = r.sortOrder == SortOrder.POPULAR
-                        chunks.flatMap {
-                            // Most popular first when sorting by it, so the cap keeps the popular ones, not just the newest.
-                            if (popular) db.movieGenreDao().inGenreByPopularity(id, it, "%|${genre.name}|%", GENRE_LIMIT)
-                            else db.movieGenreDao().inGenre(id, it, "%|${genre.name}|%", GENRE_LIMIT)
-                        }
-                            .distinctBy { it.vod.streamId }
-                            .filter { (it.vod.categoryId == null || it.vod.categoryId in visible) }
-                            .filter { row ->
-                                if (row.genres.isNullOrEmpty()) row.vod.categoryId in catIds
-                                else genre in Genre.decode(row.genres) || (genre.byCategory && row.vod.categoryId in catIds)
-                            }
-                            .map { it.vod }
-                            .let { list -> if (popular) list else list.sortedByDescending { it.addedEpochSec ?: 0L } }
-                            .take(GENRE_LIMIT)
+                        // The genre's films, worked out ahead of time (filmGenreIndex): a lookup by id.
+                        // Most popular first when sorting by it, so the cap keeps the popular ones.
+                        val index = filmGenreIndex(id, cats)
+                        val ids = (if (r.sortOrder == SortOrder.POPULAR) index.popular[genre] else index.newest[genre]) ?: LongArray(0)
+                        val order = HashMap<Long, Int>(ids.size * 2).apply { ids.forEachIndexed { i, s -> put(s, i) } }
+                        ids.toList().chunked(SQL_CHUNK).flatMap { db.vodStreamDao().getByIds(id, it) }.sortedBy { order[it.streamId] }
                     }
                 }
                 val items = rows.map { it.toDomain() }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
@@ -1209,6 +1334,12 @@ class CatalogRepository(
         const val GENRE_LIMIT = 2000
         /** Under SQLite's 999 bound parameters. */
         const val SQL_CHUNK = 500
+        /** Films read per page while building the film genre index. */
+        const val FILM_SCAN_PAGE = 20_000
+        /** A film genre index that built faster than this is rebuilt on the spot when films change. */
+        const val FILM_INDEX_INLINE_MS = 300L
+        /** Otherwise at most this often, in the background. */
+        const val FILM_INDEX_REFRESH_MS = 30_000L
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000

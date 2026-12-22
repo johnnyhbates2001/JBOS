@@ -535,7 +535,7 @@ data class SeriesGenreRow(val seriesId: Long, val categoryId: String?, val genre
 data class MovieToLookUp(val streamId: Long, val name: String, val year: Int?)
 
 /** A film row with its TMDB genres, if looked up. */
-data class VodWithGenres(@androidx.room.Embedded val vod: VodStreamEntity, val genres: String?)
+data class FilmGenreRow(val streamId: Long, val categoryId: String?, val addedEpochSec: Long?, val genres: String?, val popularity: Double?)
 
 @Dao
 interface MovieGenreDao {
@@ -553,20 +553,17 @@ interface MovieGenreDao {
     )
     suspend fun toLookUp(accountId: String, categoryIds: List<String>, limit: Int, retryBefore: Long): List<MovieToLookUp>
 
-    /** Newest films in [categoryIds], or anywhere with TMDB genres matching [pattern], with their genres. */
+    /**
+     * Every film's category, date added, TMDB genres and popularity, a page at a time in id order
+     * (after [after]), for the film genre index: a handful of narrow columns, so the whole catalog
+     * streams through in a few MB.
+     */
     @Query(
-        "SELECT v.*, g.genres AS genres FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
-            "WHERE v.accountId = :accountId AND (v.categoryId IN (:categoryIds) OR g.genres LIKE :pattern) ORDER BY v.addedEpochSec DESC LIMIT :limit",
+        "SELECT v.streamId AS streamId, v.categoryId AS categoryId, v.addedEpochSec AS addedEpochSec, g.genres AS genres, g.popularity AS popularity " +
+            "FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
+            "WHERE v.accountId = :accountId AND v.streamId > :after ORDER BY v.streamId LIMIT :limit",
     )
-    suspend fun inGenre(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
-
-    /** As [inGenre], most popular first (TMDB), then newest. */
-    @Query(
-        "SELECT v.*, g.genres AS genres FROM vod_streams v LEFT JOIN movie_genres g ON g.accountId = v.accountId AND g.streamId = v.streamId " +
-            "WHERE v.accountId = :accountId AND (v.categoryId IN (:categoryIds) OR g.genres LIKE :pattern) " +
-            "ORDER BY (g.popularity IS NULL), g.popularity DESC, v.addedEpochSec DESC LIMIT :limit",
-    )
-    suspend fun inGenreByPopularity(accountId: String, categoryIds: List<String>, pattern: String, limit: Int): List<VodWithGenres>
+    suspend fun genreScan(accountId: String, after: Long, limit: Int): List<FilmGenreRow>
 
     /** Every copy of the films surely matched to any of [tmdbIds]. */
     @Query(

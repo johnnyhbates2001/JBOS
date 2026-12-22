@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -154,7 +155,11 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
     val fade = remember { Animatable(1f) }
     LaunchedEffect(baked) {
         val next = baked ?: return@LaunchedEffect
-        previous = shown
+        // Fade from what is on screen. A new image often arrives mid-fade (each focus move in a grid
+        // brings one): starting from the half-shown image alone made the whole screen jump.
+        val from = previous
+        val on = shown
+        previous = if (from != null && on != null && fade.value < 1f) blend(from, on, fade.value) else on
         shown = next
         if (previous != null) {
             fade.snapTo(0f)
@@ -170,6 +175,16 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
             shown?.let { drawImage(it, dstSize = dst, alpha = if (previous != null) fade.value else 1f, filterQuality = FilterQuality.Low) }
         },
     )
+}
+
+/** [top] drawn over [bottom] at [alpha]: the frame a crossfade between them shows. Both are small (backdrop size). */
+internal fun blend(bottom: ImageBitmap, top: ImageBitmap, alpha: Float): ImageBitmap {
+    val b = bottom.asAndroidBitmap()
+    val out = b.copy(Bitmap.Config.ARGB_8888, true)
+    val canvas = android.graphics.Canvas(out)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { this.alpha = (alpha * 255).roundToInt().coerceIn(0, 255) }
+    canvas.drawBitmap(top.asAndroidBitmap(), null, android.graphics.Rect(0, 0, out.width, out.height), paint)
+    return out.asImageBitmap()
 }
 
 /** The base colour, [art] centre-cropped to 16:9 and dimmed by [dim], and the [tint] glow: one small bitmap. */

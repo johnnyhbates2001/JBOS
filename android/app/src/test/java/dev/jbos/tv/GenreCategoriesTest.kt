@@ -91,6 +91,21 @@ class GenreCategoriesTest {
         assertEquals("Action Movie 3" to 2013, sent.last())
     }
 
+    /** Genre lists come from an index built ahead of time; it follows films' genres changing. */
+    @Test fun filmGenreLists_followNewGenres() = runBlocking {
+        val repo = container.catalogRepository
+        val acc = TEST_CREDS.accountId
+        val action = Genre.ACTION.categoryId(ContentType.MOVIE)
+        val comedy = Genre.COMEDY.categoryId(ContentType.MOVIE)
+        assertEquals(12, repo.movies(action).first().size) // builds the index
+        container.database.movieGenreDao().upsertAll(listOf(dev.jbos.data.db.MovieGenreEntity(acc, 5001L, "|COMEDY|", 1L)))
+        // Room tells the index about the write shortly after it commits.
+        val deadline = System.currentTimeMillis() + 5_000
+        while (repo.movies(comedy).first().map { it.name } != listOf("Action Movie 1 (2011)") && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(50)
+        assertEquals(listOf("Action Movie 1 (2011)"), repo.movies(comedy).first().map { it.name })
+        assertTrue("Action Movie 1 (2011)" !in repo.movies(action).first().map { it.name })
+    }
+
     @Test fun settingsSwitchBringsBackTheProvidersCategories() = runBlocking {
         val repo = container.catalogRepository
         repo.setUseProviderCategories(true)
