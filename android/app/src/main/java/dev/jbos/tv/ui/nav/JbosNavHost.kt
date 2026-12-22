@@ -212,7 +212,30 @@ private fun JbosNavGraph(container: AppContainer) {
             )
         }
         composable<PlayerRoute> { entry ->
-            PlayerScreen(route = entry.toRoute<PlayerRoute>(), onExit = { nav.popBackStack() })
+            val route = entry.toRoute<PlayerRoute>()
+            // The film's details or the show's page. Back from there goes where the player was
+            // opened from; when that was the same page, it just goes back to it.
+            val details: Any? = when {
+                route.kind == PlayerKind.MOVIE -> MovieDetailRoute(route.streamId)
+                route.kind == PlayerKind.EPISODE && route.seriesId > 0 -> SeriesDetailRoute(route.seriesId)
+                else -> null
+            }
+            PlayerScreen(
+                route = route,
+                onExit = { nav.popBackStack() },
+                onOpenDetails = details?.let { target ->
+                    {
+                        val previous = nav.previousBackStackEntry?.destination
+                        val cameFromIt = when (target) {
+                            is MovieDetailRoute -> previous?.hasRoute<MovieDetailRoute>() == true
+                            is SeriesDetailRoute -> previous?.hasRoute<SeriesDetailRoute>() == true
+                            else -> false
+                        }
+                        if (cameFromIt) nav.popBackStack()
+                        else nav.navigate(target) { popUpTo<PlayerRoute> { inclusive = true } }
+                    }
+                },
+            )
         }
     }
 }

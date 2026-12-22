@@ -112,6 +112,8 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(
     route: PlayerRoute,
     onExit: () -> Unit,
+    /** Films and episodes: leaves for the film's details or the show's page (null when there is none). */
+    onOpenDetails: (() -> Unit)? = null,
     /** How long paused before the pause screen shows; tests shorten it. */
     pauseScreenAfterMs: Long = PAUSE_SCREEN_AFTER_MS,
 ) {
@@ -221,6 +223,17 @@ fun PlayerScreen(
             exiting = true // stop the focus guard so the previous screen can take focus
             onExit()
         }
+    }
+    // The film's details or the show's page: from the controls, or when the stream won't play.
+    val detailsLabel = when {
+        onOpenDetails == null -> null
+        route.kind == dev.jbos.tv.ui.nav.PlayerKind.MOVIE -> "Film details"
+        else -> "Series page"
+    }
+    fun openDetails() {
+        if (exiting) return
+        exiting = true // stop the focus guard so the next screen can take focus
+        onOpenDetails?.invoke()
     }
     // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
     BackHandler(onBack = ::handleBack)
@@ -508,6 +521,8 @@ fun PlayerScreen(
                         toast.show(if (added) "★ Added to Favourites" else "Removed from Favourites")
                     }
                 },
+                detailsLabel = detailsLabel,
+                onDetails = ::openDetails,
             )
         }
 
@@ -530,6 +545,7 @@ fun PlayerScreen(
                     Row(Modifier.padding(top = 24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
                         if (canSwitchServer) JbosButton("Try another server", onClick = vm::tryAnotherServer)
+                        detailsLabel?.let { JbosButton(it, onClick = ::openDetails, icon = JbosIcons.Info) }
                         JbosButton("Back", onClick = onExit)
                     }
                 }
@@ -792,6 +808,9 @@ private fun Controls(
     onStreamInfo: () -> Unit,
     onPicture: () -> Unit,
     onToggleFavorite: () -> Unit,
+    /** "Film details" or "Series page", or null when there is no page to open. */
+    detailsLabel: String? = null,
+    onDetails: () -> Unit = {},
 ) {
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
@@ -843,6 +862,7 @@ private fun Controls(
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
+                detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
                 state.nextEpisodeTitle?.let { next ->
                     JbosButton("Next episode ▸", onClick = player::playNextEpisode)
                     Text(next, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
