@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.search
 
+import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.data.repo.SearchResults
@@ -90,17 +89,15 @@ fun SearchKeypad(
 
 @Composable
 private fun PadKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = PadKey) {
-    Surface(
+    LightSurface(
         onClick = onClick,
         modifier = modifier.width(width).height(PadKey),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Small),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Small,
+        focusedScale = 1.1f,
+        containerColor = JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(label, style = JbosType.BodyStrong, maxLines = 1)
@@ -134,18 +131,16 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
         is Channel -> TopFacts(item.name, listOfNotNull("Live channel", item.number?.let { "No. $it" }), item.logoUrl, true)
         else -> return
     }
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Panel),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Panel,
+        focusedScale = 1.02f,
+        containerColor = JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             val artModifier = Modifier

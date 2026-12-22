@@ -35,9 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.theme.JbosMotion
@@ -131,19 +129,16 @@ private fun RailItem(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.height(40.dp).then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(44.dp))
             .jbosFocus(JbosFocus.Surface, p),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected && expanded) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-            contentColor = if (selected) JbosPalette.Text else JbosPalette.Tertiary,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Pill,
+        containerColor = if (selected && expanded) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+        contentColor = if (selected) JbosPalette.Text else JbosPalette.Tertiary,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Row(
             Modifier.fillMaxHeight().padding(horizontal = 12.dp),

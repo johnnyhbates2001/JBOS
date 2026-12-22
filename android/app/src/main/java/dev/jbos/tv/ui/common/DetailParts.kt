@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.common
 
+import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,8 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
@@ -198,18 +197,15 @@ fun ExpandablePlot(text: String, title: String, modifier: Modifier = Modifier, m
     var open by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    Surface(
+    LightSurface(
         onClick = { open = true },
         interactionSource = interaction,
         modifier = modifier.offset(x = (-10).dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.GlassFill,
-            focusedContentColor = JbosPalette.Text,
-        ),
+        shape = RoundedCornerShape(10.dp),
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.GlassFill,
+        focusedContentColor = JbosPalette.Text,
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(text, style = JbosType.Body.copy(fontSize = JbosType.Body.fontSize * 1.07f), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
@@ -273,16 +269,13 @@ private fun CastCard(person: CastMember) {
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     Column(Modifier.width(96.dp).zIndex(if (focused) 1f else 0f), horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
+        LightSurface(
             onClick = {},
             interactionSource = interaction,
             modifier = Modifier.size(84.dp).jbosFocus(JbosFocus.Surface, p),
-            shape = ClickableSurfaceDefaults.shape(CircleShape),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-            colors = ClickableSurfaceDefaults.colors(containerColor = JbosPalette.PanelHigh, focusedContainerColor = JbosPalette.PanelHigh),
-            border = ClickableSurfaceDefaults.border(
-                focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(2.dp, JbosPalette.Focus), shape = CircleShape),
-            ),
+            shape = CircleShape,
+            containerColor = JbosPalette.PanelHigh, focusedContainerColor = JbosPalette.PanelHigh,
+            focusedBorder = androidx.compose.foundation.BorderStroke(2.dp, JbosPalette.Focus),
         ) {
             PersonPhoto(person)
         }

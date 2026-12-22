@@ -92,39 +92,12 @@ internal fun ArtCard(
 ) {
     val scope = rememberCoroutineScope()
     val press = remember { Animatable(1f) }
-    val longClicked = remember { booleanArrayOf(false) }
-    val click by rememberUpdatedState(onClick)
-    val longClick by rememberUpdatedState(onLongClick)
     Box(
         modifier
             .jbosFocus(JbosFocus.Card, progress, JbosShapes.CardRadius)
-            .onFocusChanged { if (!it.isFocused && press.value != 1f) scope.launch { press.snapTo(1f) } }
-            .onKeyEvent { e ->
-                val key = e.nativeKeyEvent
-                if (key.keyCode !in SelectKeys) return@onKeyEvent false
-                when (key.action) {
-                    NativeKeyEvent.ACTION_DOWN -> when (key.repeatCount) {
-                        0 -> scope.launch { press.animateTo(PRESSED_SCALE, tween(PRESS_MS)) }
-                        1 -> longClick?.let {
-                            longClicked[0] = true
-                            scope.launch { press.animateTo(1f, tween(PRESS_MS)) }
-                            it()
-                        }
-                    }
-                    NativeKeyEvent.ACTION_UP ->
-                        if (longClicked[0]) longClicked[0] = false
-                        else {
-                            scope.launch { press.animateTo(1f, tween(PRESS_MS)) }
-                            click()
-                        }
-                }
-                true
-            }
-            .focusable(interactionSource = interaction)
-            .semantics(mergeDescendants = true) {
-                onClick { click(); true }
-                onLongClick { longClick?.let { it(); true } ?: false }
-            }
+            .selectClickable(onClick, onLongClick, interaction, onPress = { down ->
+                scope.launch { press.animateTo(if (down) PRESSED_SCALE else 1f, tween(PRESS_MS)) }
+            })
             .graphicsLayer {
                 val s = press.value
                 scaleX = s
@@ -159,7 +132,6 @@ private fun Modifier.focusRing(progress: State<Float>): Modifier = drawWithConte
     }
 }
 
-private val SelectKeys = intArrayOf(NativeKeyEvent.KEYCODE_DPAD_CENTER, NativeKeyEvent.KEYCODE_ENTER, NativeKeyEvent.KEYCODE_NUMPAD_ENTER)
 private const val PRESSED_SCALE = 0.97f
 private const val PRESS_MS = 90
 private val FOCUS_RING = 2.dp

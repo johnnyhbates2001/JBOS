@@ -22,9 +22,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.common.entryFocus
 import dev.jbos.tv.ui.common.rememberEntryFocus
@@ -34,7 +32,6 @@ import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 
-private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.97f)
 
 /**
  * Glass at rest, white when focused (scale 1.08). [selected] marks the active choice of a group
@@ -54,32 +51,24 @@ fun JbosButton(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier.jbosFocus(JbosFocus.Surface, p),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = when {
-                primary -> JbosPalette.Text.copy(alpha = 0.9f)
-                selected -> Color.White.copy(alpha = 0.24f)
-                else -> JbosPalette.GlassFill
-            },
-            contentColor = if (primary) JbosPalette.OnFocus else JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-            disabledContainerColor = JbosPalette.GlassFill,
-            disabledContentColor = JbosPalette.Tertiary,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = androidx.tv.material3.Border(
-                androidx.compose.foundation.BorderStroke(1.dp, if (selected) JbosPalette.Text else JbosPalette.GlassStroke),
-                shape = JbosShapes.Pill,
-            ),
-            focusedBorder = androidx.tv.material3.Border.None,
-        ),
+        shape = JbosShapes.Pill,
+        pressedScale = 0.97f,
+        containerColor = when {
+            primary -> JbosPalette.Text.copy(alpha = 0.9f)
+            selected -> Color.White.copy(alpha = 0.24f)
+            else -> JbosPalette.GlassFill
+        },
+        contentColor = if (primary) JbosPalette.OnFocus else JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
+        disabledContainerColor = JbosPalette.GlassFill,
+        disabledContentColor = JbosPalette.Tertiary,
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) JbosPalette.Text else JbosPalette.GlassStroke),
     ) {
         Row(
             Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
@@ -105,18 +94,16 @@ fun JbosIconButton(
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
     val size = if (large) 56.dp else 44.dp
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.size(size).jbosFocus(JbosFocus.Surface, p),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Pill,
+        pressedScale = 0.97f,
+        containerColor = JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(if (large) 28.dp else 22.dp))
     }
@@ -133,18 +120,16 @@ fun Pill(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.jbosFocus(JbosFocus.Surface, p),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Color.White.copy(alpha = 0.22f) else JbosPalette.GlassFill,
-            contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Pill,
+        pressedScale = 0.97f,
+        containerColor = if (selected) Color.White.copy(alpha = 0.22f) else JbosPalette.GlassFill,
+        contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Text(
             text,
@@ -210,18 +195,16 @@ fun JbosTab(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.jbosFocus(JbosFocus.Surface, p),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Pill,
+        pressedScale = 0.97f,
+        containerColor = Color.Transparent,
+        contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         androidx.compose.foundation.layout.Column(
             Modifier.padding(horizontal = 16.dp, vertical = 7.dp),

@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.components.LightSurface
 import dev.jbos.tv.ui.common.GuideRowsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
@@ -58,8 +59,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.Channel
@@ -576,19 +575,16 @@ private fun GuideRow(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().height(RowHeight).zIndex(if (focused) 1f else 0f),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = JbosPalette.Text,
-        ),
+        shape = JbosShapes.Row,
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = Color.Transparent,
+        focusedContentColor = JbosPalette.Text,
     ) {
         Row(
             Modifier.fillMaxSize().alpha(if (notWorking) 0.45f else 1f),
