@@ -38,7 +38,7 @@ class DeadChannelsTest {
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
         runBlocking { container.catalogRepository.setHideDeadChannels(false) }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test fun failures_areRemembered_clearedByPlaying_andExpireAfterAWeek() = runBlocking {
@@ -56,12 +56,12 @@ class DeadChannelsTest {
     @Test fun guide_greysOutOrHidesFailedChannels() {
         runBlocking { container.libraryRepository.recordChannelFailure(1003) }
         compose.showSection(container, Section.LIVE)
-        compose.awaitText("3  News 3", 5_000)
+        compose.awaitText("News 3", 5_000)
         compose.awaitText("✕ ", substring = true)
 
         runBlocking { container.catalogRepository.setHideDeadChannels(true) }
-        assertTrue(compose.waitFor(3_000) { compose.onAllNodes(hasText("3  News 3")).fetchSemanticsNodes().isEmpty() })
-        compose.awaitText("4  News 4")
+        assertTrue(compose.waitFor(3_000) { compose.onAllNodes(hasText("News 3")).fetchSemanticsNodes().isEmpty() })
+        compose.awaitText("News 4")
     }
 
     @Test fun zapping_skipsFailedChannels() {
@@ -70,8 +70,8 @@ class DeadChannelsTest {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) { JbosTheme { PlayerScreen(route = route, onExit = {}) } }
         }
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_UP, settleMs = 600)
-        compose.awaitText("3  News 3")
+        compose.awaitText("News 3")
     }
 }

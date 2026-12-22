@@ -30,7 +30,7 @@ class ComingUpTest {
     private var played: PlayerRoute? = null
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test
     fun followedKeywords_showComingUp_andOkPlaysWhatsOn() {

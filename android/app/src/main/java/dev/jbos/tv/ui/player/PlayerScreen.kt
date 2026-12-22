@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -591,43 +592,52 @@ private fun ProgrammeInfoPanel(state: PlayerUiState) {
     val now = state.nowNext?.now
     val next = state.nowNext?.next
     Bar {
-        Text(
-            listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
-            style = JbosType.BodyStrong,
-            color = JbosPalette.Secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (now == null) {
-            Spacer(Modifier.height(8.dp))
-            Text("No guide information for this channel", style = JbosType.RowHeader)
-        } else {
-            Spacer(Modifier.height(6.dp))
-            Text(now.title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Format.timeRange(now.startMs, now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
-                Spacer(Modifier.width(16.dp))
-                val span = (now.stopMs - now.startMs).coerceAtLeast(1)
-                val fraction = ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f)
-                ProgressLine(fraction, Modifier.width(220.dp), color = JbosPalette.Live)
-                Spacer(Modifier.width(12.dp))
-                Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
+        Row(verticalAlignment = Alignment.Top) {
+            // The channel: its logo, number and name.
+            Column(Modifier.width(150.dp)) {
+                ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 120.dp, height = 72.dp))
+                Text(
+                    listOfNotNull(channel.number?.toString(), channel.name).joinToString("  "),
+                    style = JbosType.Meta,
+                    color = JbosPalette.Secondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
-            now.description?.takeIf { it.isNotBlank() }?.let {
-                Spacer(Modifier.height(10.dp))
-                Text(it, style = JbosType.Body, maxLines = 5, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
-            }
-            next?.let {
-                Spacer(Modifier.height(16.dp))
-                Text("Next  ${Format.timeRange(it.startMs, it.stopMs)}  ${it.title}", style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                it.description?.takeIf { d -> d.isNotBlank() }?.let { d ->
-                    Text(d, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 1100.dp))
+            Spacer(Modifier.width(24.dp))
+            if (now == null) {
+                Text("No guide information for this channel", style = JbosType.RowHeader, modifier = Modifier.padding(top = 20.dp))
+            } else {
+                // Now and Next side by side: Now wider, with its progress and time left.
+                Column(Modifier.weight(1.4f)) {
+                    Text("NOW", style = JbosType.Meta, color = JbosPalette.Live)
+                    Text(now.title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(Format.timeRange(now.startMs, now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
+                        Spacer(Modifier.width(14.dp))
+                        val span = (now.stopMs - now.startMs).coerceAtLeast(1)
+                        val fraction = ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f)
+                        ProgressLine(fraction, Modifier.width(160.dp), color = JbosPalette.Live)
+                        Spacer(Modifier.width(12.dp))
+                        Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
+                    }
+                    now.description?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = JbosType.Body, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+                next?.let {
+                    Spacer(Modifier.width(32.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("NEXT  ·  ${Format.timeRange(it.startMs, it.stopMs)}", style = JbosType.Meta, color = JbosPalette.Secondary)
+                        Text(it.title, style = JbosType.RowHeader, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                        it.description?.takeIf { d -> d.isNotBlank() }?.let { d ->
+                            Text(d, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text("Back to close", style = JbosType.Meta, color = JbosPalette.Secondary)
     }
 }
 
@@ -743,17 +753,33 @@ private fun ChannelBanner(state: PlayerUiState) {
     }
 }
 
-/** A glass bar in the safe area, over the video. */
+/**
+ * A band over the video: a gradient that darkens towards the screen's edge (the bottom, or the
+ * top when [fromTop]), with the content in the safe area. No box: the picture stays the star.
+ */
 @Composable
-private fun Bar(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    GlassPanel(
+private fun Bar(
+    modifier: Modifier = Modifier,
+    fromTop: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val brush = if (fromTop) {
+        Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.85f), 0.65f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent)
+    } else {
+        Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.88f))
+    }
+    Column(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = JbosSpacing.SafeHorizontal, vertical = JbosSpacing.SafeVertical),
-        strong = true,
-    ) {
-        Column(Modifier.padding(horizontal = 22.dp, vertical = 16.dp), content = content)
-    }
+            .background(brush)
+            .padding(
+                start = JbosSpacing.SafeHorizontal + 8.dp,
+                end = JbosSpacing.SafeHorizontal + 8.dp,
+                top = if (fromTop) JbosSpacing.SafeVertical else 64.dp,
+                bottom = if (fromTop) 64.dp else JbosSpacing.SafeVertical,
+            ),
+        content = content,
+    )
 }
 
 @Composable
@@ -770,12 +796,19 @@ private fun Controls(
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
-    Bar {
+    Bar(fromTop = state.isLive) {
         if (!state.isLive) {
-            Text(state.title, style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(12.dp))
+            // Episodes: "Show  ·  S1E2  ·  Title": the show small above, the episode large.
+            val parts = state.title.split("  ·  ")
+            if (state.isEpisode && parts.size > 1) {
+                Text(parts.first(), style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(parts.drop(1).joinToString("  ·  "), style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(state.title, style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(14.dp))
             Progress(player)
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
         }
         // Scrolls sideways if the buttons outgrow the screen; focus brings each one into view.
         Row(
@@ -831,12 +864,36 @@ private fun Progress(vm: PlayerViewModel) {
         }
     }
     Column {
-        ProgressLine(if (duration > 0) position.toFloat() / duration else 0f)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Text(Format.clock(position), style = JbosType.Meta, color = JbosPalette.Secondary)
+        SeekLine(if (duration > 0) position.toFloat() / duration else 0f)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Text(Format.clock(position), style = JbosType.BodyStrong, color = JbosPalette.Text)
             Spacer(Modifier.weight(1f))
-            Text(if (duration > 0) Format.clock(duration) else "--:--", style = JbosType.Meta, color = JbosPalette.Secondary)
+            Text(
+                if (duration > 0) {
+                    val left = (duration - position).coerceAtLeast(0)
+                    "Ends at ${Format.time(System.currentTimeMillis() + left)}  ·  −${Format.clock(left)}"
+                } else "--:--",
+                style = JbosType.BodyStrong,
+                color = JbosPalette.Secondary,
+            )
         }
+    }
+}
+
+/** Where playback is: a thick track, the played part in the accent, and a round handle at the spot. */
+@Composable
+private fun SeekLine(fraction: Float) {
+    val f = fraction.coerceIn(0f, 1f)
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxWidth(f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(JbosPalette.Accent))
+        Box(
+            Modifier
+                .offset(x = (maxWidth * f - 9.dp).coerceIn(0.dp, maxWidth - 18.dp))
+                .size(18.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Color.White),
+        )
     }
 }
 
@@ -871,7 +928,7 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
             ) {
                 val target = (scrub.targetMs.toFloat() / duration).coerceIn(0f, 1f)
                 val origin = (scrub.originMs.toFloat() / duration).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth(target).fillMaxHeight().background(JbosPalette.Focus))
+                Box(Modifier.fillMaxWidth(target).fillMaxHeight().background(JbosPalette.Accent))
                 // Where playback was, for reference.
                 Box(Modifier.offset(x = maxWidth * origin).width(3.dp).fillMaxHeight().background(Color.White))
             }

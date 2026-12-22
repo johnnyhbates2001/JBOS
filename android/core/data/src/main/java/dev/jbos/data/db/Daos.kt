@@ -76,7 +76,7 @@ interface VodStreamDao {
     suspend fun newestIn(accountId: String, categoryIds: List<String>, limit: Int): List<VodStreamEntity>
 
     /** Candidates for the other copies of a title; the caller checks each one's title key. */
-    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
+    @Query("SELECT * FROM vod_streams INDEXED BY index_vod_streams_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
     suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<VodStreamEntity>
 
     /** Every copy of a title, by its key (TitleDedupe.key). */
@@ -281,6 +281,9 @@ interface FavoriteDao {
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType")
     suspend fun nextSortIndex(accountId: String, contentType: String): Int
 
+    @Query("SELECT * FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
+    suspend fun get(accountId: String, contentType: String, contentId: Long): FavoriteEntity?
+
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId)")
     suspend fun exists(accountId: String, contentType: String, contentId: Long): Boolean
 
@@ -359,7 +362,7 @@ interface SeriesDao {
     fun observeCount(accountId: String): Flow<Int>
 
     /** Candidates for the other copies of a show; the caller checks each one's title key. */
-    @Query("SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
+    @Query("SELECT * FROM series INDEXED BY index_series_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
     suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<SeriesEntity>
 
     /** Every copy of a show, by its key (TitleDedupe.key). */
@@ -374,7 +377,7 @@ interface SeriesDao {
     suspend fun setTitleKey(accountId: String, id: Long, key: String)
 
     @Query(
-        "SELECT * FROM series WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+        "SELECT * FROM series INDEXED BY index_series_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
             "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
     )
     suspend fun search(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<SeriesEntity>
@@ -437,14 +440,18 @@ interface SeriesEpisodeCountDao {
 /** Search over the catalog by normalised name. Prefix matches rank first. */
 @Dao
 interface SearchDao {
+    // Name searches go through each table's (accountId, normalizedName, sortIndex) index: LIKE
+    // '%…%' still reads every name, but from the narrow index rather than whole rows (shows
+    // carry their plots), and only the matches' rows are read. INDEXED BY because the planner
+    // would otherwise pick another index that starts with accountId.
     @Query(
-        "SELECT * FROM live_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+        "SELECT * FROM live_streams INDEXED BY index_live_streams_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
             "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
     )
     suspend fun channels(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<LiveStreamEntity>
 
     @Query(
-        "SELECT * FROM vod_streams WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
+        "SELECT * FROM vod_streams INDEXED BY index_vod_streams_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern " +
             "ORDER BY (normalizedName LIKE :prefix OR normalizedName LIKE :wordStart) DESC, sortIndex LIMIT :limit",
     )
     suspend fun movies(accountId: String, pattern: String, prefix: String, wordStart: String, limit: Int): List<VodStreamEntity>

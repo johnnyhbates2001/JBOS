@@ -6,7 +6,6 @@ import dev.jbos.domain.rules.Profiles
 import dev.jbos.domain.rules.ShowMarkers
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -70,35 +69,35 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setLiveFormat(format: LiveFormat) {
-        dataStore.edit { it[liveFormatKey] = format.name }
+        dataStore.safeEdit { it[liveFormatKey] = format.name }
     }
 
     /** Muted live previews in the guide and on Home. Off for providers that allow one connection. */
     val livePreviews: Flow<Boolean> = dataStore.data.map { it[livePreviewsKey] ?: true }
 
     suspend fun setLivePreviews(enabled: Boolean) {
-        dataStore.edit { it[livePreviewsKey] = enabled }
+        dataStore.safeEdit { it[livePreviewsKey] = enabled }
     }
 
     /** Switch the TV's refresh rate to the video's while playing (TODO 41). */
     val matchFrameRate: Flow<Boolean> = dataStore.data.map { it[matchFrameRateKey] ?: true }
 
     suspend fun setMatchFrameRate(enabled: Boolean) {
-        dataStore.edit { it[matchFrameRateKey] = enabled }
+        dataStore.safeEdit { it[matchFrameRateKey] = enabled }
     }
 
     /** Soft clicks when moving around the menus (they also follow the TV's own sound setting). On by default. */
     val navigationSounds: Flow<Boolean> = dataStore.data.map { it[navigationSoundsKey] ?: true }.distinctUntilChanged()
 
     suspend fun setNavigationSounds(enabled: Boolean) {
-        dataStore.edit { it[navigationSoundsKey] = enabled }
+        dataStore.safeEdit { it[navigationSoundsKey] = enabled }
     }
 
     /** The nightly background sync of the catalog and guide. On unless turned off. */
     val nightlySync: Flow<Boolean> = dataStore.data.map { it[nightlySyncKey] ?: true }.distinctUntilChanged()
 
     suspend fun setNightlySync(enabled: Boolean) {
-        dataStore.edit { it[nightlySyncKey] = enabled }
+        dataStore.safeEdit { it[nightlySyncKey] = enabled }
     }
 
     /** The last background sync: when it ran and whether it worked; null before the first. */
@@ -108,7 +107,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setLastBackgroundSync(run: BackgroundSyncRun) {
-        dataStore.edit { it[backgroundSyncKey] = "${run.atEpochMs}:${if (run.ok) "ok" else "failed"}" }
+        dataStore.safeEdit { it[backgroundSyncKey] = "${run.atEpochMs}:${if (run.ok) "ok" else "failed"}" }
     }
 
     val subtitles: Flow<SubtitlePrefs> = dataStore.data.map { prefs ->
@@ -122,18 +121,18 @@ class SettingsStore(context: Context) {
 
     /** Turns subtitles off, or on in [language] (null: tracks that don't name a language). */
     suspend fun setSubtitles(enabled: Boolean, language: String?) {
-        dataStore.edit { it[subtitlesKey] = if (enabled) "on:" + language.orEmpty() else "off" }
+        dataStore.safeEdit { it[subtitlesKey] = if (enabled) "on:" + language.orEmpty() else "off" }
     }
 
     /** The language of the audio track last picked (an IETF tag such as "en"), or null. */
     val audioLanguage: Flow<String?> = dataStore.data.map { it[audioLanguageKey] }
 
     suspend fun setAudioLanguage(language: String) {
-        dataStore.edit { it[audioLanguageKey] = language }
+        dataStore.safeEdit { it[audioLanguageKey] = language }
     }
 
     suspend fun setSubtitleSize(size: SubtitleSize) {
-        dataStore.edit { it[subtitleSizeKey] = size.name }
+        dataStore.safeEdit { it[subtitleSizeKey] = size.name }
     }
 
     // ---- Profiles (TODO 10) ----
@@ -143,7 +142,7 @@ class SettingsStore(context: Context) {
         dataStore.data.map { Profiles.decode(it[profilesKey(accountId)]) }.distinctUntilChanged()
 
     suspend fun updateProfiles(accountId: String, change: (List<Profile>) -> List<Profile>) {
-        dataStore.edit { it[profilesKey(accountId)] = Profiles.encode(change(Profiles.decode(it[profilesKey(accountId)]))) }
+        dataStore.safeEdit { it[profilesKey(accountId)] = Profiles.encode(change(Profiles.decode(it[profilesKey(accountId)]))) }
     }
 
     /** The profile in use, Household until another is picked. */
@@ -151,12 +150,12 @@ class SettingsStore(context: Context) {
         dataStore.data.map { it[activeProfileKey(accountId)] ?: Profile.HOUSEHOLD_ID }.distinctUntilChanged()
 
     suspend fun setActiveProfile(accountId: String, profileId: Long) {
-        dataStore.edit { it[activeProfileKey(accountId)] = profileId }
+        dataStore.safeEdit { it[activeProfileKey(accountId)] = profileId }
     }
 
     /** Forgets a deleted profile's own settings: its last and recent channels and recent searches. */
     suspend fun forgetLibrary(libraryId: String) {
-        dataStore.edit {
+        dataStore.safeEdit {
             it.remove(lastChannelKey(libraryId))
             it.remove(recentChannelsKey(libraryId))
             it.remove(recentSearchesKey(libraryId))
@@ -176,7 +175,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setLastChannel(accountId: String, channelId: Long?, atMs: Long = System.currentTimeMillis()) {
-        dataStore.edit {
+        dataStore.safeEdit {
             if (channelId == null) {
                 it.remove(lastChannelKey(accountId))
             } else {
@@ -194,7 +193,7 @@ class SettingsStore(context: Context) {
 
     /** Takes [channelId] off the recent channels (null: all of them). */
     suspend fun removeRecentChannel(accountId: String, channelId: Long?) {
-        dataStore.edit {
+        dataStore.safeEdit {
             if (channelId == null) it.remove(recentChannelsKey(accountId))
             else it[recentChannelsKey(accountId)] = parseRecent(it[recentChannelsKey(accountId)]).filter { id -> id != channelId }.joinToString(",")
         }
@@ -206,7 +205,7 @@ class SettingsStore(context: Context) {
         dataStore.data.first()[pictureModeKey(scope)]?.let { runCatching { PictureMode.valueOf(it) }.getOrNull() } ?: PictureMode.FIT
 
     suspend fun setPictureMode(scope: String, mode: PictureMode) {
-        dataStore.edit { if (mode == PictureMode.FIT) it.remove(pictureModeKey(scope)) else it[pictureModeKey(scope)] = mode.name }
+        dataStore.safeEdit { if (mode == PictureMode.FIT) it.remove(pictureModeKey(scope)) else it[pictureModeKey(scope)] = mode.name }
     }
 
     /** What has been learned about a show's intro and credits (see EpisodeMarkers). */
@@ -214,13 +213,13 @@ class SettingsStore(context: Context) {
         ShowMarkers.decode(dataStore.data.first()[showMarkersKey(accountId, seriesId)])
 
     suspend fun setShowMarkers(accountId: String, seriesId: Long, markers: ShowMarkers) {
-        dataStore.edit { it[showMarkersKey(accountId, seriesId)] = markers.encode() }
+        dataStore.safeEdit { it[showMarkersKey(accountId, seriesId)] = markers.encode() }
     }
 
     fun lastSyncEpochMs(accountId: String): Flow<Long?> = dataStore.data.map { it[lastSyncKey(accountId)] }
 
     suspend fun setLastSync(accountId: String, epochMs: Long) {
-        dataStore.edit { it[lastSyncKey(accountId)] = epochMs }
+        dataStore.safeEdit { it[lastSyncKey(accountId)] = epochMs }
     }
 
     // ---- Catalog clean-up (per account; hidden categories also per content type) ----
@@ -248,7 +247,7 @@ class SettingsStore(context: Context) {
         .distinctUntilChanged()
 
     suspend fun updateHomeLayout(accountId: String, change: (HomeLayout) -> HomeLayout) {
-        dataStore.edit { prefs -> prefs[homeLayoutKey(accountId)] = change(HomeLayout.parse(prefs[homeLayoutKey(accountId)])).encode() }
+        dataStore.safeEdit { prefs -> prefs[homeLayoutKey(accountId)] = change(HomeLayout.parse(prefs[homeLayoutKey(accountId)])).encode() }
     }
 
     private fun followsKey(accountId: String) = stringPreferencesKey("follows:$accountId") // one keyword per line
@@ -259,7 +258,7 @@ class SettingsStore(context: Context) {
         .distinctUntilChanged()
 
     suspend fun setFollows(accountId: String, keywords: List<String>) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val clean = keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
             if (clean.isEmpty()) prefs.remove(followsKey(accountId)) else prefs[followsKey(accountId)] = clean.joinToString("\n")
         }
@@ -283,7 +282,7 @@ class SettingsStore(context: Context) {
 
     /** How a section's categories are sorted (Movies or TV Shows); the default ([defaultSort]) is not stored. */
     suspend fun setSortOrder(accountId: String, type: ContentType, order: SortOrder) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             if (order == defaultSort(type)) prefs.remove(sortOrderKey(accountId, type))
             else prefs[sortOrderKey(accountId, type)] = order.name
         }
@@ -297,13 +296,13 @@ class SettingsStore(context: Context) {
     fun providerCategories(accountId: String): Flow<Boolean> = dataStore.data.map { it[providerCategoriesKey(accountId)] == true }.distinctUntilChanged()
 
     suspend fun setProviderCategories(accountId: String, on: Boolean) {
-        dataStore.edit { if (on) it[providerCategoriesKey(accountId)] = true else it.remove(providerCategoriesKey(accountId)) }
+        dataStore.safeEdit { if (on) it[providerCategoriesKey(accountId)] = true else it.remove(providerCategoriesKey(accountId)) }
     }
 
     fun hideDeadChannels(accountId: String): Flow<Boolean> = dataStore.data.map { it[hideDeadChannelsKey(accountId)] == true }.distinctUntilChanged()
 
     suspend fun setHideDeadChannels(accountId: String, hide: Boolean) {
-        dataStore.edit { if (hide) it[hideDeadChannelsKey(accountId)] = true else it.remove(hideDeadChannelsKey(accountId)) }
+        dataStore.safeEdit { if (hide) it[hideDeadChannelsKey(accountId)] = true else it.remove(hideDeadChannelsKey(accountId)) }
     }
 
     /** Stream ids of the movie copies the user picked on a detail page: they stand for their title in the grid. */
@@ -313,7 +312,7 @@ class SettingsStore(context: Context) {
 
     /** Remembers [picked] as the copy to show for its title, forgetting [others] (the same title's other copies). */
     suspend fun pickMovieVersion(accountId: String, picked: Long, others: Collection<Long>) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val drop = others.mapTo(HashSet()) { it.toString() }
             prefs[versionPicksKey(accountId)] = prefs[versionPicksKey(accountId)].orEmpty() - drop + picked.toString()
         }
@@ -322,11 +321,11 @@ class SettingsStore(context: Context) {
     fun stripPrefixes(accountId: String): Flow<Boolean> = dataStore.data.map { it[stripPrefixesKey(accountId)] == true }
 
     suspend fun setStripPrefixes(accountId: String, enabled: Boolean) {
-        dataStore.edit { it[stripPrefixesKey(accountId)] = enabled }
+        dataStore.safeEdit { it[stripPrefixesKey(accountId)] = enabled }
     }
 
     suspend fun setCategoriesHidden(accountId: String, type: ContentType, categoryIds: Collection<String>, hidden: Boolean) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val key = hiddenIdsKey(accountId, type)
             val current = prefs[key].orEmpty()
             prefs[key] = if (hidden) current + categoryIds else current - categoryIds.toSet()
@@ -338,7 +337,7 @@ class SettingsStore(context: Context) {
      * which hidden groups and "show only" groups are saved (in one atomic edit).
      */
     suspend fun updateGroups(accountId: String, type: ContentType, change: (CatalogRules) -> CatalogRules) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val hiddenKey = hiddenGroupsKey(accountId, type)
             val onlyKey = onlyGroupsKey(accountId, type)
             val updated = change(CatalogRules(hiddenGroups = prefs[hiddenKey].orEmpty(), onlyGroups = prefs[onlyKey].orEmpty()))
@@ -352,7 +351,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun setFormatHidden(accountId: String, format: CategoryFormat, hidden: Boolean) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val current = prefs[hiddenFormatsKey(accountId)].orEmpty()
             prefs[hiddenFormatsKey(accountId)] = if (hidden) current + format.name else current - format.name
         }
@@ -361,12 +360,12 @@ class SettingsStore(context: Context) {
     fun hideSeparators(accountId: String): Flow<Boolean> = dataStore.data.map { it[showSeparatorsKey(accountId)] != true }
 
     suspend fun setHideSeparators(accountId: String, hide: Boolean) {
-        dataStore.edit { it[showSeparatorsKey(accountId)] = !hide }
+        dataStore.safeEdit { it[showSeparatorsKey(accountId)] = !hide }
     }
 
     /** Pins [categoryId] to the top (after earlier pins), or unpins it. */
     suspend fun setPinned(accountId: String, type: ContentType, categoryId: String, pinned: Boolean) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val current = prefs[pinnedKey(accountId, type)].toIdList()
             val updated = if (pinned) (current - categoryId) + categoryId else current - categoryId
             prefs[pinnedKey(accountId, type)] = updated.joinToString(",")
@@ -383,7 +382,7 @@ class SettingsStore(context: Context) {
     suspend fun addRecentSearch(accountId: String, query: String) {
         val q = query.trim().replace('\n', ' ')
         if (q.isEmpty()) return
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val current = prefs[recentSearchesKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
             val updated = (listOf(q) + current.filterNot { it.equals(q, ignoreCase = true) }).take(MAX_RECENT)
             prefs[recentSearchesKey(accountId)] = updated.joinToString("\n")
@@ -391,7 +390,7 @@ class SettingsStore(context: Context) {
     }
 
     suspend fun clearRecentSearches(accountId: String) {
-        dataStore.edit { it.remove(recentSearchesKey(accountId)) }
+        dataStore.safeEdit { it.remove(recentSearchesKey(accountId)) }
     }
 
     /** A profile's Trakt recommendations the provider has (TODO 26), for Movies ([type] MOVIE) or TV Shows. */
@@ -400,21 +399,21 @@ class SettingsStore(context: Context) {
     }.distinctUntilChanged()
 
     suspend fun setForYou(libraryId: String, type: ContentType, list: ForYouList) {
-        dataStore.edit { it[stringPreferencesKey("for_you:${type.name}:$libraryId")] = list.encode() }
+        dataStore.safeEdit { it[stringPreferencesKey("for_you:${type.name}:$libraryId")] = list.encode() }
     }
 
     /** Forgets a profile's recommendations (changes nothing when it has none). */
     suspend fun clearForYou(libraryId: String) {
         val keys = ContentType.entries.map { stringPreferencesKey("for_you:${it.name}:$libraryId") } + longPreferencesKey("for_you_at:$libraryId")
         if (dataStore.data.first().let { prefs -> keys.none { it in prefs } }) return
-        dataStore.edit { prefs -> keys.forEach { prefs.remove(it) } }
+        dataStore.safeEdit { prefs -> keys.forEach { prefs.remove(it) } }
     }
 
     /** When a profile's recommendations were last worked out (0: never). */
     fun forYouAt(libraryId: String): Flow<Long> = dataStore.data.map { it[longPreferencesKey("for_you_at:$libraryId")] ?: 0L }
 
     suspend fun setForYouAt(libraryId: String, atMs: Long) {
-        dataStore.edit { it[longPreferencesKey("for_you_at:$libraryId")] = atMs }
+        dataStore.safeEdit { it[longPreferencesKey("for_you_at:$libraryId")] = atMs }
     }
 
     /** The teams a profile follows in Sport (TODO 50): their team keys, in the order picked. */
@@ -424,7 +423,7 @@ class SettingsStore(context: Context) {
 
     /** Follows the team [key] in Sport, or stops following it. */
     suspend fun setSportTeam(libraryId: String, key: String, followed: Boolean) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             val current = prefs[sportTeamsKey(libraryId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
             val updated = if (followed) (current - key) + key else current - key
             if (updated.isEmpty()) prefs.remove(sportTeamsKey(libraryId)) else prefs[sportTeamsKey(libraryId)] = updated.joinToString("\n")
@@ -440,7 +439,7 @@ class SettingsStore(context: Context) {
     fun trendingAt(type: ContentType): Flow<Long?> = dataStore.data.map { it[longPreferencesKey("tmdb_trending_at:${type.name}")] }
 
     suspend fun setTrending(type: ContentType, tmdbIds: List<Long>, atMs: Long) {
-        dataStore.edit {
+        dataStore.safeEdit {
             it[stringPreferencesKey("tmdb_trending:${type.name}")] = tmdbIds.joinToString(",")
             it[longPreferencesKey("tmdb_trending_at:${type.name}")] = atMs
         }
@@ -449,12 +448,12 @@ class SettingsStore(context: Context) {
     fun epgImportedAt(accountId: String): Flow<Long?> = dataStore.data.map { it[epgImportedKey(accountId)] }
 
     suspend fun setEpgImportedAt(accountId: String, epochMs: Long) {
-        dataStore.edit { it[epgImportedKey(accountId)] = epochMs }
+        dataStore.safeEdit { it[epgImportedKey(accountId)] = epochMs }
     }
 
     /** Shows every category of [type] again. */
     suspend fun showAllCategories(accountId: String, type: ContentType) {
-        dataStore.edit { prefs ->
+        dataStore.safeEdit { prefs ->
             prefs.remove(hiddenIdsKey(accountId, type))
             prefs.remove(hiddenGroupsKey(accountId, type))
             prefs.remove(onlyGroupsKey(accountId, type))

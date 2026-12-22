@@ -35,7 +35,7 @@ class PosterSortTest {
             container.catalogRepository.setSortOrder(ContentType.MOVIE, SortOrder.POPULAR)
             container.catalogRepository.setSortOrder(ContentType.SERIES, SortOrder.POPULAR)
         }
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     @Test fun sortOrder_isRememberedPerSection() = runBlocking {
@@ -55,11 +55,11 @@ class PosterSortTest {
 
     @Test fun sortButton_cyclesTheOrder_andTheGridFollows() {
         compose.showSection(container, Section.MOVIES)
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
         compose.awaitFocusOn("Action")
 
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 1 (2011)")
+        compose.awaitFocusOn("Action Movie 1")
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("⇅  Sort: Popular")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -72,7 +72,7 @@ class PosterSortTest {
 
         // Newest first: the grid now starts with the last movie added.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.awaitFocusOn("Action Movie 12")
         compose.screenshot("27_sorted_grid")
 
         val saved = runBlocking { container.catalogRepository.catalogRules(ContentType.MOVIE).first().sortOrder }

@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.flowOf
 import dev.jbos.domain.rules.HomeSlot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 data class PosterList(val categoryId: String, val items: List<PosterItem>)
@@ -48,7 +50,11 @@ class PosterBrowserViewModel(
     val categories: StateFlow<List<Category>?> = (if (sport) repo.sportCategories() else repo.categories(type))
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val favoriteIds: StateFlow<Set<Long>> = library.favoriteIds(type)
+    /** Null until the favourites have loaded, so an empty Favourites isn't assumed before then. */
+    private val loadedFavoriteIds: StateFlow<Set<Long>?> = library.favoriteIds(type)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val favoriteIds: StateFlow<Set<Long>> = loadedFavoriteIds.map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Categories of this type pinned to Home. */
@@ -97,9 +103,13 @@ class PosterBrowserViewModel(
     /** Set by [cycleSort]: the grid scrolls back to the top once the re-sorted list arrives. */
     var scrollToTop by mutableStateOf(false)
 
+    private var lastAskedSort: SortOrder? = null
+
     /** Moves to the next sort order: Provider order, A–Z, Recently added, Rating, Year, Popular. */
     fun cycleSort(): SortOrder {
-        val next = SortOrder.entries[(sortOrder.value.ordinal + 1) % SortOrder.entries.size]
+        // From the order last asked for: the saved one lags behind quick presses.
+        val next = SortOrder.entries[((lastAskedSort ?: sortOrder.value).ordinal + 1) % SortOrder.entries.size]
+        lastAskedSort = next
         lastFocusedId = null
         scrollToTop = true
         viewModelScope.launch { repo.setSortOrder(type, next) }
@@ -108,9 +118,13 @@ class PosterBrowserViewModel(
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
-    /** The focused category, else the first one, skipping an empty Favourites. */
-    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, favoriteIds) { cats, requested, favs ->
-        if (cats.isNullOrEmpty()) null
+    /**
+     * The focused category, else the first one, skipping an empty Favourites. Null until the
+     * categories and favourites have both loaded: deciding earlier skipped a Favourites that
+     * just hadn't loaded yet.
+     */
+    val selectedCategoryId: StateFlow<String?> = combine(categories, requestedCategory, loadedFavoriteIds) { cats, requested, favs ->
+        if (cats.isNullOrEmpty() || favs == null) null
         else requested?.takeIf { r -> cats.any { it.id == r } }
             ?: cats.firstOrNull { !(it.id == Category.FAVORITES_ID && favs.isEmpty()) }?.id
             ?: cats.first().id
@@ -147,7 +161,20 @@ class PosterBrowserViewModel(
     /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
     fun toggleFavorite(item: PosterItem): Boolean {
         val nowFavorite = item.id !in favoriteIds.value
-        viewModelScope.launch { library.setFavorite(type, item.id, nowFavorite) }
+        if (nowFavorite) {
+            viewModelScope.launch { library.setFavorite(type, item.id, true) }
+        } else {
+            lastRemoval = viewModelScope.async { library.removeFavorite(type, item.id) }
+        }
         return nowFavorite
+    }
+
+    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+
+    /** Puts back the favourite removed last, in its old place. */
+    fun undoFavoriteRemoval() {
+        val removal = lastRemoval ?: return
+        lastRemoval = null
+        viewModelScope.launch { removal.await()?.invoke() }
     }
 }

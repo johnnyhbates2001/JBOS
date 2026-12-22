@@ -281,9 +281,11 @@ class CatalogRepository(
         val movieRules = rules(id, ContentType.MOVIE).first()
         val seriesRules = rules(id, ContentType.SERIES).first()
         val picks = settings.movieVersionPicks(id).first()
+        val prepared = System.nanoTime()
         val channels = db.searchDao().channels(id, pattern, prefix, wordStart, fetch)
         val movies = db.searchDao().movies(id, pattern, prefix, wordStart, fetch)
         val series = db.seriesDao().search(id, pattern, prefix, wordStart, fetch)
+        val queried = System.nanoTime()
         return withContext(Dispatchers.Default) {
             fun visible(categoryId: String?, ids: Set<String>) = categoryId == null || categoryId in ids
             SearchResults(
@@ -298,7 +300,8 @@ class CatalogRepository(
                     .map { it.renamed(seriesRules) }.take(limitPerType),
                 programmes = searchProgrammes(query, limitPerType / 2),
             ).also {
-                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms")
+                JbosLog.i(TAG, "Search found ${it.channels.size} channels, ${it.movies.size} movies, ${it.series.size} series, ${it.programmes.size} programmes in ${JbosLog.msSince(started)} ms " +
+                    "(setup ${(prepared - started) / 1_000_000}, names ${(queried - prepared) / 1_000_000})")
             }
         }
     }
@@ -574,6 +577,10 @@ class CatalogRepository(
     /** TMDB's id for a film, when the genre lookup matched it surely (TODO 26). */
     suspend fun tmdbId(streamId: Long): Long? =
         db.movieGenreDao().tmdbId(accounts.currentCredentials().accountId, streamId)
+
+    /** The show's TMDB id, when it has been matched there. */
+    suspend fun seriesTmdbId(seriesId: Long): Long? =
+        db.seriesTmdbDao().tmdbId(accounts.currentCredentials().accountId, seriesId)
 
     /** The films (every copy) surely matched to TMDB's [tmdbId], in categories the user shows. */
     suspend fun moviesWithTmdbId(tmdbId: Long): List<Movie> {

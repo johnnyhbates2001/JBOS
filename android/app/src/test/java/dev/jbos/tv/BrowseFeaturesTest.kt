@@ -37,7 +37,7 @@ class BrowseFeaturesTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun programme(title: String) = runBlocking {
         container.database.epgDao().observeForChannels(TEST_CREDS.accountId, listOf("news1.uk", "news2.uk"), 0, Long.MAX_VALUE)
@@ -53,7 +53,7 @@ class BrowseFeaturesTest {
 
         // Right enters the grid on the first channel, at what's on now.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         val bulletin = programme("Morning Bulletin")
         val weather = programme("Weather Watch")
         compose.awaitText("The headlines.")
@@ -63,7 +63,7 @@ class BrowseFeaturesTest {
         // Right moves to the next programme on the same channel.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitText(Format.timeRange(weather.startEpochMs, weather.stopEpochMs), substring = true)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
 
         // Left goes back to now, and Left again leaves for the categories.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -73,9 +73,9 @@ class BrowseFeaturesTest {
 
         // Select on a row plays that channel.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { played != null })
         assertEquals(1002L, played)
@@ -112,12 +112,12 @@ class BrowseFeaturesTest {
             }
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("news 1")
-        compose.awaitText("News 12", 5_000)
-        compose.awaitText("News 1")
+        compose.awaitText("News 1", 5_000)
+        compose.awaitText("TOP RESULT")
         compose.screenshot("12_search")
 
-        // Down from the box reaches the first result; Select plays it and saves the search.
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        // Right from the box reaches the top result (the channel News 1); Select plays it and saves the search.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { played != null })
@@ -150,6 +150,9 @@ class BrowseFeaturesTest {
         }
         compose.onNode(hasSetTextAction()).performTextReplacement("news")
         compose.awaitText("News Review", 5_000)
+        // Right from the box: the top result (the show whose name starts with "news"), then Down to the channels.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("TOP RESULT")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("News 1")
         // Let the focus scale-up and lift finish: the bug only shows once the card has grown.

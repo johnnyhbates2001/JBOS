@@ -34,7 +34,7 @@ class HomeLayoutTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun layout() = runBlocking { container.catalogRepository.homeLayout().first() }
 
@@ -82,6 +82,7 @@ class HomeLayoutTest {
     fun settings_hideAndShowARow() {
         compose.showSection(container, Section.SETTINGS)
         compose.awaitText("Home page", 5_000)
+        compose.onAllNodes(hasText("Home page"))[0].performSemanticsAction(SemanticsActions.OnClick) // its page
         compose.awaitText("Continue watching")
         // Continue watching is the first row: its button is the first Hide.
         compose.onAllNodes(hasText("Hide"))[0].performSemanticsAction(SemanticsActions.OnClick)

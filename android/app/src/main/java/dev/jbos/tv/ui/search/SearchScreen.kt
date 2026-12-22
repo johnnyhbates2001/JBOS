@@ -2,6 +2,7 @@ package dev.jbos.tv.ui.search
 
 import androidx.compose.runtime.getValue
 import dev.jbos.tv.ui.components.JbosInputField
+import dev.jbos.tv.ui.common.ResultsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.common.rememberFocusMemory
@@ -38,6 +39,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
+import dev.jbos.domain.PosterItem
+import dev.jbos.tv.ui.theme.JbosType
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.ProgrammeCard
 import dev.jbos.tv.ui.common.programmeLater
@@ -54,8 +62,10 @@ import dev.jbos.tv.ui.components.ChannelTile
 import dev.jbos.data.repo.labelled
 
 /**
- * Search across channels, movies and series. Type with the on-screen keyboard; results appear
- * as you type, in one row per kind. Results respect the categories the user has hidden.
+ * Search across channels, movies and series, side by side: the box and a keypad on the left,
+ * results on the right as you type (the best match first, large). OK on the box opens the full
+ * keyboard instead. With nothing typed: recent searches, and what's trending. Results respect
+ * the categories the user has hidden.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -77,49 +87,67 @@ fun SearchScreen(
     val query by vm.query.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
+    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
-    // Down from the box lands on the first result (or recent search), not whatever is under it.
+    // Right from the box or the keypad lands on the first result (or recent search).
     val firstResult = rememberEntryFocus()
+    val keypad = remember { FocusRequester() }
 
     val toast = rememberToastState()
     Box(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(JbosPalette.Base) else Modifier)) {
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (onBack != null) 27.dp else 12.dp)) {
-        JbosInputField(
-            value = query,
-            onValueChange = { vm.query.value = it },
-            label = if (sport) "Search sport: a team or a match" else scope.searchLabel,
-            placeholder = "Press OK to type",
-            doneLabel = "Search",
-            // Search closes the keyboard and moves to the results.
-            onDone = { if (!firstResult.tryFocus()) focusManager.moveFocus(FocusDirection.Down) },
-            modifier = Modifier
-                .width(640.dp)
-                .onPreviewKeyEvent { event ->
-                    // Down lands on the first result (or recent search), not whatever is under the box.
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) firstResult.tryFocus() else false
-                }
-                .entryFocus(entry),
-        )
+    Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (onBack != null) 27.dp else 12.dp)) {
+        Column(Modifier.width(KeypadWidth)) {
+            JbosInputField(
+                value = query,
+                onValueChange = { vm.query.value = it },
+                label = if (sport) "Search sport: a team or a match" else scope.searchLabel,
+                placeholder = "Type below, or OK for a keyboard",
+                doneLabel = "Search",
+                // Search closes the keyboard and moves to the results.
+                onDone = { if (!firstResult.tryFocus()) focusManager.moveFocus(FocusDirection.Right) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionDown -> runCatching { keypad.requestFocus() }.isSuccess
+                            Key.DirectionRight -> firstResult.tryFocus()
+                            else -> false
+                        }
+                    }
+                    .entryFocus(entry),
+            )
+            SearchKeypad(
+                value = query,
+                onChange = { vm.query.value = it },
+                first = keypad,
+                results = firstResult.orDefault(),
+                modifier = Modifier.padding(top = 18.dp),
+            )
+        }
+        Spacer(Modifier.width(36.dp))
 
+        Box(Modifier.weight(1f).fillMaxHeight()) {
         when (val state = ui) {
-            SearchUi.Idle -> RecentSearches(
-                recent, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent,
-                hint = if (sport) "Press OK on the box above to type a team, like Arsenal or Lakers. Press OK on a team to follow it: its matches go in My teams."
-                else "Press OK on the box above to type a name: a channel, a programme, a film or a series.",
+            SearchUi.Idle -> EmptySearch(
+                recent, suggestions, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent,
+                onOpen = { item -> if (item is Series) onOpenSeries(item) else if (item is Movie) onOpenMovie(item) },
+                hint = if (sport) "Type a team, like Arsenal or Lakers. OK on a team follows it: its matches go in My teams."
+                else "Type a channel, a programme, a film or a series.",
             )
             is SearchUi.Sport -> {
                 val r = state.results
                 if (r.isEmpty) {
                     Text(
                         "No matches or teams found for “${r.query}”. Replays in hidden categories aren't shown.",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = JbosType.Body,
                         color = JbosPalette.Secondary,
-                        modifier = Modifier.padding(top = 24.dp),
+                        modifier = Modifier.padding(top = 12.dp),
                     )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (r.teams.isNotEmpty()) {
@@ -149,32 +177,57 @@ fun SearchScreen(
                     }
                 }
             }
-            SearchUi.Searching -> LoadingState()
+            SearchUi.Searching -> ResultsSkeleton()
             is SearchUi.Results -> {
                 val r = state.results
                 if (r.isEmpty) {
                     Text(
                         "Nothing found for “${r.query}”. Results in hidden categories aren't shown.",
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = JbosType.Body,
                         color = JbosPalette.Secondary,
-                        modifier = Modifier.padding(top = 24.dp),
+                        modifier = Modifier.padding(top = 12.dp),
                     )
                 } else {
+                    val top = topResult(r)
+                    // Down from the top result goes to the start of the row under it, not the card under its middle.
+                    val rowStart = rememberEntryFocus()
+                    val firstRow = listOf(r.channels, r.programmes, r.movies, r.series).indexOfFirst { it.isNotEmpty() }
+                    fun startOf(row: Int): EntryFocus? = if (row != firstRow) null else if (top == null) firstResult else rowStart
+                    val openTop: () -> Unit = {
+                        vm.remember()
+                        when (top) {
+                            is Movie -> onOpenMovie(top)
+                            is Series -> onOpenSeries(top)
+                            is Channel -> onPlayChannel(top)
+                        }
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp, end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (top != null) {
+                            item(key = "top") {
+                                TopResultCard(
+                                    top,
+                                    onClick = openTop,
+                                    modifier = Modifier
+                                        .padding(start = 8.dp, top = 6.dp, bottom = 6.dp)
+                                        .focusProperties { down = rowStart.orDefault() }
+                                        .entryFocus(firstResult),
+                                )
+                            }
+                        }
                         if (r.channels.isNotEmpty()) {
                             item(key = "channels") {
-                                ResultRow("Channels (${r.channels.size})", r.channels, firstResult, key = { it.id }) { ch ->
+                                ResultRow("Channels (${r.channels.size})", r.channels, startOf(0), key = { it.id }) { ch ->
                                     ChannelCard(ch, onClick = { vm.remember(); onPlayChannel(ch) })
                                 }
                             }
                         }
                         if (r.programmes.isNotEmpty()) {
                             item(key = "programmes") {
-                                ResultRow("On TV (${r.programmes.size})", r.programmes, firstResult.takeIf { r.channels.isEmpty() }, key = { "${it.programme.channelId}:${it.programme.startMs}" }) { hit ->
+                                ResultRow("On TV (${r.programmes.size})", r.programmes, startOf(1), key = { "${it.programme.channelId}:${it.programme.startMs}" }) { hit ->
                                     ProgrammeCard(hit, onClick = {
                                         vm.remember()
                                         // On now: watch it. Later: say when (reminders may come later).
@@ -186,8 +239,8 @@ fun SearchScreen(
                         }
                         if (r.movies.isNotEmpty()) {
                             item(key = "movies") {
-                                ResultRow("Movies (${r.movies.size})", r.movies, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() }, key = { it.id }) { m ->
-                                    Box(Modifier.width(120.dp)) {
+                                ResultRow("Films (${r.movies.size})", r.movies, startOf(2), key = { it.id }) { m ->
+                                    Box(Modifier.width(112.dp)) {
                                         PosterTile(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
                                     }
                                 }
@@ -195,8 +248,8 @@ fun SearchScreen(
                         }
                         if (r.series.isNotEmpty()) {
                             item(key = "series") {
-                                ResultRow("Series (${r.series.size})", r.series, firstResult.takeIf { r.channels.isEmpty() && r.programmes.isEmpty() && r.movies.isEmpty() }, key = { it.id }) { s ->
-                                    Box(Modifier.width(120.dp)) {
+                                ResultRow("TV shows (${r.series.size})", r.series, startOf(3), key = { it.id }) { s ->
+                                    Box(Modifier.width(112.dp)) {
                                         PosterTile(s, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenSeries(s) }, onLongClick = {})
                                     }
                                 }
@@ -206,32 +259,47 @@ fun SearchScreen(
                 }
             }
         }
+        }
     }
     ToastHost(toast)
     }
 }
 
+/** Nothing typed: recent searches to pick again, and a row of trending (or new) titles. */
 @Composable
-private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (String) -> Unit, onClear: () -> Unit, hint: String) {
-    Column(Modifier.padding(top = 24.dp)) {
-        if (recent.isEmpty()) {
-            Text(
-                hint,
-                style = MaterialTheme.typography.bodyLarge,
-                color = JbosPalette.Secondary,
-            )
+private fun EmptySearch(
+    recent: List<String>,
+    suggestions: Suggestions,
+    first: EntryFocus,
+    onPick: (String) -> Unit,
+    onClear: () -> Unit,
+    onOpen: (PosterItem) -> Unit,
+    hint: String,
+) {
+    Column {
+        if (recent.isEmpty() && suggestions.items.isEmpty()) {
+            Text(hint, style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 12.dp))
             return
         }
-        Text("Recent searches", style = MaterialTheme.typography.titleSmall, color = JbosPalette.Secondary)
-        LazyRow(
-            modifier = Modifier.padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
-        ) {
-            itemsIndexed(recent) { i, q ->
-                JbosButton(q, onClick = { onPick(q) }, modifier = if (i == 0) Modifier.entryFocus(first) else Modifier)
+        if (recent.isNotEmpty()) {
+            Text("Recent searches", style = JbosType.RowHeader, color = JbosPalette.Secondary)
+            LazyRow(
+                modifier = Modifier.padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(vertical = 6.dp, horizontal = 4.dp),
+            ) {
+                itemsIndexed(recent) { i, q ->
+                    JbosButton(q, onClick = { onPick(q) }, modifier = if (i == 0) Modifier.entryFocus(first) else Modifier)
+                }
+                item { JbosButton("Clear", onClick = onClear) }
             }
-            item { JbosButton("Clear", onClick = onClear) }
+        }
+        if (suggestions.items.isNotEmpty()) {
+            ResultRow(suggestions.title, suggestions.items, first.takeIf { recent.isEmpty() }, key = { (if (it is Series) "s" else "m") + it.id }) { item ->
+                Box(Modifier.width(112.dp)) {
+                    PosterTile(item, isFavorite = false, progress = null, onClick = { onOpen(item) }, onLongClick = {})
+                }
+            }
         }
     }
 }
@@ -241,7 +309,7 @@ private fun RecentSearches(recent: List<String>, first: EntryFocus, onPick: (Str
 private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key: (T) -> Any, card: @Composable (T) -> Unit) {
     val memory = rememberFocusMemory()
     Column {
-        Text(title, style = MaterialTheme.typography.titleSmall, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 12.dp))
+        Text(title, style = JbosType.RowHeader, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 12.dp))
         LazyRow(
             modifier = Modifier.fillMaxWidth().restoreFocus(memory),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -263,7 +331,7 @@ private fun ChannelCard(channel: Channel, onClick: () -> Unit) {
 /** What the search box says it searches. */
 internal val ContentType?.searchLabel: String
     get() = when (this) {
-        null -> "Search channels, TV programmes, movies and series"
+        null -> "Search everything"
         ContentType.LIVE -> "Search channels and TV programmes"
         ContentType.MOVIE -> "Search movies"
         ContentType.SERIES -> "Search series"

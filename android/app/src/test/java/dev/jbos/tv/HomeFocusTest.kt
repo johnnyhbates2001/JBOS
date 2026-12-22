@@ -37,7 +37,7 @@ class HomeFocusTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun back() = compose.press(KeyEvent.KEYCODE_BACK)
 
@@ -46,6 +46,35 @@ class HomeFocusTest {
         compose.awaitFocusOn("Play", timeoutMs)
         back()
         compose.awaitFocusOn("Home")
+    }
+
+    /** The banner turns over with Right from its last button, and back with Left from its first. */
+    @Test
+    fun banner_rightAndLeft_stepThroughTheTitles() {
+        var opened: Movie? = null
+        compose.showSection(container, Section.HOME, onOpenMovie = { opened = it })
+        compose.awaitFocusOn("Play", 10_000)
+        compose.awaitText("NEW FILM")
+
+        // Play → Details → the next title (the second newest film); focus stays on Details.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { opened != null })
+        assertEquals(5011L, opened?.id)
+
+        // Back to Play, then Left: the first title again, and Details opens it.
+        opened = null
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Play")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("Play")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        check(compose.waitFor(2_000) { opened != null })
+        assertEquals(5012L, opened?.id)
     }
 
     @Test
@@ -66,9 +95,9 @@ class HomeFocusTest {
 
         // Down reaches Recently added movies, newest first.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("Action Movie 12 (2022)")
+        compose.awaitFocusOn("Action Movie 12")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 11 (2021)")
+        compose.awaitFocusOn("Action Movie 11")
         compose.screenshot("00b_home_recently_added")
 
         // Up returns to the banner; Play starts from the beginning.
@@ -93,7 +122,7 @@ class HomeFocusTest {
         compose.showSection(container, Section.HOME, onPlay = { played = it })
 
         compose.awaitText("Continue watching", 10_000)
-        compose.awaitFocusOn("Action Movie 3 (2013)", 10_000)
+        compose.awaitFocusOn("Action Movie 3", 10_000)
         compose.awaitText("Live now")
         compose.awaitText("News 1")
         compose.screenshot("00c_home_continue")
@@ -116,16 +145,16 @@ class HomeFocusTest {
         // Moving down the rail switches section at once.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.screenshot("01_live")
 
         // Right enters the content at the selected category, Right again the channels.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
-        compose.awaitFocusOn("3  News 3")
+        compose.awaitFocusOn("News 3")
         compose.screenshot("02_live_channel_focused")
 
         // Select plays the focused channel.
@@ -138,15 +167,15 @@ class HomeFocusTest {
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | Sport")
-        compose.awaitText("101  Sport 1", 5_000)
+        compose.awaitText("Sport 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("101  Sport 1")
+        compose.awaitFocusOn("Sport 1")
 
         // Back from inside the content jumps to the rail; Right restores the last channel.
         back()
         compose.awaitFocusOn("Live")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("101  Sport 1")
+        compose.awaitFocusOn("Sport 1")
     }
 
     @Test
@@ -157,15 +186,15 @@ class HomeFocusTest {
 
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
-        compose.awaitText("Action Movie 1 (2011)", 5_000)
+        compose.awaitText("Action Movie 1", 5_000)
 
         // Right lands on the selected category; Right again enters the poster grid.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 1 (2011)")
+        compose.awaitFocusOn("Action Movie 1")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Action Movie 2 (2012)")
+        compose.awaitFocusOn("Action Movie 2")
         compose.screenshot("03_movies_grid")
 
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -178,7 +207,7 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
         compose.awaitFocusOn("Settings")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("Refresh")
+        compose.awaitFocusOn("Account") // the page shown, on the left of two panes
         compose.screenshot("04_settings")
     }
 
@@ -193,13 +222,13 @@ class HomeFocusTest {
         startOnHomeThenRail()
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 4)
-        compose.awaitFocusOn("5  News 5")
+        compose.awaitFocusOn("News 5")
 
         // Play: the stream host doesn't exist, so the player must show a readable error, not crash.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -214,7 +243,7 @@ class HomeFocusTest {
 
         // Back to the guide: focus returns to the channel we left from.
         back()
-        compose.awaitFocusOn("5  News 5", timeoutMs = 5_000)
+        compose.awaitFocusOn("News 5", timeoutMs = 5_000)
 
         // Back: the rail. Up to Home: the last channel is Live now's preview, News 5 a recent channel.
         back()
@@ -236,7 +265,7 @@ class HomeFocusTest {
             }
         }
         // get_vod_info can't reach the (fake) server; the cached catalog entry still allows playback.
-        compose.awaitText("Action Movie 3 (2013)")
+        compose.awaitText("Action Movie 3")
         compose.awaitFocusOn("Play", timeoutMs = 15_000)
         compose.waitFor(15_000) { compose.onAllNodes(hasText("Retry details")).fetchSemanticsNodes().isNotEmpty() }
         compose.screenshot("06_movie_detail")

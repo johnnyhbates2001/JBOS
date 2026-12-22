@@ -59,7 +59,7 @@ class CatchupTest {
         }
     }
 
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test fun theGuideKeepsPastDaysOnlyForCatchupChannels() = runBlocking {
         val past = container.epgRepository.programmes(listOf("news1.uk", "news2.uk"), now - 30 * hour, now + 2 * hour).first()
@@ -75,16 +75,16 @@ class CatchupTest {
         var played: PlayerRoute? = null
         compose.showSection(container, Section.LIVE, onPlay = { played = it })
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.awaitText("Current Show")
 
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitText("↺ Previous Show")
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitText("↺ Earlier Show")
-        compose.awaitFocusOn("1  News 1") // still in the grid, not the categories
+        compose.awaitFocusOn("News 1") // still in the grid, not the categories
         compose.screenshot("1_guide_catchup")
 
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -101,14 +101,14 @@ class CatchupTest {
     @Test fun aRowWithoutCatchupComesBackToNow() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitText("↺ Previous Show")
         // Down to News 2, which has no catch-up: its programme now is highlighted, not the past.
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
         compose.awaitText("News Two Now")
         // And Left from now leaves the grid, as before.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)

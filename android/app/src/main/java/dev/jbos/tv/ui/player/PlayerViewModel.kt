@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dev.jbos.data.log.JbosLog
+import dev.jbos.domain.rules.DisplayTitle
 import dev.jbos.domain.rules.FrameRateMatch
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
@@ -183,7 +184,11 @@ class PlayerViewModel(
     }
 
     private val _state = MutableStateFlow(
-        PlayerUiState(title = route.title.orEmpty(), isLive = route.kind == PlayerKind.LIVE, isEpisode = route.kind == PlayerKind.EPISODE),
+        PlayerUiState(
+            title = route.title.orEmpty().let { if (route.kind == PlayerKind.MOVIE) DisplayTitle.of(it) else it },
+            isLive = route.kind == PlayerKind.LIVE,
+            isEpisode = route.kind == PlayerKind.EPISODE,
+        ),
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
@@ -711,11 +716,11 @@ class PlayerViewModel(
 
     private fun updateNextEpisode() {
         val next = episode?.let { seriesDetails?.nextAfter(it) }
-        _state.update { it.copy(nextEpisodeTitle = next?.let { n -> "${n.code} · ${n.title}" }) }
+        _state.update { it.copy(nextEpisodeTitle = next?.let { n -> listOfNotNull(n.code, DisplayTitle.episode(n.title, route.seriesName)).joinToString(" · ") }) }
     }
 
     private fun episodeTitle(ep: Episode): String =
-        listOfNotNull(route.seriesName, ep.code, ep.title.takeIf { it.isNotBlank() }).joinToString("  ·  ")
+        listOfNotNull(route.seriesName?.let(DisplayTitle::of), ep.code, DisplayTitle.episode(ep.title, route.seriesName)).joinToString("  ·  ")
 
     // ---------- The video's frame rate, for the TV's refresh rate (TODO 41) ----------
 

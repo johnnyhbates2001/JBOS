@@ -38,7 +38,7 @@ class ServerSwitchTest {
         runBlocking { container.credentialStore.save(TEST_CREDS, listOf(TEST_CREDS.serverUrl, mirror)) }
     }
 
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test fun theOldSavedFormStillReads() {
         val saved = CredentialStore.decodeJson("""{"server":"http://old.invalid","username":"Demo","password":"pw"}""")!!

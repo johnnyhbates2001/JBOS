@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,21 +87,39 @@ internal fun ArtCard(
     }
 }
 
-/** Title drawn in the card until (or if never) the artwork loads. Also the card's text for tests and TalkBack. */
+/**
+ * Drawn in the card until (or if never) the artwork loads: a gradient of the title's own colours
+ * (the same title always gets the same ones) with the title set large at the bottom, so a film
+ * without a poster still looks designed. Also the card's text for tests and TalkBack.
+ */
 @Composable
-private fun PlaceholderTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title,
-        style = JbosType.Meta,
-        color = JbosPalette.Secondary,
-        textAlign = TextAlign.Center,
-        maxLines = 4,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(8.dp),
-    )
+fun ArtFallback(title: String, modifier: Modifier = Modifier, year: Int? = null, large: Boolean = false) {
+    val colors = remember(title) { fallbackColors(title) }
+    Box(modifier.fillMaxSize().background(Brush.linearGradient(colors))) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(if (large) 14.dp else 10.dp)) {
+            Text(
+                title,
+                style = if (large) JbosType.Headline else JbosType.BodyStrong,
+                color = JbosPalette.Text,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (year != null) Text(year.toString(), style = JbosType.Meta, color = JbosPalette.Secondary)
+        }
+    }
 }
 
-/** 2:3 poster. The title shows under the poster and brightens when focused. */
+/** Two deep colours from [title]: hue from its hash, the second hue a little round the wheel. */
+private fun fallbackColors(title: String): List<Color> {
+    val hue = ((title.hashCode().toLong() and 0x7fffffff) % 360).toFloat()
+    return listOf(Color.hsv(hue, 0.55f, 0.42f), Color.hsv((hue + 40f) % 360f, 0.65f, 0.16f))
+}
+
+/**
+ * 2:3 poster. [title] is the provider's name: the card shows it cleaned (DisplayTitle), under the
+ * poster when [showTitle] (grids with a header for the focused title leave it out).
+ */
 @Composable
 fun PosterCard(
     title: String,
@@ -111,33 +130,40 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     width: Dp? = null,
     progress: Float? = null,
+    showTitle: Boolean = true,
+    onFocused: () -> Unit = {},
     /** Drawn over the artwork: a favourite star, a move marker. */
     badges: @Composable BoxScope.() -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    androidx.compose.runtime.LaunchedEffect(focused) { if (focused) onFocused() }
     val p = focusProgress(focused)
+    val shown = remember(title) { DisplayTitle.of(title) }
+    val year = remember(title) { DisplayTitle.year(title) }
     Column(modifier.zIndex(if (focused) 1f else 0f).then(if (width != null) Modifier.width(width) else Modifier)) {
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-            PlaceholderTitle(title, Modifier.align(Alignment.Center))
+            ArtFallback(shown, year = year)
             if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = imageUrl, contentDescription = shown, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
             badges()
         }
-        Text(
-            title,
-            style = JbosType.Meta,
-            color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
-        )
+        if (showTitle) {
+            Text(
+                shown,
+                style = JbosType.Meta,
+                color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+            )
+        }
     }
 }
 
-/** 16:9 card for Continue watching: artwork, progress line, title and a meta line. */
+/** 16:9 card for Continue watching: artwork, progress line, title (cleaned, unless a logo card) and a meta line. */
 @Composable
 fun LandscapeCard(
     title: String,
@@ -155,12 +181,13 @@ fun LandscapeCard(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
+    val shown = remember(title, isLogo) { if (isLogo) title else DisplayTitle.of(title) }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             if (isLogo) {
                 ChannelLogo(title, imageUrl, Modifier.align(Alignment.Center).fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp))
             } else {
-                PlaceholderTitle(title, Modifier.align(Alignment.Center))
+                ArtFallback(shown)
                 if (imageUrl != null) {
                     AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
@@ -169,7 +196,7 @@ fun LandscapeCard(
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
         }
         Text(
-            title,
+            shown,
             style = JbosType.BodyStrong,
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
@@ -191,15 +218,16 @@ fun monogram(name: String): String =
  * Channel logo, never cropped or stretched: the whole image fills as much of the box as its own
  * shape allows. A panel with the channel's initials shows until it loads, and stays when there
  * is no logo or it fails; a loaded logo has no panel behind it (TODO 45).
+ * Without [placeholder] the box stays empty instead, for places that show the name beside it.
  */
 @Composable
-fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier) {
+fun ChannelLogo(name: String, logoUrl: String?, modifier: Modifier = Modifier, placeholder: Boolean = true) {
     var loaded by remember(logoUrl) { mutableStateOf(false) }
     Box(
-        modifier.clip(JbosShapes.Small).then(if (loaded) Modifier else Modifier.background(JbosPalette.PanelHigh)),
+        modifier.clip(JbosShapes.Small).then(if (loaded || !placeholder) Modifier else Modifier.background(JbosPalette.PanelHigh)),
         contentAlignment = Alignment.Center,
     ) {
-        if (!loaded) Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+        if (!loaded && placeholder) Text(monogram(name), style = JbosType.BodyStrong, color = JbosPalette.Secondary)
         if (logoUrl != null) {
             AsyncImage(
                 model = logoUrl,

@@ -31,7 +31,7 @@ class FocusRestoreCrashTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test
     fun itemRemovedWhileFocusIsElsewhere_reenteringListDoesNotCrash() {
@@ -44,27 +44,27 @@ class FocusRestoreCrashTest {
         compose.awaitFocusOn("UK | News", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("★ Favourites")
-        compose.awaitText("2  News 2", 5_000)
+        compose.awaitText("News 2", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
 
         // Leave the list, then the item we left disappears from it.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("★ Favourites")
         runBlocking { container.libraryRepository.setFavorite(ContentType.LIVE, 1001, false) }
-        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("1  News 1")).fetchSemanticsNodes().isEmpty() })
+        check(compose.waitFor(5_000) { compose.onAllNodes(hasText("News 1")).fetchSemanticsNodes().isEmpty() })
 
         // Going back in must not crash, and lands on what's left.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("2  News 2")
+        compose.awaitFocusOn("News 2")
         // And leaving again and switching category (the list is replaced) is fine too.
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("UK | News")
-        compose.awaitText("3  News 3")
+        compose.awaitText("News 3")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
     }
 }

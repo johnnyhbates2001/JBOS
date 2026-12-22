@@ -19,7 +19,6 @@ import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
 import dev.jbos.domain.ContinueItem
 import dev.jbos.domain.Movie
-import dev.jbos.domain.MovieDetails
 import dev.jbos.domain.NowNext
 import dev.jbos.domain.Series
 import dev.jbos.domain.PosterItem
@@ -58,11 +57,23 @@ sealed interface HomeTarget {
 /** A category pinned to Home: its name and first posters, in the category's sort order. */
 data class PinnedRow(val slot: HomeSlot.Pinned, val title: String, val items: List<PosterItem>)
 
-/** The featured film; [details] arrives later (backdrop and plot) or never. */
-data class Featured(val movie: Movie, val details: MovieDetails? = null)
+/** One title in Home's rotating banner, with why it's there ("New film", "For you"). */
+data class HeroSlide(val item: PosterItem, val kicker: String) {
+    val key: String get() = (if (item is Series) "series:" else "movie:") + item.id
+}
+
+/** A banner title's art and words, fetched when it is (about to be) shown. */
+data class HeroArt(
+    val backdropUrl: String? = null,
+    val logoUrl: String? = null,
+    val plot: String? = null,
+    val genre: String? = null,
+    val durationSecs: Int? = null,
+    val year: Int? = null,
+)
 
 /**
- * Home: a featured film, Continue watching, Live now (the last channel with a small preview, then
+ * Home: a rotating banner, Continue watching, Live now (the last channel with a small preview, then
  * favourite channels), recent channels, recently added movies and series, other apps, and a
  * warning when the subscription is about to end.
  */
@@ -82,7 +93,12 @@ class HomeViewModel(
     private val traktImport: TraktPlaybackImport? = null,
     /** Works out the profile's Trakt recommendations, in the background, twice a day. */
     private val traktRecs: dev.jbos.data.repo.TraktRecommendations? = null,
+    /** TMDB art for the banner: logos and backdrops. */
+    private val titleExtras: dev.jbos.data.repo.TitleExtrasRepository? = null,
+    /** Removals wait here a moment so they can be undone. */
+    private val pendingRemovals: dev.jbos.tv.ui.common.PendingRemovals? = null,
 ) : ViewModel() {
+    private val pending: Flow<Set<String>> = pendingRemovals?.pending ?: flowOf(emptySet())
 
     /** Trakt's recommendations the provider has: "Films for you", "TV shows for you" (TODO 26). */
     val forYouMovies: StateFlow<dev.jbos.data.repo.ForYouRow> = repo.forYou(dev.jbos.domain.ContentType.MOVIE)
@@ -91,14 +107,14 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, dev.jbos.data.repo.ForYouRow.EMPTY)
 
     /** null while loading. */
-    val continueWatching: StateFlow<List<ContinueItem>?> = repo.continueWatching(CONTINUE_LIMIT)
+    val continueWatching: StateFlow<List<ContinueItem>?> = combine(repo.continueWatching(CONTINUE_LIMIT), pending) { items, gone -> items?.filterNot { "continue:${it.key}" in gone } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val favouriteChannels: StateFlow<List<Channel>> = repo.channels(Category.FAVORITES_ID)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Channels watched recently, after the one on Continue watching. */
-    val recentChannels: StateFlow<List<Channel>> = repo.recentChannels()
+    val recentChannels: StateFlow<List<Channel>> = combine(repo.recentChannels(), pending) { channels, gone -> channels.filterNot { "recent:${it.id}" in gone } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Now/next for the favourite, recent and Continue watching channels, by guide id. */
@@ -124,22 +140,6 @@ class HomeViewModel(
     val recentMovies: StateFlow<List<Movie>> = recentMoviesOrNull.map { it.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private val featuredDetails = MutableStateFlow<MovieDetails?>(null)
-
-    /** The newest film with a poster; its details are fetched once, for the backdrop and plot. */
-    val featured: StateFlow<Featured?> = combine(
-        recentMovies.map { list -> list.firstOrNull { it.posterUrl != null } ?: list.firstOrNull() }.distinctUntilChanged(),
-        featuredDetails,
-    ) { movie, details -> movie?.let { Featured(it, details?.takeIf { d -> d.movie.id == it.id }) } }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    /**
-     * True once Continue watching and the featured film are known: the page waits for both, so
-     * initial focus doesn't land on a lower row before the banner appears above it.
-     */
-    val ready: StateFlow<Boolean> = combine(continueWatching, recentMoviesOrNull, featured) { items, movies, feature ->
-        items != null && movies != null && (movies.isEmpty() || feature != null)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     /** Muted live previews on Home (off for providers that allow one connection). */
     val livePreviews: StateFlow<Boolean> = (settings?.livePreviews ?: flowOf(false))
@@ -178,6 +178,64 @@ class HomeViewModel(
     val newEpisodes: StateFlow<List<Series>> = repo.seriesWithNewEpisodes().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentSeries: StateFlow<List<Series>> = repo.recentSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /**
+     * Home's rotating banner: the newest film first (it's there as soon as the page is), then
+     * a film and a show from For you, the newest show, and the next newest films. Each title once.
+     */
+    val heroSlides: StateFlow<List<HeroSlide>> = combine(recentMovies, recentSeries, forYouMovies, forYouSeries) { films, shows, forFilms, forShows ->
+        val withArt = films.filter { it.posterUrl != null }.ifEmpty { films }
+        buildList {
+            withArt.firstOrNull()?.let { add(HeroSlide(it, "New film")) }
+            forFilms.items.firstOrNull { it.posterUrl != null }?.let { add(HeroSlide(it, "For you")) }
+            forShows.items.firstOrNull { it.posterUrl != null }?.let { add(HeroSlide(it, "For you")) }
+            shows.firstOrNull { it.posterUrl != null }?.let { add(HeroSlide(it, "New show")) }
+            withArt.drop(1).forEach { add(HeroSlide(it, "New film")) }
+        }.distinctBy { it.key }.take(HERO_SLIDES)
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Which banner slide is showing; kept here so it's the same one after the player. */
+    var heroIndex by mutableStateOf(0)
+
+    private val _heroArt = MutableStateFlow<Map<String, HeroArt>>(emptyMap())
+    /** Art and words for the banner's slides, by [HeroSlide.key], as they arrive. */
+    val heroArt: StateFlow<Map<String, HeroArt>> = _heroArt.asStateFlow()
+    private val heroAsked = HashSet<String>()
+
+    /** Fetches [slide]'s backdrop, logo and plot, once: the provider's details, then TMDB's art. */
+    fun loadHeroArt(slide: HeroSlide) {
+        if (!heroAsked.add(slide.key)) return
+        viewModelScope.launch {
+            val art = when (val item = slide.item) {
+                is Movie -> {
+                    val details = runCatching { repo.movieDetails(item.id) }.getOrNull()
+                    val extras = titleExtras?.let { runCatching { it.movie(item) }.getOrNull() }
+                    HeroArt(
+                        backdropUrl = details?.backdropUrl ?: extras?.backdropUrl,
+                        logoUrl = extras?.logoUrl,
+                        plot = details?.plot,
+                        genre = details?.genre,
+                        durationSecs = details?.durationSecs,
+                        year = details?.year ?: item.year,
+                    )
+                }
+                is Series -> {
+                    val extras = titleExtras?.let { runCatching { it.series(item) }.getOrNull() }
+                    HeroArt(backdropUrl = extras?.backdropUrl, logoUrl = extras?.logoUrl, plot = item.plot, genre = item.genre, year = item.year)
+                }
+                else -> HeroArt()
+            }
+            _heroArt.value = _heroArt.value + (slide.key to art)
+        }
+    }
+
+    /**
+     * True once Continue watching and the banner are known: the page waits for both, so
+     * initial focus doesn't land on a lower row before the banner appears above it.
+     */
+    val ready: StateFlow<Boolean> = combine(continueWatching, recentMoviesOrNull, heroSlides) { items, movies, slides ->
+        items != null && movies != null && (movies.isEmpty() || slides.isNotEmpty())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val _accountWarning = MutableStateFlow<String?>(null)
     /** Channels that failed to play recently: faded in On now. */
     val failedChannelIds: StateFlow<Set<Long>> = library.failedChannelIds()
@@ -203,13 +261,6 @@ class HomeViewModel(
             runCatching { repo.warmGenres() }
         }
         viewModelScope.launch {
-            featured.map { it?.movie?.id }.distinctUntilChanged().collect { id ->
-                if (id != null && featuredDetails.value?.movie?.id != id) {
-                    featuredDetails.value = runCatching { repo.movieDetails(id) }.getOrNull()
-                }
-            }
-        }
-        viewModelScope.launch {
             online.first { it }
             try {
                 _accountWarning.value = accountWarning(accounts.refreshStatus(), System.currentTimeMillis() / 1000)
@@ -220,19 +271,23 @@ class HomeViewModel(
         }
     }
 
-    /** Takes [item] off Continue watching. */
-    fun remove(item: ContinueItem) {
-        viewModelScope.launch {
-            when (item) {
-                is ContinueItem.LiveChannel -> repo.forgetLastChannel()
-                is ContinueItem.MovieItem -> {
-                    library.clearPosition(item.movie.id)
-                    trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
-                }
-                is ContinueItem.SeriesItem -> {
-                    library.clearSeriesProgress(item.series.id)
-                    trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
-                }
+    /** Takes [item] off Continue watching. Returns the undo, while there is time for it. */
+    fun remove(item: ContinueItem): (() -> Unit)? {
+        val pending = pendingRemovals ?: run { viewModelScope.launch { forget(item) }; return null }
+        val undo = pending.remove("continue:${item.key}") { forget(item) }
+        return { undo() }
+    }
+
+    private suspend fun forget(item: ContinueItem) {
+        when (item) {
+            is ContinueItem.LiveChannel -> repo.forgetLastChannel()
+            is ContinueItem.MovieItem -> {
+                library.clearPosition(item.movie.id)
+                trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
+            }
+            is ContinueItem.SeriesItem -> {
+                library.clearSeriesProgress(item.series.id)
+                trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
             }
         }
     }
@@ -286,7 +341,7 @@ class HomeViewModel(
         )
     }
 
-    /** The featured film, from the start. */
+    /** A banner film, from the start. */
     fun movieRoute(movie: Movie): PlayerRoute =
         PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension)
 
@@ -296,8 +351,11 @@ class HomeViewModel(
     /** A recent channel plays within its own category. */
     fun recentRoute(channel: Channel): PlayerRoute = liveRoute(channel, channel.categoryId)
 
-    fun removeRecent(channel: Channel) {
-        viewModelScope.launch { repo.removeRecentChannel(channel.id) }
+    /** Takes [channel] off Recent channels. Returns the undo, while there is time for it. */
+    fun removeRecent(channel: Channel): (() -> Unit)? {
+        val pending = pendingRemovals ?: run { viewModelScope.launch { repo.removeRecentChannel(channel.id) }; return null }
+        val undo = pending.remove("recent:${channel.id}") { repo.removeRecentChannel(channel.id) }
+        return { undo() }
     }
 
     /** A followed programme on now plays its channel within the channel's category. */
@@ -315,6 +373,8 @@ class HomeViewModel(
         const val WARN_DAYS = 7
         /** Posters in a pinned category row. */
         const val PINNED_LIMIT = 30
+        /** Titles in the rotating banner. */
+        const val HERO_SLIDES = 6
         const val COMING_UP_REFRESH_MS = 5 * 60 * 1000L
 
         private fun ticker(periodMs: Long): Flow<Unit> = flow {

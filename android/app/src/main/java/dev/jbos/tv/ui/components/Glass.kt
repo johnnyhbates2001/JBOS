@@ -54,7 +54,7 @@ fun LiveBadge(modifier: Modifier = Modifier, text: String = "LIVE") {
 fun ProgressLine(
     progress: Float,
     modifier: Modifier = Modifier,
-    color: Color = JbosPalette.Text,
+    color: Color = JbosPalette.Accent,
     track: Color = Color.White.copy(alpha = 0.25f),
 ) {
     Box(modifier.fillMaxWidth().height(3.dp).clip(JbosShapes.Pill).background(track)) {

@@ -31,7 +31,7 @@ class NewEpisodesTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun touchSeries(id: Long, lastModified: Long) = runBlocking {
         val acc = TEST_CREDS.accountId

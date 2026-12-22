@@ -41,9 +41,7 @@ class ChannelListsTest {
 
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
-        // Stop the screens (and their view models) first, so nothing queries the closed database.
-        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.DESTROYED)
-        container.database.close()
+        compose.closeDatabase(container)
     }
 
     private fun categoryNames() = runBlocking { container.catalogRepository.categories(ContentType.LIVE).first { it.isNotEmpty() }.map { it.name } }
@@ -75,9 +73,9 @@ class ChannelListsTest {
     @Test fun guide_addToANewList() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)
-        compose.awaitText("1  News 1", 5_000)
+        compose.awaitText("News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.awaitFocusOn("1  News 1")
+        compose.awaitFocusOn("News 1")
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Add to list…")
         compose.onNode(hasText("Add to list…")).performSemanticsAction(SemanticsActions.OnClick)

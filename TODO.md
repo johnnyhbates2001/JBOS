@@ -1216,10 +1216,9 @@ are intentional.
   offer "Update available" using Android's install prompt, so updates don't need adb.
 - **12. Backup and restore:** export and import favourites, hidden categories and learned
   markers, for a reinstall or a new device.
-- **Flaky test:** `FavouriteOrderTest.movies_holdOnAFavourite_movesIt` failed once in a full
-  run (focus on "Action" instead of "★ Favourites"): the Movies screen can focus the first
-  category before the Favourites category appears. It passed on re-runs. Worth making the
-  screen's initial focus wait for favourites, or the test wait for the category.
+- ~~**Flaky test:** `FavouriteOrderTest.movies_holdOnAFavourite_movesIt`~~ `[x]`: fixed 2026-12-21.
+  The Movies screen chose its first category before the favourites had loaded, so it skipped a
+  Favourites list it took for empty. It now waits for both (PosterBrowserViewModel).
 - **Larger text setting:** a text size option for reading from across the room.
 
 ## Done

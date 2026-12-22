@@ -30,7 +30,7 @@ class PlayerLiveTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun play(streamId: Long, categoryId: String) {
         val route = PlayerRoute(PlayerKind.LIVE, streamId, categoryId, "channel")

@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MovieGenreEntity::class,
         SeriesTmdbEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -204,7 +204,16 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+        /** 13 → 14: name indexes for search (channels, films and shows). */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                for (table in listOf("live_streams", "vod_streams", "series")) {
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_${table}_accountId_normalizedName_sortIndex` ON `$table` (`accountId`, `normalizedName`, `sortIndex`)")
+                }
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

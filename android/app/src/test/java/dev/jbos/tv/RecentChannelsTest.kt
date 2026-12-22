@@ -30,7 +30,7 @@ class RecentChannelsTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() { container.database.close() }
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     private fun watch(vararg ids: Long) = runBlocking { ids.forEach { container.catalogRepository.setLastChannel(it) } }
     private fun recentIds() = runBlocking { container.catalogRepository.recentChannels().first().map { it.id } }
@@ -50,6 +50,7 @@ class RecentChannelsTest {
     }
 
     @Test fun homePage_showsTheRow_andHoldRemovesOne() {
+        container.pendingRemovals.windowMs = 300 // so the removal happens within the test
         watch(1001, 1002, 1003)
         compose.showSection(container, Section.HOME)
         compose.awaitText("Recent channels", 5_000)
@@ -65,6 +66,6 @@ class RecentChannelsTest {
         compose.screenshot("18_recent_channels")
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Removed News 2 from Recent channels")
-        check(compose.waitFor(3_000) { recentIds() == listOf(1001L) })
+        check(compose.waitFor(8_000) { recentIds() == listOf(1001L) }) // after the undo window
     }
 }

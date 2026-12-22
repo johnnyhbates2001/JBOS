@@ -27,6 +27,26 @@ data class TmdbMovie(
     val popularity: Double?,
 )
 
+/** Someone in a title's cast: [profilePath] is TMDB's path for their photo, if it has one. */
+data class TmdbPerson(val name: String, val character: String?, val profilePath: String?)
+
+/**
+ * What a detail page shows beyond the provider's own data: the cast with photos, who directed
+ * (or created) it, TMDB's recommendations (ids), and artwork (the title's logo and a backdrop).
+ */
+data class TmdbExtras(
+    val cast: List<TmdbPerson>,
+    val directors: List<String>,
+    val recommendations: List<Long>,
+    val logoPath: String?,
+    val backdropPath: String?,
+) {
+    companion object {
+        /** TMDB's image address for [path] at [size] (w185, w500, w1280, original). */
+        fun imageUrl(path: String?, size: String): String? = path?.let { "https://image.tmdb.org/t/p/$size$it" }
+    }
+}
+
 /**
  * TMDB film search, for a film's genres, id and popularity (TODO 43, 26). Only the title and year are sent, with the
  * owner's own key: a v3 API key goes in the query, a v4 read token in an Authorization header.
@@ -60,6 +80,19 @@ class TmdbClient(
         return ((JSON.parseToJsonElement(body) as? JsonObject)?.get("popularity") as? JsonPrimitive)?.doubleOrNull
     }
 
+    /**
+     * The cast, directors, recommendations and artwork of the film ([type] "movie") or show ("tv")
+     * with TMDB id [id], in one request; null when TMDB no longer has it. Only the id is sent.
+     */
+    suspend fun extras(type: String, id: Long): TmdbExtras? {
+        val body = get(
+            "$type/$id", true,
+            "append_to_response" to "credits,recommendations,images",
+            "include_image_language" to "en,null",
+        ) ?: return null
+        return TmdbParser.extras(body)
+    }
+
     private suspend fun get(path: String, vararg params: Pair<String, String?>): String = get(path, missingOk = false, *params)!!
 
     /** The body, or null on 404 when [missingOk]. */
@@ -90,6 +123,28 @@ class TmdbBusyException : java.io.IOException("TMDB rate limit")
 
 object TmdbParser {
     private val json = Json { ignoreUnknownKeys = true }
+
+    fun extras(body: String): TmdbExtras {
+        val root = json.parseToJsonElement(body) as? JsonObject ?: return TmdbExtras(emptyList(), emptyList(), emptyList(), null, null)
+        fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val credits = root["credits"] as? JsonObject
+        val cast = (credits?.get("cast") as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            TmdbPerson(o.str("name") ?: return@mapNotNull null, o.str("character"), o.str("profile_path"))
+        }
+        val directors = (credits?.get("crew") as? JsonArray).orEmpty().mapNotNull { el ->
+            (el as? JsonObject)?.takeIf { it.str("job") == "Director" }?.str("name")
+        }.ifEmpty {
+            // Shows have creators rather than one director.
+            (root["created_by"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("name") }
+        }.distinct()
+        val recommendations = ((root["recommendations"] as? JsonObject)?.get("results") as? JsonArray).orEmpty()
+            .mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.longOrNull }
+        val logos = ((root["images"] as? JsonObject)?.get("logos") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        // An English logo first (the title as people here know it), else one with no language.
+        val logo = (logos.firstOrNull { it.str("iso_639_1") == "en" } ?: logos.firstOrNull { it.str("iso_639_1") == null })?.str("file_path")
+        return TmdbExtras(cast, directors, recommendations, logo, root.str("backdrop_path"))
+    }
 
     fun movies(body: String): List<TmdbMovie> {
         val results = (json.parseToJsonElement(body) as? JsonObject)?.get("results")?.jsonArray ?: return emptyList()
