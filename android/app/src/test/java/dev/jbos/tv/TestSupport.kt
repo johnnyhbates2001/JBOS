@@ -52,6 +52,7 @@ fun seededContainer(): AppContainer = runBlocking {
     val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)
     dev.jbos.tv.ui.theme.JbosMotion.ambient = false // no banner rotation or slow zoom: the clock settles
     container.episodeLookup = { _, _ -> null } // never TVmaze from tests
+    container.skipTimesLookup = null // nor IntroDB
     container.movieGenreLookup = null // nor TMDB
     container.titleExtrasLookup = null // no TMDB cast, logos or recommendations either
     // Most tests are about the provider's categories; GenreCategoriesTest switches genres on.

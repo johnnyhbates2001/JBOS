@@ -125,6 +125,7 @@ fun PlayerScreen(
             useServer = { accountRepository.useServer(it) },
             handedOver = if (route.kind == dev.jbos.tv.ui.nav.PlayerKind.LIVE) previewHandoff.take(route.streamId) else previewHandoff.take(-1),
             trakt = traktRepository.takeIf { it.available },
+            skipTimes = skipTimesLookup,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()

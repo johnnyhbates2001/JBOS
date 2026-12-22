@@ -41,6 +41,7 @@ import dev.jbos.domain.Episode
 import dev.jbos.domain.NowNext
 import dev.jbos.domain.SeriesDetails
 import dev.jbos.domain.rules.EpisodeMarkers
+import dev.jbos.domain.rules.EpisodeTimes
 import dev.jbos.domain.rules.ShowMarkers
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.Format
@@ -164,6 +165,8 @@ class PlayerViewModel(
     handedOver: ExoPlayer? = null,
     /** Tells the profile's Trakt what is being watched (TODO 26); null in tests and without Trakt. */
     private val trakt: dev.jbos.data.repo.TraktRepository? = null,
+    /** Episodes: the real intro, recap and credits times by (series name, year, season, episode); null in tests. */
+    private val skipTimes: (suspend (String, Int?, Int, Int) -> EpisodeTimes?)? = null,
 ) : ViewModel() {
 
     /** Set while [player] is the guide's preview, still playing the channel: its first tune keeps it going. */
@@ -231,7 +234,14 @@ class PlayerViewModel(
     }
     private var seriesDetails: SeriesDetails? = null
 
-    /** Episodes: the show's learned intro and credits, and whether the pop-up was dismissed for this episode. */
+    /**
+     * Episodes: what was learned about the show's intro and credits, this episode's real times
+     * (IntroDB, when known), the markers in use (the two together), and whether the pop-up was
+     * dismissed for this episode.
+     */
+    private var learned = ShowMarkers()
+    private var episodeTimes: EpisodeTimes? = null
+    private var timesJob: Job? = null
     private var markers = ShowMarkers()
     private var nextUpDismissed = false
 
@@ -463,9 +473,11 @@ class PlayerViewModel(
                     .onFailure { JbosLog.w(TAG, "Couldn't load series ${route.seriesId} for next episode", it) }
                     .getOrNull()
                 updateNextEpisode()
+                episode?.let(::loadEpisodeTimes)
             }
             viewModelScope.launch {
-                markers = runCatching { repo.showMarkers(route.seriesId) }.getOrDefault(ShowMarkers())
+                learned = runCatching { repo.showMarkers(route.seriesId) }.getOrDefault(ShowMarkers())
+                markers = EpisodeMarkers.forEpisode(learned, episodeTimes)
                 _state.update { it.copy(introEndMs = markers.introEndMs, recapEndMs = markers.recapEndMs) }
                 // Follow playback for "Skip intro" and the "Next episode" pop-up.
                 while (true) {
@@ -610,7 +622,7 @@ class PlayerViewModel(
             player.playbackState == Player.STATE_ENDED -> Unit // already marked watched
             inCredits && duration != null -> {
                 // Pressed "Next episode" before the pop-up appeared: that's how long this show's credits are.
-                if (!fromCredits && remaining != null && remaining > EpisodeMarkers.creditsLength(markers, duration)) {
+                if (!fromCredits && episodeTimes == null && remaining != null && remaining > EpisodeMarkers.creditsLength(markers, duration)) {
                     EpisodeMarkers.learnCredits(markers, remaining)?.let {
                         JbosLog.i(TAG, "Credits learned: ${Format.clock(remaining)} before the end")
                         saveMarkers(it)
@@ -626,6 +638,10 @@ class PlayerViewModel(
         val title = episodeTitle(next)
         _state.update { it.copy(title = title) }
         updateNextEpisode()
+        episodeTimes = null
+        markers = learned
+        _state.update { it.copy(introEndMs = markers.introEndMs, recapEndMs = markers.recapEndMs) }
+        loadEpisodeTimes(next)
         viewModelScope.launch {
             try {
                 val url = repo.episodeStreamUrl(next.id, next.containerExtension)
@@ -637,11 +653,37 @@ class PlayerViewModel(
         }
     }
 
+    /** Uses [updated] for this episode and keeps it for the show (without this episode's own credits time). */
     private fun saveMarkers(updated: ShowMarkers) {
         markers = updated
+        learned = updated.copy(creditsStartMs = null, introExact = false, recapExact = false)
         _state.update { it.copy(introEndMs = updated.introEndMs, recapEndMs = updated.recapEndMs) }
-        appScope.launch { runCatching { repo.setShowMarkers(route.seriesId, updated) } }
+        val keep = learned
+        appScope.launch { runCatching { repo.setShowMarkers(route.seriesId, keep) } }
     }
+
+    /** Looks up [ep]'s real intro, recap and credits times; they replace the learned ones when they come. */
+    private fun loadEpisodeTimes(ep: Episode) {
+        val lookup = skipTimes ?: return
+        val number = ep.number ?: return
+        val name = seriesDetails?.series?.name ?: route.seriesName ?: return
+        val year = seriesDetails?.series?.year
+        timesJob?.cancel()
+        timesJob = viewModelScope.launch {
+            val times = lookup(name, year, ep.season, number) ?: return@launch
+            if (episode?.id != ep.id) return@launch
+            episodeTimes = times
+            markers = EpisodeMarkers.forEpisode(learned, times)
+            _state.update { it.copy(introEndMs = markers.introEndMs, recapEndMs = markers.recapEndMs) }
+            JbosLog.i(
+                TAG,
+                "Skip times for ${ep.code}: intro ${span(times.introStartMs, times.introEndMs)}, recap ${span(times.recapStartMs, times.recapEndMs)}, " +
+                    "credits from ${times.creditsStartMs?.let(Format::clock) ?: "unknown"}",
+            )
+        }
+    }
+
+    private fun span(start: Long?, end: Long?) = if (start != null && end != null) "${Format.clock(start)}-${Format.clock(end)}" else "unknown"
 
     private fun updateEpisodeMarkers() {
         val duration = durationOrNull()
@@ -695,6 +737,7 @@ class PlayerViewModel(
         nextUpDismissed = true
         _state.update { it.copy(nextUp = null) }
         val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
+        if (episodeTimes?.creditsStartMs != null) return // the credits are timed: nothing to learn
         saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))
         JbosLog.i(TAG, "Next episode pop-up dismissed with ${Format.clock(remaining)} left")
     }
@@ -1087,7 +1130,7 @@ class PlayerViewModel(
         player.seekTo(target)
         if (route.kind == PlayerKind.EPISODE) {
             // A forward skip early on is probably the recap or the intro: offer to skip it next time.
-            EpisodeMarkers.learnSkip(markers, from, target)?.let {
+            EpisodeMarkers.learnSkip(markers, from, target)?.takeIf { episodeTimes == null }?.let {
                 if (it.recapEndMs != markers.recapEndMs) {
                     JbosLog.i(TAG, "Recap learned: ${Format.clock(it.recapStartMs ?: 0)} to ${Format.clock(it.recapEndMs ?: 0)}")
                 }

@@ -457,6 +457,10 @@ fun SettingsScreen(
                     SettingsPanel("About") {
                         Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
                         Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
+                        Text(
+                            "Skip intro, Skip recap and Next episode times contain data from IntroDB (introdb.app), available under the ODbL.",
+                            style = JbosType.Meta, color = JbosPalette.Tertiary,
+                        )
                     }
                 }
             }

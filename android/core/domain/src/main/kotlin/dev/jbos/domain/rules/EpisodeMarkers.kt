@@ -15,6 +15,14 @@ data class ShowMarkers(
     val recapStartMs: Long? = null,
     /** Where the recap ends: "Skip recap" jumps here. */
     val recapEndMs: Long? = null,
+    /**
+     * Where this episode's end credits start, from IntroDB (see [EpisodeMarkers.forEpisode]). Never
+     * stored: it belongs to one episode, not the show.
+     */
+    val creditsStartMs: Long? = null,
+    /** The intro (and recap) are this episode's own timed ones, not learned guesses: no lead-in margin. */
+    val introExact: Boolean = false,
+    val recapExact: Boolean = false,
 ) {
     val hasIntro: Boolean get() = introEndMs != null
     val hasRecap: Boolean get() = recapEndMs != null
@@ -40,7 +48,24 @@ data class ShowMarkers(
 }
 
 /**
+ * One episode's timed intro, recap and end credits from IntroDB, in ms from the start. A null end
+ * runs to the end of the episode. [noIntro]/[noRecap]: confirmed to have none.
+ */
+data class EpisodeTimes(
+    val introStartMs: Long? = null,
+    val introEndMs: Long? = null,
+    val recapStartMs: Long? = null,
+    val recapEndMs: Long? = null,
+    val creditsStartMs: Long? = null,
+    val noIntro: Boolean = false,
+    val noRecap: Boolean = false,
+)
+
+/**
  * When to offer "Skip intro" and the "Next episode" pop-up, and how to learn from the viewer.
+ *
+ * An episode IntroDB has timed uses those times instead ([forEpisode]); what is learned from the
+ * viewer only fills in what it lacks.
  *
  *  - Intro: a forward skip early in an episode (starting in the first 10 minutes, jumping 30 s to
  *    3 minutes) is taken as "skipping the intro". Later episodes offer "Skip intro" from a little
@@ -78,18 +103,47 @@ object EpisodeMarkers {
     /** "Skip recap" shows from this long before the recap's known start (recaps start almost at once). */
     const val RECAP_LEAD_MS = 10_000L
 
+    /** A timed intro or recap must be at least this long to offer skipping it. */
+    const val MIN_TIMED_MS = 5_000L
+
+    /**
+     * The markers for one episode: [times] from IntroDB where it has them, else what was [learned]
+     * for the show. A segment IntroDB confirms the episode doesn't have is dropped.
+     */
+    fun forEpisode(learned: ShowMarkers, times: EpisodeTimes?): ShowMarkers {
+        if (times == null) return learned
+        var m = learned
+        val introStart = times.introStartMs
+        val introEnd = times.introEndMs
+        if (introStart != null && introEnd != null && introEnd - introStart >= MIN_TIMED_MS) {
+            m = m.copy(introStartMs = introStart, introEndMs = introEnd, introExact = true)
+        } else if (times.noIntro) {
+            m = forgetIntro(m)
+        }
+        val recapStart = times.recapStartMs
+        val recapEnd = times.recapEndMs
+        if (recapStart != null && recapEnd != null && recapEnd - recapStart >= MIN_TIMED_MS) {
+            m = m.copy(recapStartMs = recapStart, recapEndMs = recapEnd, recapExact = true)
+        } else if (times.noRecap) {
+            m = forgetRecap(m)
+        }
+        return m.copy(creditsStartMs = times.creditsStartMs)
+    }
+
     /** Whether "Skip intro" should show at [positionMs]. "Skip recap" wins where both would. */
     fun showSkipIntro(markers: ShowMarkers, positionMs: Long): Boolean {
         if (showSkipRecap(markers, positionMs)) return false
         val end = markers.introEndMs ?: return false
-        val start = ((markers.introStartMs ?: 0L) - INTRO_LEAD_MS).coerceAtLeast(0L)
+        val lead = if (markers.introExact) 0L else INTRO_LEAD_MS
+        val start = ((markers.introStartMs ?: 0L) - lead).coerceAtLeast(0L)
         return positionMs in start until (end - INTRO_TAIL_MS)
     }
 
     /** Whether "Skip recap" should show at [positionMs]. */
     fun showSkipRecap(markers: ShowMarkers, positionMs: Long): Boolean {
         val end = markers.recapEndMs ?: return false
-        val start = ((markers.recapStartMs ?: 0L) - RECAP_LEAD_MS).coerceAtLeast(0L)
+        val lead = if (markers.recapExact) 0L else RECAP_LEAD_MS
+        val start = ((markers.recapStartMs ?: 0L) - lead).coerceAtLeast(0L)
         return positionMs in start until (end - INTRO_TAIL_MS)
     }
 
@@ -150,9 +204,15 @@ object EpisodeMarkers {
 
     fun forgetIntro(markers: ShowMarkers): ShowMarkers = markers.copy(introStartMs = null, introEndMs = null)
 
-    /** How long before the end the pop-up appears. */
-    fun creditsLength(markers: ShowMarkers, durationMs: Long): Long =
-        (markers.creditsMs ?: DEFAULT_CREDITS_MS).coerceAtMost(durationMs / 4)
+    /**
+     * How long before the end the pop-up appears: from where this episode's credits are timed to
+     * start (when that is in its second half), else the show's learned or default length.
+     */
+    fun creditsLength(markers: ShowMarkers, durationMs: Long): Long {
+        val timed = markers.creditsStartMs?.takeIf { it > durationMs / 2 && it < durationMs - COUNTDOWN_MS / 2 }
+        if (timed != null) return durationMs - timed
+        return (markers.creditsMs ?: DEFAULT_CREDITS_MS).coerceAtMost(durationMs / 4)
+    }
 
     /** Seconds left on the pop-up's countdown, or null when it shouldn't show. 0 means "play now". */
     fun nextUpCountdown(markers: ShowMarkers, positionMs: Long, durationMs: Long): Long? {
