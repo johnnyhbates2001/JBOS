@@ -49,10 +49,11 @@ enum class Sport(val label: String, internal val words: List<String>) {
          * Who a team is, across spellings that differ only in case or accents, within one sport
          * (rugby's Newcastle isn't football's): "FOOTBALL:atletico madrid".
          */
-        fun teamKey(sport: Sport, team: String): String {
-            val plain = TitleNormalizer.normalize(team)
-            return sport.name + ":" + (if (sport == FOOTBALL) footballAliases[plain] else null).orEmpty().ifEmpty { plain }
-        }
+        fun teamKey(sport: Sport, team: String): String = teamKeyOfPlain(sport, TitleNormalizer.normalize(team))
+
+        /** As [teamKey], for a team name already normalized ([TitleNormalizer.normalize]). */
+        fun teamKeyOfPlain(sport: Sport, plain: String): String =
+            sport.name + ":" + (if (sport == FOOTBALL) footballAliases[plain] else null).orEmpty().ifEmpty { plain }
 
         /**
          * What to look for in the TV guide for a followed team: its name, and for football the other
@@ -127,9 +128,12 @@ enum class Sport(val label: String, internal val words: List<String>) {
 
         /** Which sport a replay is: its category's name says when it names one, else its title. */
         fun of(categoryName: String?, title: String): Sport {
-            categoryName?.let { c -> named(padded(c))?.let { return it } }
+            ofCategory(categoryName)?.let { return it }
             return named(padded(title)) ?: OTHER
         }
+
+        /** The sport a category's name names, if any. */
+        fun ofCategory(categoryName: String?): Sport? = categoryName?.let { named(padded(it)) }
 
         private fun named(padded: String): Sport? = entries.firstOrNull { it != OTHER && hasAny(padded, it.words) }
 
@@ -140,6 +144,7 @@ enum class Sport(val label: String, internal val words: List<String>) {
         // and "2024-11-15", "2025.10.02" (year first).
         private val dmy = Regex("""\(?(?<![\d.])(\d{1,2})[./](\d{1,2})[./](20\d{2}|\d{2})(?![\d.])\)?""")
         private val ymd = Regex("""\(?(?<![\d.])(20\d{2})[-.](\d{1,2})[-.](\d{1,2})(?![\d.])\)?""")
+        private val spaces = Regex("""\s+""")
         private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
         private fun dateOrNull(y: Int, m: Int, d: Int): LocalDate? = runCatching { LocalDate.of(y, m, d) }.getOrNull()
@@ -159,14 +164,21 @@ enum class Sport(val label: String, internal val words: List<String>) {
         }
 
         /**
+         * Goes up whenever [tidy] (or [teams], or [TitleNormalizer.normalize]) would tidy a name
+         * differently: tidied names are kept between launches, and this says which are out of date.
+         */
+        const val TIDY_VERSION = 1
+
+        /**
          * A replay's name tidied for the list, and the day it was played when the name says:
          * "SOC - Villarreal vs Atletico Madrid 24.05.2026" -> "Villarreal vs Atletico Madrid · 24 May 2026".
+         * (Change what it gives and [TIDY_VERSION] must go up.)
          */
         fun tidy(name: String): SportTitle {
             val untagged = TitleDedupe.withoutTags(name)
             val found = findDate(untagged)
             val title = (if (found != null) untagged.removeRange(found.second) else untagged)
-                .replace(Regex("""\s+"""), " ").trim().trimEnd('-', '–', ':', ',').trim()
+                .replace(spaces, " ").trim().trimEnd('-', '–', ':', ',').trim()
                 .ifBlank { name.trim() }
             val date = found?.first ?: return SportTitle(title, null, teams(title))
             return SportTitle("$title · ${date.dayOfMonth} ${months[date.monthValue - 1]} ${date.year}", date.toEpochDay(), teams(title))

@@ -75,6 +75,13 @@ interface VodStreamDao {
     @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) ORDER BY addedEpochSec DESC LIMIT :limit")
     suspend fun newestIn(accountId: String, categoryIds: List<String>, limit: Int): List<VodStreamEntity>
 
+    /**
+     * As [newestIn], for a few categories that are a small part of the catalog (sport): "+ 0" stops
+     * SQLite walking every film by date to find theirs, so it reads them by category and sorts those.
+     */
+    @Query("SELECT * FROM vod_streams WHERE accountId = :accountId AND categoryId IN (:categoryIds) ORDER BY addedEpochSec + 0 DESC LIMIT :limit")
+    suspend fun newestInFew(accountId: String, categoryIds: List<String>, limit: Int): List<VodStreamEntity>
+
     /** Candidates for the other copies of a title; the caller checks each one's title key. */
     @Query("SELECT * FROM vod_streams INDEXED BY index_vod_streams_accountId_normalizedName_sortIndex WHERE accountId = :accountId AND normalizedName LIKE :pattern ORDER BY sortIndex LIMIT :limit")
     suspend fun findByNormalizedName(accountId: String, pattern: String, limit: Int): List<VodStreamEntity>

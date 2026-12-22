@@ -56,6 +56,26 @@ class SportSectionTest {
 
     @After fun tearDown() = compose.closeDatabase(container)
 
+    /** Replays' tidied names are kept between launches: the next launch tidies none again, with the same result. */
+    @Test fun tidiedNames_areKeptBetweenLaunches() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("sport-titles").toFile()
+        fun launch() = dev.jbos.data.repo.CatalogRepository(container.database, container.accountRepository, container.settingsStore, null, cacheDir = dir)
+        fun sortedLog() = org.robolectric.shadows.ShadowLog.getLogsForTag("JBOS-Catalog").map { it.msg }.filter { it.startsWith("Sorted ") }
+        val first = launch()
+        val latest = first.movies(Sport.LATEST_ID).first().map { it.name }
+        val teams = first.sportTeamsOf(6001).map { it.key }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (dir.listFiles().orEmpty().none { it.name.endsWith(".bin") } && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(50)
+
+        org.robolectric.shadows.ShadowLog.clear()
+        val next = launch()
+        assertEquals(latest, next.movies(Sport.LATEST_ID).first().map { it.name })
+        assertEquals(teams, next.sportTeamsOf(6001).map { it.key })
+        assertTrue(sortedLog().toString(), sortedLog().single().contains("0 names new"))
+        dir.deleteRecursively()
+        Unit
+    }
+
     @Test fun sportHasItsOwnLists_andLeavesMovies() = runBlocking {
         val repo = container.catalogRepository
         assertEquals(listOf("Latest", "Football", "Wrestling"), repo.sportCategories().first().map { it.name })
