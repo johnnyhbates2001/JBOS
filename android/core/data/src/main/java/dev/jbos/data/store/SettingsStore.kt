@@ -36,7 +36,13 @@ enum class PictureMode(val label: String) {
  * [language] is the language of the track last chosen (an IETF tag such as "en"), or null when
  * that track didn't say: then tracks without a language are picked.
  */
-data class SubtitlePrefs(val enabled: Boolean = false, val language: String? = null, val size: SubtitleSize = SubtitleSize.MEDIUM)
+data class SubtitlePrefs(
+    val enabled: Boolean = false,
+    val language: String? = null,
+    val size: SubtitleSize = SubtitleSize.MEDIUM,
+    /** The language to look for online when a stream has none in it (OpenSubtitles' code, e.g. "en", "pt-BR"). */
+    val online: String = "en",
+)
 
 /** One run of the nightly background sync. */
 data class BackgroundSyncRun(val atEpochMs: Long, val ok: Boolean)
@@ -54,6 +60,7 @@ class SettingsStore(context: Context) {
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
     private val subtitleSizeKey = stringPreferencesKey("subtitle_size")
+    private val onlineSubtitlesKey = stringPreferencesKey("subtitle_online_language")
     private val audioLanguageKey = stringPreferencesKey("audio_language")
     private fun lastChannelKey(accountId: String) = stringPreferencesKey("last_channel:$accountId") // "<id>:<epoch ms>"
     private fun recentChannelsKey(accountId: String) = stringPreferencesKey("recent_channels:$accountId") // "<id>,<id>,…"
@@ -116,6 +123,7 @@ class SettingsStore(context: Context) {
             enabled = choice?.startsWith("on:") == true,
             language = choice?.removePrefix("on:")?.takeIf { choice.startsWith("on:") && it.isNotBlank() },
             size = prefs[subtitleSizeKey]?.let { runCatching { SubtitleSize.valueOf(it) }.getOrNull() } ?: SubtitleSize.MEDIUM,
+            online = prefs[onlineSubtitlesKey] ?: "en",
         )
     }
 
@@ -133,6 +141,11 @@ class SettingsStore(context: Context) {
 
     suspend fun setSubtitleSize(size: SubtitleSize) {
         dataStore.safeEdit { it[subtitleSizeKey] = size.name }
+    }
+
+    /** The language to look for subtitles in online (OpenSubtitles' code). */
+    suspend fun setOnlineSubtitleLanguage(code: String) {
+        dataStore.safeEdit { it[onlineSubtitlesKey] = code }
     }
 
     // ---- Profiles (TODO 10) ----
@@ -262,6 +275,29 @@ class SettingsStore(context: Context) {
             val clean = keywords.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
             if (clean.isEmpty()) prefs.remove(followsKey(accountId)) else prefs[followsKey(accountId)] = clean.joinToString("\n")
         }
+    }
+
+    private fun remindersKey(accountId: String) = stringPreferencesKey("reminders:$accountId") // one per line, fields tab-separated
+    private val remindFollowsKey = booleanPreferencesKey("remind_follows")
+
+    /** Programmes the user asked to be reminded of, as stored lines (see [Reminder]). */
+    fun reminderLines(accountId: String): Flow<List<String>> = dataStore.data
+        .map { prefs -> prefs[remindersKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun updateReminderLines(accountId: String, change: (List<String>) -> List<String>) {
+        dataStore.safeEdit { prefs ->
+            val now = prefs[remindersKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            val next = change(now)
+            if (next.isEmpty()) prefs.remove(remindersKey(accountId)) else prefs[remindersKey(accountId)] = next.joinToString("\n")
+        }
+    }
+
+    /** Whether programmes matching what you follow (keywords and Sport teams) pop up as they start. On by default. */
+    val remindFollows: Flow<Boolean> = dataStore.data.map { it[remindFollowsKey] ?: true }.distinctUntilChanged()
+
+    suspend fun setRemindFollows(on: Boolean) {
+        dataStore.safeEdit { it[remindFollowsKey] = on }
     }
 
     /** The user's clean-up rules for one content type. */

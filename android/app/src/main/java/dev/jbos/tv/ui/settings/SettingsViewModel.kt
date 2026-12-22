@@ -90,6 +90,13 @@ class SettingsViewModel(
         viewModelScope.launch { catalog.updateHomeLayout { it.unpin(slot.type, slot.categoryId) } }
     }
 
+    /** Whether programmes matching what you follow pop up as they start. */
+    val remindFollows: StateFlow<Boolean> = settings.remindFollows.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setRemindFollows(on: Boolean) {
+        viewModelScope.launch { settings.setRemindFollows(on) }
+    }
+
     /** Keywords for "Coming up for you" on Home. */
     val follows: StateFlow<List<String>> = catalog.follows().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

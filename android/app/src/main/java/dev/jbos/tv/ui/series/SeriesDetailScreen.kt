@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.series
 
+import dev.jbos.tv.ui.components.shownFocused
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -387,7 +388,7 @@ private fun EpisodeCard(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     val name = remember(episode.title, seriesName) { DisplayTitle.episode(episode.title, seriesName) }
     val heading = listOfNotNull(episode.number?.toString(), name ?: if (episode.number == null) episode.code else "Episode ${episode.number}")

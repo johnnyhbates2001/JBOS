@@ -90,7 +90,17 @@ class AppContainer(
     val traktImport: dev.jbos.data.repo.TraktPlaybackImport by lazy {
         dev.jbos.data.repo.TraktPlaybackImport(traktRepository, catalogRepository, libraryRepository, profileRepository)
     }
-    val catalogRepository: CatalogRepository by lazy { CatalogRepository(database, accountRepository, settingsStore, profileRepository) }
+    val catalogRepository: CatalogRepository by lazy {
+        CatalogRepository(database, accountRepository, settingsStore, profileRepository).also { repo ->
+            repo.fixtures = { team -> fixturesLookup?.invoke(team).orEmpty() }
+        }
+    }
+    /** Upcoming matches of a followed team, for kick-off times (TheSportsDB). Tests set it to null. */
+    var fixturesLookup: (suspend (String) -> List<dev.jbos.domain.rules.Fixture>)? = { team -> fixturesRepository.fixtures(team) }
+    private val fixturesRepository: dev.jbos.data.repo.FixturesRepository by lazy {
+        val client = dev.jbos.xtream.sportsdb.SportsDbClient(okHttpClient)
+        dev.jbos.data.repo.FixturesRepository(client::searchTeams, client::nextEvents)
+    }
     /**
      * Fetches a show's episode list from TVmaze (title and year only). Tests replace it, so they
      * never reach the internet.

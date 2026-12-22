@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.ProgrammeCard
+import dev.jbos.tv.ui.common.rememberProgrammeReminders
 import dev.jbos.tv.ui.common.programmeLater
 import dev.jbos.tv.ui.common.rememberToastState
 import dev.jbos.tv.ui.common.ToastHost
@@ -259,14 +260,15 @@ fun SearchScreen(
                         }
                         if (r.programmes.isNotEmpty()) {
                             item(key = "programmes") {
+                                val reminders = rememberProgrammeReminders { toast.show(it) }
                                 ResultRow("On TV (${r.programmes.size})", r.programmes, startOf(1), key = { "${it.programme.channelId}:${it.programme.startMs}" }) { hit ->
                                     val pKey = "p${hit.programme.channelId}:${hit.programme.startMs}"
                                     Box(Modifier.reopenTarget(pKey)) { ProgrammeCard(hit, onClick = {
                                         vm.remember()
-                                        // On now: watch it. Later: say when (reminders may come later).
+                                        // On now: watch it. Later: a reminder as it starts (OK again clears it).
                                         if (hit.programme.isOnAt(System.currentTimeMillis())) leaveFor(pKey) { onPlayChannel(hit.channel) }
-                                        else toast.show(programmeLater(hit))
-                                    }) }
+                                        else reminders.toggle(hit)
+                                    }, reminded = reminders.isSet(hit)) }
                                 }
                             }
                         }

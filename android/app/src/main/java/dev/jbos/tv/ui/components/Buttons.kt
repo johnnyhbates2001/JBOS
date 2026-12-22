@@ -49,7 +49,7 @@ fun JbosButton(
     primary: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,
@@ -91,7 +91,7 @@ fun JbosIconButton(
     large: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     val size = if (large) 56.dp else 44.dp
     LightSurface(
@@ -118,7 +118,7 @@ fun Pill(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,
@@ -193,7 +193,7 @@ fun JbosTab(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,

@@ -1,5 +1,9 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.components.shownFocused
+import dev.jbos.data.repo.ProgrammeHit
+import dev.jbos.tv.ui.common.programmeWhen
+import dev.jbos.tv.ui.common.rememberProgrammeReminders
 import dev.jbos.tv.ui.components.LightSurface
 import dev.jbos.tv.ui.common.GuideRowsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
@@ -124,6 +128,7 @@ fun GuideScreen(
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val failedIds by vm.failedIds.collectAsStateWithLifecycle()
     val toast = rememberToastState()
+    val reminders = rememberProgrammeReminders { toast.show(it) }
     val scope = rememberCoroutineScope()
     /** Hold OK on a channel: the menu, with how to add or remove it (the row may disappear), and the favourite being moved. */
     data class MenuFor(
@@ -132,6 +137,8 @@ fun GuideScreen(
         val toggleFavorite: () -> Unit,
         /** Inside one of the user's lists: its id, and how to take the channel out of it. */
         val listId: Long?,
+        /** The programme under the cursor, when it hasn't started: a reminder can be set for it. */
+        val upcoming: EpgProgramme? = null,
         val removeFromList: () -> Unit,
     )
     var channelMenu by remember { mutableStateOf<MenuFor?>(null) }
@@ -311,7 +318,7 @@ fun GuideScreen(
                                     leaveRow()
                                     if (listId != null) vm.setInList(listId, channel, false)
                                     toast.show("Removed ${channel.name} from ${categories?.firstOrNull { it.id == list.categoryId }?.name ?: "the list"}")
-                                }
+                                }.copy(upcoming = vm.programmeAtCursor(programmes, archive)?.takeIf { it.startMs > System.currentTimeMillis() })
                             }
                             val moving = movingId == channel.id
                             GuideRow(
@@ -391,10 +398,17 @@ fun GuideScreen(
     }
     channelMenu?.let { menu ->
         val channel = menu.channel
+        val upcoming = menu.upcoming?.let { ProgrammeHit(it, channel) }
         val isFavourite = channel.id in favoriteIds
         ChannelMenu(
             name = channel.name,
             actions = listOfNotNull(
+                upcoming?.let { hit ->
+                    ChannelMenuAction(if (reminders.isSet(hit)) "Cancel reminder" else "🔔 Remind me: ${hit.programme.title}, ${programmeWhen(hit.programme)}") {
+                        channelMenu = null
+                        reminders.toggle(hit)
+                    }
+                },
                 ChannelMenuAction(if (isFavourite) "Remove from Favourites" else "★ Add to Favourites") {
                     channelMenu = null
                     // After the dialog has gone, so focus moves within the guide.
@@ -584,7 +598,7 @@ private fun GuideRow(
     catchup: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,

@@ -50,6 +50,7 @@ import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.AccountStatus
 import dev.jbos.domain.ContentType
+import dev.jbos.domain.rules.SubtitleLanguage
 import dev.jbos.domain.rules.CategoryFormat
 import dev.jbos.tv.BuildConfig
 import dev.jbos.tv.sync.NightlySync
@@ -98,6 +99,7 @@ fun SettingsScreen(
     val channelLists by vm.channelLists.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ChannelList?>(null) }
     val follows by vm.follows.collectAsStateWithLifecycle()
+    val remindFollows by vm.remindFollows.collectAsStateWithLifecycle()
     val homeRows by vm.homeRows.collectAsStateWithLifecycle()
     val navigationSounds by vm.navigationSounds.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
@@ -128,9 +130,10 @@ fun SettingsScreen(
     val traktVm = jbosViewModel { TraktViewModel(traktRepository) }
     val traktUser by traktVm.connectedAs.collectAsStateWithLifecycle()
     val traktSignIn by traktVm.signIn.collectAsStateWithLifecycle()
-    val subtitlesVm = jbosViewModel { OpenSubtitlesViewModel(subtitles, openSubtitlesStore) }
+    val subtitlesVm = jbosViewModel { OpenSubtitlesViewModel(subtitles, openSubtitlesStore, settingsStore) }
     val subtitlesUser by subtitlesVm.signedInAs.collectAsStateWithLifecycle()
     val subtitlesMessage by subtitlesVm.message.collectAsStateWithLifecycle()
+    val subtitlesLanguage by subtitlesVm.language.collectAsStateWithLifecycle()
     /** Signing in to OpenSubtitles: the username typed so far (asked first), then the password. */
     var subtitlesSignIn by remember { mutableStateOf<String?>(null) }
     var askingSubtitlesUser by remember { mutableStateOf(false) }
@@ -338,7 +341,7 @@ fun SettingsScreen(
                         }
                     }
                     SettingsPanel("Things I follow") {
-                        Hint("Teams, shows or words: matching programmes show on Home under Coming up.")
+                        Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport count too.")
                         follows.forEach { keyword ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(keyword, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 320.dp))
@@ -346,6 +349,13 @@ fun SettingsScreen(
                             }
                         }
                         JbosButton("Add…", onClick = { addingFollow = true })
+                    }
+                    SettingsPanel("Reminders") {
+                        Hint("When something you follow starts on live TV, a pop-up offers to watch it, wherever you are in the app. Programmes you pick in the guide (hold OK), on Home or in Search remind you either way.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            JbosButton("Pop up for things I follow", onClick = { vm.setRemindFollows(true) }, selected = remindFollows)
+                            JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows)
+                        }
                     }
                 }
                 SettingsPage.LIVE -> {
@@ -483,7 +493,7 @@ fun SettingsScreen(
                     if (subtitlesVm.available) {
                         SettingsPanel("Subtitles") {
                             Hint(
-                                "Films and episodes without subtitles of their own get English ones from OpenSubtitles. " +
+                                "Films and episodes without subtitles of their own get some from OpenSubtitles, in the language below. " +
                                     "Signing in to a free OpenSubtitles account allows more downloads a day.",
                             )
                             val user = subtitlesUser
@@ -494,6 +504,12 @@ fun SettingsScreen(
                                 JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
                             }
                             subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
+                            Text("Language", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (lang in SubtitleLanguage.entries) {
+                                    JbosButton(lang.label, onClick = { subtitlesVm.setLanguage(lang.code) }, selected = lang.code == subtitlesLanguage)
+                                }
+                            }
                         }
                     }
                 }

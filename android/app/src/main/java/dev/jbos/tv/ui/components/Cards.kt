@@ -233,8 +233,9 @@ fun PosterCard(
     badges: @Composable BoxScope.() -> Unit = {},
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    androidx.compose.runtime.LaunchedEffect(focused) { if (focused) onFocused() }
+    val hasFocus by interaction.collectIsFocusedAsState()
+    val focused = hasFocus && windowHasRemote()
+    androidx.compose.runtime.LaunchedEffect(hasFocus) { if (hasFocus) onFocused() }
     val p = focusProgress(focused)
     val shown = remember(title) { DisplayTitle.of(title) }
     val year = remember(title) { DisplayTitle.year(title) }
@@ -273,7 +274,7 @@ fun LandscapeCard(
     isLogo: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     val shown = remember(title, isLogo) { if (isLogo) title else DisplayTitle.of(title) }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
@@ -346,7 +347,7 @@ fun ChannelTile(
     width: Dp = 168.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -389,8 +390,9 @@ fun LivePreviewTile(
     preview: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    androidx.compose.runtime.LaunchedEffect(focused) { onFocusChanged(focused) }
+    val hasFocus by interaction.collectIsFocusedAsState()
+    val focused = hasFocus && windowHasRemote()
+    androidx.compose.runtime.LaunchedEffect(hasFocus) { onFocusChanged(hasFocus) }
     val p = focusProgress(focused)
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
@@ -417,7 +419,7 @@ fun AppTile(
     width: Dp = 144.dp,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     val bitmap = remember(banner) { banner?.let { runCatching { it.toBitmap(320, 180).asImageBitmap() }.getOrNull() } }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {

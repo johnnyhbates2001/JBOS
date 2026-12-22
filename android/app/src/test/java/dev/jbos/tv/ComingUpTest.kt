@@ -51,9 +51,13 @@ class ComingUpTest {
         compose.awaitFocusOn("Morning Bulletin")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Weather Watch")
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER) // later on: says when, doesn't play
-        compose.awaitText("Weather Watch is on News 1", 3_000, substring = true)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER) // later on: sets a reminder, doesn't play
+        compose.awaitText("🔔 Reminder set: Weather Watch", 3_000, substring = true)
         assertEquals(null, played)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER) // and OK again clears it
+        compose.awaitText("Reminder removed: Weather Watch", 3_000, substring = true)
+        compose.waitFor(500) { false }
+        compose.awaitFocusOn("Weather Watch") // the row stays put while the reminder is saved
 
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Morning Bulletin")

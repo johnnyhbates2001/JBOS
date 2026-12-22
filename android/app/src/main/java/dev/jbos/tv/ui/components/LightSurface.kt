@@ -113,7 +113,7 @@ fun LightSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     var pressed by remember { mutableStateOf(false) }
     val scales = focusedScale != 1f || pressedScale != 1f
     val scale = if (scales) {

@@ -54,6 +54,7 @@ import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.common.MessageState
 import dev.jbos.tv.ui.common.ToastHost
 import dev.jbos.tv.ui.common.ProgrammeCard
+import dev.jbos.tv.ui.common.rememberProgrammeReminders
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.HomeRow
 import dev.jbos.domain.rules.HomeSlot
@@ -442,15 +443,17 @@ fun HomeScreen(
                                         if (comingUp.isNotEmpty()) {
                                             val first = firstOf("coming")
                                             val memory = rememberFocusMemory()
+                                            val reminders = rememberProgrammeReminders { toast.show(it) }
                                             JbosRow("Coming up for you", Modifier.homeRow("coming"), fallback = { first.orDefault() }, memory = memory) {
                                                 itemsIndexed(comingUp, key = { _, it -> it.key }) { i, hit ->
                                                     ProgrammeCard(
                                                         hit,
                                                         onClick = {
-                                                            // On now: watch it. Later: say when and where.
+                                                            // On now: watch it. Later: a reminder as it starts (OK again clears it).
                                                             if (hit.programme.isOnAt(System.currentTimeMillis())) { leave(); onPlay(vm.programmeRoute(hit)) }
-                                                            else toast.show(programmeLater(hit))
+                                                            else reminders.toggle(hit)
                                                         },
+                                                        reminded = reminders.isSet(hit),
                                                         modifier = Modifier
                                                             .rememberedFocus(memory, hit.key)
                                                             .homeItem("coming:${hit.key}", first.takeIf { i == 0 }) { setBackdrop(null) },
