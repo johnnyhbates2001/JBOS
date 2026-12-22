@@ -1,6 +1,8 @@
 package dev.jbos.tv.ui.search
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import dev.jbos.tv.ui.components.JbosInputField
 import dev.jbos.tv.ui.common.ResultsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
@@ -80,6 +82,12 @@ fun SearchScreen(
     onBack: (() -> Unit)? = null,
     /** Search sport replays and teams only (from the Sport section); OK on a team follows it. */
     sport: Boolean = false,
+    /** Focus the search box when the screen opens (it opened on its own, not as a shell section). */
+    focusBoxOnOpen: Boolean = false,
+    /** Called before opening a result: the shell then expects focus back on it afterwards. */
+    beforeLeave: () -> Unit = {},
+    /** Focus went back to the result opened last. */
+    onFocusRestored: () -> Unit = {},
 ) {
     val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport) }
     val followedTeams by vm.followedTeams.collectAsStateWithLifecycle()
@@ -92,6 +100,27 @@ fun SearchScreen(
     // Right from the box or the keypad lands on the first result (or recent search).
     val firstResult = rememberEntryFocus()
     val keypad = remember { FocusRequester() }
+    // Back from a result's page: focus that result again (once), else the box when asked to.
+    val reopened = rememberEntryFocus()
+    val opened = vm.lastOpened
+    LaunchedEffect(Unit) {
+        if (opened != null) {
+            var back = false
+            repeat(15) { if (!back) { withFrameNanos { }; back = reopened.tryFocus() } }
+            vm.lastOpened = null
+            if (back) { onFocusRestored(); return@LaunchedEffect }
+        }
+        if (focusBoxOnOpen) repeat(10) { if (entry.tryFocus()) return@LaunchedEffect else withFrameNanos { } }
+    }
+    /** Opens a result, remembering it (as [key]) so Back returns focus to it. */
+    fun leaveFor(key: String, open: () -> Unit) {
+        vm.remember()
+        vm.lastOpened = key
+        beforeLeave()
+        open()
+    }
+    /** On a result card: where focus goes back to after its page. */
+    @Composable fun Modifier.reopenTarget(key: String): Modifier = entryFocus(reopened, active = opened == key)
 
     val toast = rememberToastState()
     Box(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(JbosPalette.Base) else Modifier)) {
@@ -131,7 +160,8 @@ fun SearchScreen(
         when (val state = ui) {
             SearchUi.Idle -> EmptySearch(
                 recent, suggestions, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent,
-                onOpen = { item -> if (item is Series) onOpenSeries(item) else if (item is Movie) onOpenMovie(item) },
+                onOpen = { item -> leaveFor(resultKey(item)) { if (item is Series) onOpenSeries(item) else if (item is Movie) onOpenMovie(item) } },
+                reopen = reopened, opened = opened,
                 hint = if (sport) "Type a team, like Arsenal or Lakers. OK on a team follows it: its matches go in My teams."
                 else "Type a channel, a programme, a film or a series.",
             )
@@ -168,8 +198,8 @@ fun SearchScreen(
                         if (r.games.isNotEmpty()) {
                             item(key = "games") {
                                 ResultRow("Matches (${r.games.size})", r.games, firstResult.takeIf { r.teams.isEmpty() }, key = { it.id }) { m ->
-                                    Box(Modifier.width(120.dp)) {
-                                        PosterTile(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
+                                    Box(Modifier.width(120.dp).reopenTarget(resultKey(m))) {
+                                        PosterTile(m, isFavorite = false, progress = null, onClick = { leaveFor(resultKey(m)) { onOpenMovie(m) } }, onLongClick = {})
                                     }
                                 }
                             }
@@ -194,11 +224,12 @@ fun SearchScreen(
                     val firstRow = listOf(r.channels, r.programmes, r.movies, r.series).indexOfFirst { it.isNotEmpty() }
                     fun startOf(row: Int): EntryFocus? = if (row != firstRow) null else if (top == null) firstResult else rowStart
                     val openTop: () -> Unit = {
-                        vm.remember()
-                        when (top) {
-                            is Movie -> onOpenMovie(top)
-                            is Series -> onOpenSeries(top)
-                            is Channel -> onPlayChannel(top)
+                        leaveFor(TOP_KEY) {
+                            when (top) {
+                                is Movie -> onOpenMovie(top)
+                                is Series -> onOpenSeries(top)
+                                is Channel -> onPlayChannel(top)
+                            }
                         }
                     }
                     LazyColumn(
@@ -214,34 +245,36 @@ fun SearchScreen(
                                     modifier = Modifier
                                         .padding(start = 8.dp, top = 6.dp, bottom = 6.dp)
                                         .focusProperties { down = rowStart.orDefault() }
-                                        .entryFocus(firstResult),
+                                        .entryFocus(firstResult)
+                                        .reopenTarget(TOP_KEY),
                                 )
                             }
                         }
                         if (r.channels.isNotEmpty()) {
                             item(key = "channels") {
                                 ResultRow("Channels (${r.channels.size})", r.channels, startOf(0), key = { it.id }) { ch ->
-                                    ChannelCard(ch, onClick = { vm.remember(); onPlayChannel(ch) })
+                                    Box(Modifier.reopenTarget("c${ch.id}")) { ChannelCard(ch, onClick = { leaveFor("c${ch.id}") { onPlayChannel(ch) } }) }
                                 }
                             }
                         }
                         if (r.programmes.isNotEmpty()) {
                             item(key = "programmes") {
                                 ResultRow("On TV (${r.programmes.size})", r.programmes, startOf(1), key = { "${it.programme.channelId}:${it.programme.startMs}" }) { hit ->
-                                    ProgrammeCard(hit, onClick = {
+                                    val pKey = "p${hit.programme.channelId}:${hit.programme.startMs}"
+                                    Box(Modifier.reopenTarget(pKey)) { ProgrammeCard(hit, onClick = {
                                         vm.remember()
                                         // On now: watch it. Later: say when (reminders may come later).
-                                        if (hit.programme.isOnAt(System.currentTimeMillis())) onPlayChannel(hit.channel)
+                                        if (hit.programme.isOnAt(System.currentTimeMillis())) leaveFor(pKey) { onPlayChannel(hit.channel) }
                                         else toast.show(programmeLater(hit))
-                                    })
+                                    }) }
                                 }
                             }
                         }
                         if (r.movies.isNotEmpty()) {
                             item(key = "movies") {
                                 ResultRow("Films (${r.movies.size})", r.movies, startOf(2), key = { it.id }) { m ->
-                                    Box(Modifier.width(112.dp)) {
-                                        PosterTile(m, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenMovie(m) }, onLongClick = {})
+                                    Box(Modifier.width(112.dp).reopenTarget(resultKey(m))) {
+                                        PosterTile(m, isFavorite = false, progress = null, onClick = { leaveFor(resultKey(m)) { onOpenMovie(m) } }, onLongClick = {})
                                     }
                                 }
                             }
@@ -249,8 +282,8 @@ fun SearchScreen(
                         if (r.series.isNotEmpty()) {
                             item(key = "series") {
                                 ResultRow("TV shows (${r.series.size})", r.series, startOf(3), key = { it.id }) { s ->
-                                    Box(Modifier.width(112.dp)) {
-                                        PosterTile(s, isFavorite = false, progress = null, onClick = { vm.remember(); onOpenSeries(s) }, onLongClick = {})
+                                    Box(Modifier.width(112.dp).reopenTarget(resultKey(s))) {
+                                        PosterTile(s, isFavorite = false, progress = null, onClick = { leaveFor(resultKey(s)) { onOpenSeries(s) } }, onLongClick = {})
                                     }
                                 }
                             }
@@ -275,6 +308,9 @@ private fun EmptySearch(
     onClear: () -> Unit,
     onOpen: (PosterItem) -> Unit,
     hint: String,
+    /** Where focus returns after a title's page, and the title opened last. */
+    reopen: EntryFocus? = null,
+    opened: String? = null,
 ) {
     Column {
         if (recent.isEmpty() && suggestions.items.isEmpty()) {
@@ -296,7 +332,7 @@ private fun EmptySearch(
         }
         if (suggestions.items.isNotEmpty()) {
             ResultRow(suggestions.title, suggestions.items, first.takeIf { recent.isEmpty() }, key = { (if (it is Series) "s" else "m") + it.id }) { item ->
-                Box(Modifier.width(112.dp)) {
+                Box(Modifier.width(112.dp).then(if (reopen != null) Modifier.entryFocus(reopen, active = opened == resultKey(item)) else Modifier)) {
                     PosterTile(item, isFavorite = false, progress = null, onClick = { onOpen(item) }, onLongClick = {})
                 }
             }
@@ -327,6 +363,11 @@ private fun <T> ResultRow(title: String, items: List<T>, first: EntryFocus?, key
 private fun ChannelCard(channel: Channel, onClick: () -> Unit) {
     ChannelTile(name = channel.name, logoUrl = channel.logoUrl, onClick = onClick, number = channel.number, width = 200.dp)
 }
+
+/** A result's key for returning focus to it: "m12" for a film, "s34" for a series. */
+private fun resultKey(item: PosterItem): String = (if (item is Series) "s" else "m") + item.id
+
+private const val TOP_KEY = "top"
 
 /** What the search box says it searches. */
 internal val ContentType?.searchLabel: String

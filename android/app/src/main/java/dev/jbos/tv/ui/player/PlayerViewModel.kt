@@ -151,7 +151,18 @@ data class PlayerUiState(
 )
 
 /** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
-data class NextUpUi(val title: String, val secondsLeft: Long)
+/**
+ * The "Next episode" pop-up: the episode's [code] ("S8 E5"), [title] and picture, and the seconds
+ * left before it plays (of [countdownSecs]).
+ */
+data class NextUpUi(
+    val title: String,
+    val secondsLeft: Long,
+    val code: String? = null,
+    val imageUrl: String? = null,
+    val showName: String? = null,
+    val countdownSecs: Long = EpisodeMarkers.COUNTDOWN_MS / 1000,
+)
 
 /**
  * Owns the ExoPlayer instance. It lives in the ViewModel so it survives recomposition and is
@@ -716,7 +727,7 @@ class PlayerViewModel(
         val skipRecap = usable && EpisodeMarkers.showSkipRecap(markers, position)
         val nextTitle = _state.value.nextEpisodeTitle
         val countdown = if (usable && nextTitle != null && !nextUpDismissed) EpisodeMarkers.nextUpCountdown(markers, position, duration!!) else null
-        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> NextUpUi(nextTitle!!, s) }) }
+        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s) }) }
         if (countdown == 0L && player.isPlaying) {
             JbosLog.i(TAG, "Countdown finished: next episode")
             playNextEpisode(fromCredits = true)
@@ -777,6 +788,20 @@ class PlayerViewModel(
     fun forgetIntro() {
         saveMarkers(EpisodeMarkers.forgetIntro(markers))
         JbosLog.i(TAG, "Intro forgotten")
+    }
+
+    /** The pop-up for the episode after this one: its own title and picture when the series is loaded. */
+    private fun nextUpUi(fallbackTitle: String, secondsLeft: Long): NextUpUi {
+        val next = episode?.let { seriesDetails?.nextAfter(it) }
+            ?: return NextUpUi(fallbackTitle, secondsLeft)
+        val show = DisplayTitle.of(seriesDetails?.series?.name ?: route.seriesName.orEmpty()).takeIf { it.isNotBlank() }
+        return NextUpUi(
+            title = DisplayTitle.episode(next.title, route.seriesName) ?: next.number?.let { "Episode $it" } ?: fallbackTitle,
+            secondsLeft = secondsLeft,
+            code = next.code,
+            imageUrl = next.imageUrl ?: seriesDetails?.series?.posterUrl,
+            showName = show,
+        )
     }
 
     private fun updateNextEpisode() {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
@@ -84,6 +85,8 @@ fun SettingsScreen(
     onResync: () -> Unit,
     onManageCategories: (ContentType) -> Unit,
     onSignedOut: () -> Unit,
+    /** Focus went back to the button that opened another screen. */
+    onFocusRestored: () -> Unit = {},
 ) {
     val vm = jbosViewModel {
         SettingsViewModel(
@@ -148,6 +151,25 @@ fun SettingsScreen(
     // Going into a page lands on its first control, wherever the page's entry sits on the left.
     val pageStart = rememberEntryFocus()
     val focusManager = LocalFocusManager.current
+    // Back from the screen a button opened (categories, the account): focus that button again.
+    var openedBy by rememberSaveable { mutableStateOf<String?>(null) }
+    val backTo = rememberEntryFocus()
+    val returning = remember { openedBy }
+    // While it does, the pane's own way in (its first control) must not redirect that request.
+    val restoring = remember { booleanArrayOf(returning != null) }
+    if (returning != null) {
+        LaunchedEffect(Unit) {
+            var back = false
+            repeat(15) { if (!back) { withFrameNanos { }; back = backTo.tryFocus() } }
+            restoring[0] = false
+            openedBy = null
+            if (back) onFocusRestored()
+        }
+    }
+    /** A button that opens another screen: Back returns focus to it. */
+    @Composable fun LeavingButton(label: String, onOpen: () -> Unit) {
+        JbosButton(label, onClick = { openedBy = label; onOpen() }, modifier = Modifier.entryFocus(backTo, active = returning == label))
+    }
 
     Row(
         Modifier
@@ -182,7 +204,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .fillMaxHeight()
                 .focusProperties {
-                    enter = { pageStart.orDefault() }
+                    enter = { if (restoring[0]) FocusRequester.Default else pageStart.orDefault() }
                     exit = { direction -> if (direction == FocusDirection.Left) pageFocus.getValue(page) else FocusRequester.Default }
                 }
                 .focusGroup()
@@ -205,7 +227,7 @@ fun SettingsScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             JbosButton("Refresh", onClick = vm::refreshStatus, icon = JbosIcons.Refresh, modifier = Modifier.entryFocus(pageStart))
-                            JbosButton("Change account", onClick = onChangeAccount)
+                            LeavingButton("Change account", onChangeAccount)
                             JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
                         }
                     }
@@ -400,10 +422,10 @@ fun SettingsScreen(
                     }
                     SettingsPanel("Categories") {
                         Hint("Hide the countries and categories you never watch.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Live categories", onClick = { onManageCategories(ContentType.LIVE) })
-                            JbosButton("Movie categories", onClick = { onManageCategories(ContentType.MOVIE) })
-                            JbosButton("Series categories", onClick = { onManageCategories(ContentType.SERIES) })
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LeavingButton("Live categories") { onManageCategories(ContentType.LIVE) }
+                            LeavingButton("Movie categories") { onManageCategories(ContentType.MOVIE) }
+                            LeavingButton("Series categories") { onManageCategories(ContentType.SERIES) }
                         }
                         Hint("Many providers repeat categories in other formats. Hide the copies you don't need:")
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
