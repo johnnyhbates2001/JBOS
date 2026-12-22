@@ -318,7 +318,7 @@ fun GuideScreen(
                                     leaveRow()
                                     if (listId != null) vm.setInList(listId, channel, false)
                                     toast.show("Removed ${channel.name} from ${categories?.firstOrNull { it.id == list.categoryId }?.name ?: "the list"}")
-                                }.copy(upcoming = vm.programmeAtCursor(programmes, archive)?.takeIf { it.startMs > System.currentTimeMillis() })
+                                }.copy(upcoming = remindable(vm.programmeAtCursor(programmes, archive), programmes))
                             }
                             val moving = movingId == channel.id
                             GuideRow(
@@ -331,6 +331,7 @@ fun GuideScreen(
                                 loading = currentPage == null,
                                 windowStartMs = windowStart,
                                 highlighted = if (focused) vm.programmeAtCursor(programmes, archive) else null,
+                                remindedStarts = reminders.startsOn(channel.id),
                                 catchup = archive != null,
                                 onClick = {
                                     // A programme that has finished, on a catch-up channel, plays from its start.
@@ -484,7 +485,7 @@ private fun InfoPanel(
             Column(Modifier.weight(1f)) {
                 Text("Live TV", style = JbosType.Headline)
                 Text(
-                    status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) to add it to Favourites.",
+                    status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) for reminders and Favourites.",
                     style = JbosType.Body,
                     color = JbosPalette.Secondary,
                     maxLines = 2,
@@ -596,6 +597,8 @@ private fun GuideRow(
     modifier: Modifier = Modifier,
     /** The channel keeps past programmes to play (TODO 1): they get a ↺ mark. */
     catchup: Boolean = false,
+    /** Programmes with a reminder set (their start times): they get a bell. */
+    remindedStarts: Set<Long> = emptySet(),
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused = interaction.shownFocused()
@@ -697,13 +700,18 @@ private fun GuideRow(
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(
-                            if (catchup && prog.stopMs <= now) "↺ " + prog.title else prog.title,
-                            style = if (isNow || isHighlighted) JbosType.BodyStrong else JbosType.Body,
-                            color = if (isNow || isHighlighted) JbosPalette.Text else JbosPalette.Secondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (prog.startMs in remindedStarts) {
+                                Icon(JbosIcons.Bell, contentDescription = "Reminder set", tint = JbosPalette.Accent, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+                            }
+                            Text(
+                                if (catchup && prog.stopMs <= now) "↺ " + prog.title else prog.title,
+                                style = if (isNow || isHighlighted) JbosType.BodyStrong else JbosType.Body,
+                                color = if (isNow || isHighlighted) JbosPalette.Text else JbosPalette.Secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 NowMarker(windowStartMs, Modifier.fillMaxHeight())
@@ -724,3 +732,11 @@ private fun Modifier.noDataStripes(): Modifier = drawBehind {
         x += gap
     }
 }
+
+/**
+ * What "Remind me" in the channel menu is for: the programme under the cursor when it hasn't
+ * started, else the channel's next programme, so it's there without moving to it first.
+ */
+internal fun remindable(atCursor: EpgProgramme?, programmes: List<EpgProgramme>?, now: Long = System.currentTimeMillis()): EpgProgramme? =
+    atCursor?.takeIf { it.startMs > now }
+        ?: programmes?.filter { it.startMs > now }?.minByOrNull { it.startMs }

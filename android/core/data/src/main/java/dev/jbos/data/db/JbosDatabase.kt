@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MovieGenreEntity::class,
         SeriesTmdbEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -213,7 +213,14 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+        /** 14 → 15: the series genre lists read only an index (every show's category and genre), not the shows. */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_series_accountId_categoryId_seriesId_genre_lastModifiedEpochSec` ON `series` (`accountId`, `categoryId`, `seriesId`, `genre`, `lastModifiedEpochSec`)")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

@@ -80,6 +80,10 @@ class CatalogRepository(
     private val settings: SettingsStore,
     /** Whose favourites and Continue watching to show (TODO 10); without it, the household's. */
     private val profiles: ProfileRepository? = null,
+    /** Where the film genre index is kept between launches; without it, built anew each launch. */
+    private val cacheDir: java.io.File? = null,
+    /** A film genre index that took this long to build is kept (tests keep every one). */
+    private val filmIndexKeepMs: Long = 300L,
 ) {
     /** Emits the current account id, or nothing useful until one is configured. */
     private val accountId: Flow<String?> = accounts.credentials.map { it?.accountId }
@@ -1091,7 +1095,7 @@ class CatalogRepository(
      */
     private suspend fun filmGenreIndex(id: String, cats: List<Category>): FilmGenreIndex {
         val key = cats.map { it.id + "=" + it.rawName }
-        val have = filmIndexLock.withLock { filmIndexes[id] }?.takeIf { it.key == key }
+        val have = (filmIndexLock.withLock { filmIndexes[id] } ?: loadSavedFilmIndex(id))?.takeIf { it.key == key }
             ?: return buildFilmGenreIndex(id, cats, key)
         if (have.version == filmTablesVersion.get()) return have
         if (have.tookMs < FILM_INDEX_INLINE_MS) return buildFilmGenreIndex(id, cats, key)
@@ -1109,6 +1113,8 @@ class CatalogRepository(
         filmIndexes[id]?.takeIf { it.key == key && it.version == filmTablesVersion.get() }?.let { return it }
         val version = filmTablesVersion.get() // before the scan: a change during it leaves the index stale
         val start = System.nanoTime()
+        // To keep it between launches: what the films looked like as the scan began.
+        val signatureBefore = if (cacheDir == null) null else runCatching { db.movieGenreDao().genreScanSignature(id) }.getOrNull()
         val visible = cats.mapTo(HashSet()) { it.id }
         // Each category's genres by name (only those that have any).
         val categoryGenres = HashMap<String, MutableSet<Genre>>()
@@ -1148,7 +1154,79 @@ class CatalogRepository(
             tookMs = tookMs,
             newest = newest.mapValues { it.value.ids() },
             popular = popular.mapValues { it.value.ids() },
-        ).also { filmIndexes[id] = it }
+        ).also {
+            filmIndexes[id] = it
+            if (signatureBefore != null && tookMs >= filmIndexKeepMs) filmIndexScope.launch { saveFilmIndex(id, it, signatureBefore) }
+        }
+    }
+
+    // Kept between launches: building it reads every film (seconds on a Stick), at each launch.
+    // A fingerprint of the films says whether the saved one still fits; if not, it is used while
+    // a new one builds, as when films change while the app runs.
+
+    private fun filmIndexFile(id: String): java.io.File? = cacheDir?.let { dir ->
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        java.io.File(dir, "film-genres-$hash.bin")
+    }
+
+    /** Saves [index] if the films are still as they were when its scan began ([signature]). */
+    private suspend fun saveFilmIndex(id: String, index: FilmGenreIndex, signature: String) {
+        val file = filmIndexFile(id) ?: return
+        runCatching {
+            if (db.movieGenreDao().genreScanSignature(id) != signature) return // changed during the scan
+            val tmp = java.io.File(file.path + ".tmp")
+            java.io.DataOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(tmp), 64 * 1024)).use { out ->
+                out.writeInt(FILM_INDEX_FORMAT)
+                out.writeUTF(signature)
+                out.writeInt(index.key.size)
+                index.key.forEach(out::writeUTF)
+                out.writeLong(index.builtAtMs)
+                out.writeLong(index.tookMs)
+                for (lists in listOf(index.newest, index.popular)) {
+                    out.writeInt(lists.size)
+                    lists.forEach { (genre, ids) ->
+                        out.writeUTF(genre.name)
+                        out.writeInt(ids.size)
+                        ids.forEach(out::writeLong)
+                    }
+                }
+            }
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }.onFailure { JbosLog.w(TAG, "Couldn't keep the film genre index: ${it.javaClass.simpleName}") }
+    }
+
+    /** The index saved by an earlier launch: current if the films haven't changed since, else stale. */
+    private suspend fun loadSavedFilmIndex(id: String): FilmGenreIndex? {
+        val file = filmIndexFile(id)?.takeIf { it.exists() } ?: return null
+        return filmIndexLock.withLock {
+            filmIndexes[id]?.let { return@withLock it }
+            val version = filmTablesVersion.get()
+            val start = System.nanoTime()
+            runCatching {
+                java.io.DataInputStream(java.io.BufferedInputStream(java.io.FileInputStream(file), 64 * 1024)).use { input ->
+                    if (input.readInt() != FILM_INDEX_FORMAT) return@runCatching null
+                    val signature = input.readUTF()
+                    val key = List(input.readInt()) { input.readUTF() }
+                    val builtAtMs = input.readLong()
+                    val tookMs = input.readLong()
+                    val genres = Genre.entries.associateBy { it.name }
+                    fun lists(): Map<Genre, LongArray> = buildMap {
+                        repeat(input.readInt()) {
+                            val genre = genres[input.readUTF()]
+                            val ids = LongArray(input.readInt()) { input.readLong() }
+                            if (genre != null) put(genre, ids)
+                        }
+                    }
+                    val newest = lists()
+                    val popular = lists()
+                    val current = db.movieGenreDao().genreScanSignature(id) == signature
+                    JbosLog.i(TAG, "Loaded the film genre index in ${JbosLog.msSince(start)} ms" + if (current) "" else " (out of date: rebuilding)")
+                    // Stale (a version that never matches) when the films have changed since.
+                    FilmGenreIndex(key, if (current) version else -1L, builtAtMs, tookMs, newest, popular)
+                }
+            }.onFailure { JbosLog.w(TAG, "Couldn't read the kept film genre index: ${it.javaClass.simpleName}") }
+                .getOrNull()?.also { filmIndexes[id] = it }
+        }
     }
 
     /**
@@ -1294,15 +1372,21 @@ class CatalogRepository(
                     sportCache?.takeIf { it.first == key }?.let { return@withLock it.second }
                     val start = System.nanoTime()
                     val names = sportCats.associate { it.id to it.rawName }
-                    val rows = if (names.isEmpty()) emptyList() else db.vodStreamDao().newestIn(id, names.keys.toList(), SPORT_LIMIT)
+                    val rows = if (names.isEmpty()) emptyList() else db.vodStreamDao().newestInFew(id, names.keys.toList(), SPORT_LIMIT)
                     val r = rules(id, ContentType.MOVIE).first()
+                    // Each category's sport once, not once per replay in it.
+                    val categorySport = names.mapValues { Sport.ofCategory(it.value) }
+                    // Names tidied before (this launch or an earlier one); tidying is most of the work.
+                    val known = sportTitles(id)
+                    val tidied = HashMap<String, TidiedName>(rows.size * 2)
+                    var fresh = 0
                     // How often each team key is spelled each way, to name it as it's most often spelled.
                     val spellings = HashMap<String, HashMap<String, Int>>()
                     val entries = rows.map { row ->
-                        val tidy = Sport.tidy(row.name)
-                        val sport = Sport.of(names[row.categoryId], row.name)
-                        val keys = tidy.teams.map { team ->
-                            Sport.teamKey(sport, team).also { k -> spellings.getOrPut(k) { HashMap() }.merge(team, 1, Int::plus) }
+                        val tidy = tidied[row.name] ?: (known[row.name] ?: TidiedName.of(row.name).also { fresh++ }).also { tidied[row.name] = it }
+                        val sport = categorySport[row.categoryId] ?: Sport.of(null, row.name)
+                        val keys = tidy.teams.mapIndexed { i, team ->
+                            Sport.teamKeyOfPlain(sport, tidy.plainTeams[i]).also { k -> spellings.getOrPut(k) { HashMap() }.merge(team, 1, Int::plus) }
                         }
                         SportEntry(
                             movie = row.toDomain().copy(name = tidy.title),
@@ -1312,15 +1396,77 @@ class CatalogRepository(
                         )
                     }.filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.movie.name) }
                         .sortedByDescending { it.sortKey }
+                    // Keep only the names still listed, and save them when any were new (or some went).
+                    sportTitleCache = id to tidied
+                    if (fresh > 0 || known.size != tidied.size) filmIndexScope.launch { saveSportTitles(id, tidied) }
                     val teams = spellings.mapValues { (k, names) ->
                         SportTeam(k, names.maxBy { it.value }.key, Sport.ofTeamKey(k)?.label.orEmpty(), names.values.sum())
                     }
                     SportIndex(entries, teams).also {
                         sportCache = key to it
-                        JbosLog.i(TAG, "Sorted ${entries.size} sport replays (${teams.size} teams) in ${JbosLog.msSince(start)} ms")
+                        JbosLog.i(TAG, "Sorted ${entries.size} sport replays (${teams.size} teams, $fresh names new) in ${JbosLog.msSince(start)} ms")
                     }
                 }
             }.flowOn(Dispatchers.Default)
+
+    /** A replay's name tidied ([Sport.tidy]), with its teams normalized for their keys. */
+    private class TidiedName(val title: String, val epochDay: Long?, val teams: List<String>, val plainTeams: List<String>) {
+        companion object {
+            fun of(name: String): TidiedName = Sport.tidy(name).let { t -> TidiedName(t.title, t.epochDay, t.teams, t.teams.map(TitleNormalizer::normalize)) }
+        }
+    }
+
+    // Tidied replay names, kept between launches: tidying thousands takes seconds on a Stick, and
+    // the replays hardly change from one launch to the next.
+    private var sportTitleCache: Pair<String, Map<String, TidiedName>>? = null
+
+    private fun sportTitlesFile(id: String): java.io.File? = cacheDir?.let { dir ->
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        java.io.File(dir, "sport-titles-$hash.bin")
+    }
+
+    /** The names tidied before: this launch's, else the last launch's (when tidied the same way). */
+    private fun sportTitles(id: String): Map<String, TidiedName> {
+        sportTitleCache?.takeIf { it.first == id }?.let { return it.second }
+        val file = sportTitlesFile(id)?.takeIf { it.exists() } ?: return emptyMap()
+        return runCatching {
+            java.io.DataInputStream(java.io.BufferedInputStream(java.io.FileInputStream(file), 64 * 1024)).use { input ->
+                if (input.readInt() != SPORT_TITLES_FORMAT || input.readInt() != Sport.TIDY_VERSION) return@use emptyMap()
+                val count = input.readInt()
+                HashMap<String, TidiedName>(count * 2).apply {
+                    repeat(count) {
+                        val name = input.readUTF()
+                        val title = input.readUTF()
+                        val day = input.readLong().takeIf { it != Long.MIN_VALUE }
+                        val teams = List(input.readInt()) { input.readUTF() }
+                        val plain = List(teams.size) { input.readUTF() }
+                        put(name, TidiedName(title, day, teams, plain))
+                    }
+                }
+            }
+        }.onFailure { JbosLog.w(TAG, "Couldn't read the kept sport names: ${it.javaClass.simpleName}") }.getOrDefault(emptyMap())
+    }
+
+    private fun saveSportTitles(id: String, titles: Map<String, TidiedName>) {
+        val file = sportTitlesFile(id) ?: return
+        runCatching {
+            val tmp = java.io.File(file.path + ".tmp")
+            java.io.DataOutputStream(java.io.BufferedOutputStream(java.io.FileOutputStream(tmp), 64 * 1024)).use { out ->
+                out.writeInt(SPORT_TITLES_FORMAT)
+                out.writeInt(Sport.TIDY_VERSION)
+                out.writeInt(titles.size)
+                titles.forEach { (name, t) ->
+                    out.writeUTF(name)
+                    out.writeUTF(t.title)
+                    out.writeLong(t.epochDay ?: Long.MIN_VALUE)
+                    out.writeInt(t.teams.size)
+                    t.teams.forEach(out::writeUTF)
+                    t.plainTeams.forEach(out::writeUTF)
+                }
+            }
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }.onFailure { JbosLog.w(TAG, "Couldn't keep the sport names: ${it.javaClass.simpleName}") }
+    }
 
     /**
      * The Sport section's lists: My teams (and each of them, when there are two or more) once the
@@ -1518,6 +1664,10 @@ class CatalogRepository(
         const val FILM_INDEX_INLINE_MS = 300L
         /** Otherwise at most this often, in the background. */
         const val FILM_INDEX_REFRESH_MS = 30_000L
+        /** The kept film genre index's file layout; a different one is ignored and rebuilt. */
+        const val FILM_INDEX_FORMAT = 1
+        /** The kept sport names' file layout. */
+        const val SPORT_TITLES_FORMAT = 1
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000

@@ -91,7 +91,7 @@ class AppContainer(
         dev.jbos.data.repo.TraktPlaybackImport(traktRepository, catalogRepository, libraryRepository, profileRepository)
     }
     val catalogRepository: CatalogRepository by lazy {
-        CatalogRepository(database, accountRepository, settingsStore, profileRepository).also { repo ->
+        CatalogRepository(database, accountRepository, settingsStore, profileRepository, cacheDir = app.cacheDir).also { repo ->
             repo.fixtures = { team -> fixturesLookup?.invoke(team).orEmpty() }
         }
     }

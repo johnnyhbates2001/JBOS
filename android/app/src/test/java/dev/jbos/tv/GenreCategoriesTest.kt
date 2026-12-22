@@ -106,6 +106,40 @@ class GenreCategoriesTest {
         assertTrue("Action Movie 1 (2011)" !in repo.movies(action).first().map { it.name })
     }
 
+    /** The film genre index is kept between launches: the next one loads it, unless films have changed since. */
+    @Test fun filmGenreIndex_isKeptBetweenLaunches() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("film-index").toFile()
+        fun launch() = dev.jbos.data.repo.CatalogRepository(
+            container.database, container.accountRepository, container.settingsStore, null, cacheDir = dir, filmIndexKeepMs = 0,
+        )
+        val action = Genre.ACTION.categoryId(ContentType.MOVIE)
+        val comedy = Genre.COMEDY.categoryId(ContentType.MOVIE)
+        fun catalogLog() = org.robolectric.shadows.ShadowLog.getLogsForTag("JBOS-Catalog").map { it.msg }
+        suspend fun waitFor(what: String, check: suspend () -> Boolean) {
+            val deadline = System.currentTimeMillis() + 5_000
+            while (!check() && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(50)
+            assertTrue(what, check())
+        }
+
+        assertEquals(12, launch().movies(action).first().size)
+        waitFor("kept") { dir.listFiles().orEmpty().any { it.name.endsWith(".bin") } }
+
+        // The next launch loads it rather than reading every film again.
+        org.robolectric.shadows.ShadowLog.clear()
+        assertEquals(12, launch().movies(action).first().size)
+        assertTrue(catalogLog().any { it.startsWith("Loaded the film genre index") && "out of date" !in it })
+        assertTrue(catalogLog().none { it.startsWith("Built the film genre index") })
+
+        // Films' genres change between launches: it's out of date, and the lists catch up.
+        container.database.movieGenreDao().upsertAll(listOf(dev.jbos.data.db.MovieGenreEntity(TEST_CREDS.accountId, 5001L, "|COMEDY|", 1L)))
+        org.robolectric.shadows.ShadowLog.clear()
+        val next = launch()
+        waitFor("caught up") { next.movies(comedy).first().map { it.name } == listOf("Action Movie 1 (2011)") }
+        assertTrue(catalogLog().any { it.startsWith("Loaded the film genre index") && "out of date" in it })
+        dir.deleteRecursively()
+        Unit
+    }
+
     @Test fun settingsSwitchBringsBackTheProvidersCategories() = runBlocking {
         val repo = container.catalogRepository
         repo.setUseProviderCategories(true)
