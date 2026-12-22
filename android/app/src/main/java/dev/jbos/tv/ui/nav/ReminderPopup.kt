@@ -31,6 +31,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.Reminder
+import dev.jbos.data.repo.ReminderAlert
+import androidx.compose.foundation.layout.FlowRow
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.data.log.JbosLog
@@ -44,13 +46,14 @@ import dev.jbos.tv.ui.common.Format
 import kotlinx.coroutines.delay
 
 /**
- * Pops up programmes as they start: reminders set by hand, and (Settings → Home page) ones
- * matching what you follow. Watch tunes the channel; Back or Not now closes it. Each shows once.
+ * Pops up programmes as they start, and matches a few minutes before kick-off: reminders set by
+ * hand, and (Settings → Home page) ones matching what you follow. One pop-up an event, however
+ * many channels show it. Watch tunes the channel; Back or Not now closes it. Each shows once.
  * [watching]: the live channel playing now, which never pops up for itself.
  */
 @Composable
 fun ReminderHost(container: AppContainer, watching: Long?, onWatch: (Reminder) -> Unit) {
-    var showing by remember { mutableStateOf<Reminder?>(null) }
+    var showing by remember { mutableStateOf<ReminderAlert?>(null) }
     val shown = remember { HashSet<String>() }
     val currentlyWatching by androidx.compose.runtime.rememberUpdatedState(watching)
     LaunchedEffect(Unit) {
@@ -58,33 +61,39 @@ fun ReminderHost(container: AppContainer, watching: Long?, onWatch: (Reminder) -
         while (true) {
             if (showing == null) {
                 val due = runCatching { container.catalogRepository.dueReminders() }.getOrElse { emptyList() }
-                val next = due.firstOrNull { it.key !in shown && it.streamId != currentlyWatching }
+                val next = due.firstOrNull { alert ->
+                    alert.keys.none { it in shown } && (listOf(alert.main) + alert.others).none { it.streamId == currentlyWatching }
+                }
                 if (next != null) {
-                    shown += next.key
-                    JbosLog.i(TAG, "Reminder: a programme is starting on channel ${next.streamId}")
-                    runCatching { container.catalogRepository.clearReminder(next.key) }
+                    shown += next.keys
+                    JbosLog.i(TAG, "Reminder: an event is starting on ${1 + next.others.size} channel(s)" + if (next.main.kickoffMs != null) ", kick-off known" else "")
+                    runCatching { container.catalogRepository.clearReminders(next.keys) }
                     showing = next
                 }
             }
             delay(CHECK_EVERY_MS)
         }
     }
-    showing?.let { reminder ->
-        LaunchedEffect(reminder.key) {
+    showing?.let { alert ->
+        LaunchedEffect(alert) {
             delay(SHOW_FOR_MS)
-            if (showing == reminder) showing = null
+            if (showing == alert) showing = null
         }
         ReminderPopup(
-            reminder,
-            onWatch = { showing = null; onWatch(reminder) },
+            alert,
+            onWatch = { channel -> showing = null; onWatch(channel) },
             onDismiss = { showing = null },
         )
     }
 }
 
-/** "Starting now": the programme, its channel and time, with Watch (focused) and Not now. */
+/**
+ * "Kick-off at 16:30" (or "Starting at 20:00"): the event, its channel and time, with Watch
+ * (focused), the other channels showing it, and Not now.
+ */
 @Composable
-fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit) {
+fun ReminderPopup(alert: ReminderAlert, onWatch: (Reminder) -> Unit, onDismiss: () -> Unit) {
+    val reminder = alert.main
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // No dimming: it sits in a corner over whatever is on.
         (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
@@ -92,14 +101,20 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
         Box(Modifier.fillMaxSize().padding(top = 40.dp, end = 48.dp), contentAlignment = Alignment.TopEnd) {
             Column(
                 Modifier
-                    .width(460.dp)
+                    .width(500.dp)
                     .background(JbosPalette.Panel.copy(alpha = 0.96f), JbosShapes.Panel)
                     .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
                     .padding(22.dp),
             ) {
-                val started = reminder.startMs <= System.currentTimeMillis()
+                val now = System.currentTimeMillis()
+                val kickoff = reminder.kickoffMs
                 Text(
-                    if (started) "STARTED AT ${Format.time(reminder.startMs)}" else "STARTING AT ${Format.time(reminder.startMs)}",
+                    when {
+                        kickoff != null && kickoff > now -> "KICK-OFF AT ${Format.time(kickoff)}"
+                        kickoff != null -> "KICKED OFF AT ${Format.time(kickoff)}"
+                        reminder.startMs > now -> "STARTING AT ${Format.time(reminder.startMs)}"
+                        else -> "STARTED AT ${Format.time(reminder.startMs)}"
+                    },
                     style = JbosType.Meta.copy(letterSpacing = 0.12.em),
                     color = JbosPalette.Accent,
                 )
@@ -114,9 +129,17 @@ fun ReminderPopup(reminder: Reminder, onWatch: () -> Unit, onDismiss: () -> Unit
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    JbosButton("Watch", onClick = onWatch, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    JbosButton("Watch", onClick = { onWatch(reminder) }, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
                     JbosButton("Not now", onClick = onDismiss)
+                }
+                if (alert.others.isNotEmpty()) {
+                    Text("Also on", style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        alert.others.take(MAX_OTHERS).forEach { other ->
+                            JbosButton(other.channelName, onClick = { onWatch(other) })
+                        }
+                    }
                 }
             }
         }
@@ -129,3 +152,5 @@ private const val FIRST_CHECK_MS = 5_000L
 private const val CHECK_EVERY_MS = 20_000L
 /** Left alone, it goes after this long. */
 private const val SHOW_FOR_MS = 60_000L
+/** Other channels offered, at most. */
+private const val MAX_OTHERS = 4

@@ -54,6 +54,17 @@ enum class Sport(val label: String, internal val words: List<String>) {
             return sport.name + ":" + (if (sport == FOOTBALL) footballAliases[plain] else null).orEmpty().ifEmpty { plain }
         }
 
+        /**
+         * What to look for in the TV guide for a followed team: its name, and for football the other
+         * ways a big club is written ("man utd", "spurs").
+         */
+        fun searchNames(teamKey: String): List<String> {
+            val name = teamKey.substringAfter(':')
+            val aliases = if (ofTeamKey(teamKey) == FOOTBALL) footballAliases.filterValues { it == name }.keys.filter { it.length >= 4 } else emptyList()
+            val utd = if (Regex("""\bunited\b""").containsMatchIn(name)) listOf(name.replace(Regex("""\bunited\b"""), "utd")) else emptyList()
+            return (listOf(name) + aliases + utd).filter { it.length >= 3 }.distinct()
+        }
+
         // Big clubs the provider spells more than one way, to one name each.
         private val footballAliases = mapOf(
             "bayern munich" to "bayern munchen", "fc bayern munchen" to "bayern munchen", "fc bayern" to "bayern munchen", "bayern" to "bayern munchen",

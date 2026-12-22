@@ -62,8 +62,7 @@ fun ProgrammeCard(
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
             Text(
-                if (onNow) "● Now, until ${Format.time(p.stopMs)}"
-                else (if (reminded) "🔔 " else "") + (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + Format.timeRange(p.startMs, p.stopMs),
+                programmeTimeLine(hit, onNow, reminded),
                 style = JbosType.Meta,
                 color = if (onNow) JbosPalette.Live else if (reminded) JbosPalette.Accent else JbosPalette.Secondary,
                 maxLines = 1,
@@ -105,5 +104,21 @@ fun rememberProgrammeReminders(toast: (String) -> Unit): ProgrammeReminders {
                 else "Reminder removed: ${hit.programme.title}",
             )
         }
+    }
+}
+
+/**
+ * A card's first line: "● Now, until 21:30", "Tomorrow 20:00 – 21:00", or for a match with a known
+ * kick-off "● Now · kick-off 16:30" and "Sat kick-off 16:30"; a bell when a reminder is set.
+ */
+internal fun programmeTimeLine(hit: ProgrammeHit, onNow: Boolean, reminded: Boolean, now: Long = System.currentTimeMillis()): String {
+    val p = hit.programme
+    val kickoff = hit.kickoffMs
+    val bell = if (reminded) "🔔 " else ""
+    return when {
+        onNow && kickoff != null && kickoff > now -> "● Now · kick-off ${Format.time(kickoff)}"
+        onNow -> "● Now, until ${Format.time(p.stopMs)}"
+        kickoff != null -> bell + (Format.relativeDay(kickoff)?.let { "$it " } ?: "") + "Kick-off ${Format.time(kickoff)}"
+        else -> bell + (Format.relativeDay(p.startMs)?.let { "$it " } ?: "") + Format.timeRange(p.startMs, p.stopMs)
     }
 }

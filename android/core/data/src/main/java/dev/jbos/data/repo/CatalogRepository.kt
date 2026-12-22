@@ -34,6 +34,8 @@ import dev.jbos.domain.rules.QualityDedupe
 import dev.jbos.domain.rules.SeparatorRows
 import dev.jbos.domain.rules.SortOrder
 import dev.jbos.domain.rules.Sport
+import dev.jbos.domain.rules.Fixture
+import dev.jbos.domain.rules.Matches
 import dev.jbos.domain.rules.AdultContent
 import dev.jbos.domain.rules.Sorting
 import dev.jbos.domain.rules.NameCleaner
@@ -370,6 +372,9 @@ class CatalogRepository(
 
     // ---------- Reminders ----------
 
+    /** Upcoming matches of a followed team (by its key), for kick-off times; null: none looked up (tests). */
+    var fixtures: (suspend (String) -> List<Fixture>)? = null
+
     /** The programmes the user asked to be reminded of, soonest first; ones already over are left out. */
     fun reminders(now: () -> Long = System::currentTimeMillis): Flow<List<Reminder>> = perAccount(emptyList()) { id ->
         settings.reminderLines(id).map { lines -> lines.mapNotNull(Reminder::decode).filter { it.stopMs > now() }.sortedBy { it.startMs } }
@@ -378,7 +383,7 @@ class CatalogRepository(
     /** Sets, or clears, a reminder for [hit]. Reminders already over are tidied away at the same time. */
     suspend fun setReminder(hit: ProgrammeHit, on: Boolean) {
         val id = accounts.currentCredentials().accountId
-        val reminder = Reminder.of(hit)
+        val reminder = Reminder.of(if (hit.kickoffMs != null) hit else withKickoffs(listOf(hit)).first())
         val now = System.currentTimeMillis()
         settings.updateReminderLines(id) { lines ->
             val kept = lines.mapNotNull(Reminder::decode).filter { it.stopMs > now && it.key != reminder.key }
@@ -386,28 +391,64 @@ class CatalogRepository(
         }
     }
 
-    /** Drops the reminder [key] (once it has popped up). */
-    suspend fun clearReminder(key: String) {
+    /** Drops the reminders [keys] (once they have popped up). */
+    suspend fun clearReminders(keys: Collection<String>) {
         val id = accounts.currentCredentials().accountId
-        settings.updateReminderLines(id) { lines -> lines.filterNot { Reminder.decode(it)?.key == key } }
+        settings.updateReminderLines(id) { lines -> lines.filterNot { Reminder.decode(it)?.key in keys } }
     }
 
-    /** The names to look for in the guide for the teams followed in Sport ("arsenal" from "football:arsenal"). */
-    fun followedTeamNames(): Flow<List<String>> = followedSportTeams().map { keys -> keys.map { it.substringAfter(':') }.filter { it.length >= 3 } }.distinctUntilChanged()
+    /** What to look for in the guide for the teams followed in Sport ("arsenal", "man utd"…). */
+    fun followedTeamNames(): Flow<List<String>> = followedSportTeams().map { keys -> keys.flatMap(Sport::searchNames) }.distinctUntilChanged()
+
+    /**
+     * [hits] with their kick-off times where known: from the fixtures of the teams followed in
+     * Sport, else from the guide's own words ("Kick-off 4.30pm").
+     */
+    suspend fun withKickoffs(hits: List<ProgrammeHit>): List<ProgrammeHit> {
+        if (hits.isEmpty()) return hits
+        val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
+        val lookup = fixtures
+        val byTeam = if (lookup == null) emptyMap() else teams.associateWith { runCatching { lookup(it) }.getOrDefault(emptyList()) }
+        return hits.map { hit ->
+            val p = hit.programme
+            val fromFixtures = byTeam.firstNotNullOfOrNull { (team, list) ->
+                Sport.ofTeamKey(team)?.let { sport -> Matches.kickoffFromFixtures(p.title, p.startMs, p.stopMs, list, sport) }
+            }
+            val kickoff = fromFixtures
+                ?: Matches.kickoffFromText(p.description, p.startMs, p.stopMs)
+                ?: Matches.kickoffFromText(p.title, p.startMs, p.stopMs)
+            if (kickoff == null) hit else hit.copy(kickoffMs = kickoff)
+        }
+    }
 
     /**
      * What should pop up at [now]: reminders set by hand, and (when Settings allows) programmes
-     * matching followed keywords and teams, starting from [REMINDER_EARLY_MS] before to
-     * [REMINDER_LATE_MS] after their start.
+     * matching followed keywords and teams. A match pops up [Reminder.MATCH_EARLY_MS] before kick-off when
+     * that is known, anything else [Reminder.REMINDER_EARLY_MS] before it starts. The same event on several
+     * channels is one alert, on the channel most likely wanted (a favourite, then one set by hand).
      */
-    suspend fun dueReminders(now: Long = System.currentTimeMillis()): List<Reminder> {
-        val due = { r: Reminder -> r.startMs in (now - REMINDER_LATE_MS)..(now + REMINDER_EARLY_MS) }
-        val manual = reminders { now }.first().filter(due)
+    suspend fun dueReminders(now: Long = System.currentTimeMillis()): List<ReminderAlert> {
+        val manual = reminders { now }.first()
         val followed = if (settings.remindFollows.first()) {
             val keywords = (follows().first() + followedTeamNames().first()).distinctBy { it.lowercase() }
-            comingUp(keywords, now, withinMs = REMINDER_EARLY_MS).map(Reminder::of).filter(due)
+            comingUp(keywords, now, withinMs = Reminder.MATCH_EARLY_MS).map(Reminder::of)
         } else emptyList()
-        return (manual + followed).distinctBy { it.key }.sortedBy { it.startMs }
+        val all = (manual + followed).distinctBy { it.key }
+        // The same event on every channel showing it; one listing knowing the kick-off tells the others.
+        val groups = mutableListOf<MutableList<Reminder>>()
+        for (r in all.sortedBy { it.startMs }) {
+            groups.firstOrNull { g -> g.any { Matches.sameEvent(it.title, it.startMs, it.stopMs, r.title, r.startMs, r.stopMs) } }?.add(r) ?: groups.add(mutableListOf(r))
+        }
+        val due = groups
+            .map { g -> g.firstNotNullOfOrNull { it.kickoffMs }?.let { k -> g.map { if (it.kickoffMs == null) it.copy(kickoffMs = k) else it } } ?: g }
+            .filter { g -> g.any { it.isDueAt(now) } }
+        if (due.isEmpty()) return emptyList()
+        val favourites = runCatching { db.favoriteDao().observeIds(libraryId(), ContentType.LIVE.name).first().toSet() }.getOrDefault(emptySet())
+        val manualKeys = manual.map { it.key }.toSet()
+        return due.map { g ->
+            val ordered = g.sortedWith(compareBy({ it.streamId !in favourites }, { it.key !in manualKeys }, { it.startMs }))
+            ReminderAlert(ordered.first(), ordered.drop(1).distinctBy { it.streamId })
+        }.sortedBy { it.main.alertAtMs }
     }
 
     // ---------- Home page ----------
@@ -435,7 +476,7 @@ class CatalogRepository(
     suspend fun comingUp(keywords: List<String>, now: Long = System.currentTimeMillis(), withinMs: Long = COMING_UP_MS, limit: Int = 20): List<ProgrammeHit> {
         if (keywords.isEmpty()) return emptyList()
         val hits = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
-        return ComingUp.order(hits, now).take(limit)
+        return withKickoffs(ComingUp.order(hits, now).take(limit))
     }
 
     /**
@@ -1449,10 +1490,6 @@ class CatalogRepository(
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
         /** How far ahead "Coming up for you" looks. */
         const val COMING_UP_MS = 24 * 60 * 60 * 1000L
-        /** A reminder pops up this long before the programme starts… */
-        const val REMINDER_EARLY_MS = 60 * 1000L
-        /** …and up to this long after, if the app was busy or just opened. */
-        const val REMINDER_LATE_MS = 5 * 60 * 1000L
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
@@ -1466,7 +1503,8 @@ class CatalogRepository(
 }
 
 /** A guide programme and a channel to watch it on. */
-data class ProgrammeHit(val programme: EpgProgramme, val channel: Channel)
+/** A guide programme on a channel. [kickoffMs]: for a match, when play starts, where known. */
+data class ProgrammeHit(val programme: EpgProgramme, val channel: Channel, val kickoffMs: Long? = null)
 
 /** Ordering for "Coming up for you". */
 object ComingUp {
@@ -1531,13 +1569,28 @@ data class Reminder(
     val categoryId: String?,
     val channelName: String,
     val title: String,
+    /** For a match: when play starts, where known; reminders go by it rather than the programme's start. */
+    val kickoffMs: Long? = null,
 ) {
     val key: String get() = "$streamId:$startMs"
 
-    fun encode(): String = listOf(streamId, startMs, stopMs, categoryId.orEmpty(), channelName.clean(), title.clean()).joinToString("\t")
+    /** When it pops up. */
+    val alertAtMs: Long get() = kickoffMs?.minus(MATCH_EARLY_MS) ?: (startMs - REMINDER_EARLY_MS)
+
+    /** Whether it should pop up at [now]: from [alertAtMs] until a few minutes after it starts (or kicks off). */
+    fun isDueAt(now: Long): Boolean = now >= alertAtMs && now <= (kickoffMs ?: startMs) + REMINDER_LATE_MS
+
+    fun encode(): String = listOf(streamId, startMs, stopMs, categoryId.orEmpty(), channelName.clean(), title.clean(), kickoffMs?.toString().orEmpty()).joinToString("\t")
 
     companion object {
-        fun of(hit: ProgrammeHit) = Reminder(hit.channel.id, hit.programme.startMs, hit.programme.stopMs, hit.channel.categoryId, hit.channel.name, hit.programme.title)
+        /** A reminder pops up this long before the programme starts… */
+        const val REMINDER_EARLY_MS = 60 * 1000L
+        /** …and up to this long after (or after kick-off), if the app was busy or just opened. */
+        const val REMINDER_LATE_MS = 5 * 60 * 1000L
+        /** A match with a known kick-off pops up this long before it. */
+        const val MATCH_EARLY_MS = 5 * 60 * 1000L
+
+        fun of(hit: ProgrammeHit) = Reminder(hit.channel.id, hit.programme.startMs, hit.programme.stopMs, hit.channel.categoryId, hit.channel.name, hit.programme.title, hit.kickoffMs)
 
         fun decode(line: String): Reminder? {
             val f = line.split('\t')
@@ -1548,10 +1601,16 @@ data class Reminder(
                 stopMs = f[2].toLongOrNull() ?: return null,
                 categoryId = f[3].ifEmpty { null },
                 channelName = f[4],
-                title = f.drop(5).joinToString(" "),
+                title = f[5],
+                kickoffMs = f.getOrNull(6)?.toLongOrNull(),
             )
         }
 
         private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
     }
+}
+
+/** A pop-up: an event starting, on [main] (the channel most likely wanted), and the [others] showing it too. */
+data class ReminderAlert(val main: Reminder, val others: List<Reminder> = emptyList()) {
+    val keys: List<String> get() = (listOf(main) + others).map { it.key }
 }

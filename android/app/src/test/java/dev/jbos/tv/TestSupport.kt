@@ -53,6 +53,7 @@ fun seededContainer(): AppContainer = runBlocking {
     dev.jbos.tv.ui.theme.JbosMotion.ambient = false // no banner rotation or slow zoom: the clock settles
     container.episodeLookup = { _, _ -> null } // never TVmaze from tests
     container.skipTimesLookup = null // nor IntroDB
+    container.fixturesLookup = null // nor TheSportsDB
     container.openSubtitlesClient = null // nor OpenSubtitles
     container.movieGenreLookup = null // nor TMDB
     container.titleExtrasLookup = null // no TMDB cast, logos or recommendations either
