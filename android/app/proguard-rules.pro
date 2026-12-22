@@ -9,3 +9,7 @@
 # Readable stack traces in JBOS's own logs and crash reports.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Type-safe navigation finds enum route arguments (PlayerKind, ...) with Class.forName on the
+# class's own name, so our enums keep their class names too.
+-keepnames enum dev.jbos.**
