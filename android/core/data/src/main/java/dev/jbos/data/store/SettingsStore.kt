@@ -277,6 +277,29 @@ class SettingsStore(context: Context) {
         }
     }
 
+    private fun remindersKey(accountId: String) = stringPreferencesKey("reminders:$accountId") // one per line, fields tab-separated
+    private val remindFollowsKey = booleanPreferencesKey("remind_follows")
+
+    /** Programmes the user asked to be reminded of, as stored lines (see [Reminder]). */
+    fun reminderLines(accountId: String): Flow<List<String>> = dataStore.data
+        .map { prefs -> prefs[remindersKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty() }
+        .distinctUntilChanged()
+
+    suspend fun updateReminderLines(accountId: String, change: (List<String>) -> List<String>) {
+        dataStore.safeEdit { prefs ->
+            val now = prefs[remindersKey(accountId)]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+            val next = change(now)
+            if (next.isEmpty()) prefs.remove(remindersKey(accountId)) else prefs[remindersKey(accountId)] = next.joinToString("\n")
+        }
+    }
+
+    /** Whether programmes matching what you follow (keywords and Sport teams) pop up as they start. On by default. */
+    val remindFollows: Flow<Boolean> = dataStore.data.map { it[remindFollowsKey] ?: true }.distinctUntilChanged()
+
+    suspend fun setRemindFollows(on: Boolean) {
+        dataStore.safeEdit { it[remindFollowsKey] = on }
+    }
+
     /** The user's clean-up rules for one content type. */
     fun catalogRules(accountId: String, type: ContentType): Flow<CatalogRules> = dataStore.data.map { prefs ->
         CatalogRules(

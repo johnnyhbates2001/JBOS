@@ -236,6 +236,12 @@ private fun JbosNavGraph(container: AppContainer) {
             )
         }
     }
+    // Programmes starting that you asked about, or that match what you follow.
+    val watching = if (inPlayer) entry?.toRoute<PlayerRoute>()?.takeIf { it.kind == PlayerKind.LIVE }?.streamId else null
+    ReminderHost(container, watching) { r ->
+        val route = PlayerRoute(PlayerKind.LIVE, r.streamId, r.categoryId, r.channelName)
+        if (inPlayer) nav.navigate(route) { popUpTo<PlayerRoute> { inclusive = true } } else nav.navigate(route)
+    }
 }
 
 /** Screen-to-screen fade: quick enough to stay smooth on a Fire TV Stick. */

@@ -99,6 +99,7 @@ fun SettingsScreen(
     val channelLists by vm.channelLists.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf<ChannelList?>(null) }
     val follows by vm.follows.collectAsStateWithLifecycle()
+    val remindFollows by vm.remindFollows.collectAsStateWithLifecycle()
     val homeRows by vm.homeRows.collectAsStateWithLifecycle()
     val navigationSounds by vm.navigationSounds.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
@@ -340,7 +341,7 @@ fun SettingsScreen(
                         }
                     }
                     SettingsPanel("Things I follow") {
-                        Hint("Teams, shows or words: matching programmes show on Home under Coming up.")
+                        Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport count too.")
                         follows.forEach { keyword ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(keyword, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 320.dp))
@@ -348,6 +349,13 @@ fun SettingsScreen(
                             }
                         }
                         JbosButton("Add…", onClick = { addingFollow = true })
+                    }
+                    SettingsPanel("Reminders") {
+                        Hint("When something you follow starts on live TV, a pop-up offers to watch it, wherever you are in the app. Programmes you pick in the guide (hold OK), on Home or in Search remind you either way.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            JbosButton("Pop up for things I follow", onClick = { vm.setRemindFollows(true) }, selected = remindFollows)
+                            JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows)
+                        }
                     }
                 }
                 SettingsPage.LIVE -> {

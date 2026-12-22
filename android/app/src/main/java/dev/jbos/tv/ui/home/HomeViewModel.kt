@@ -127,11 +127,18 @@ class HomeViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /**
-     * "Coming up for you": programmes in the next day matching the keywords the user follows,
-     * checked again every few minutes and whenever the guide is re-imported.
+     * "Coming up for you": programmes in the next day matching the keywords the user follows and
+     * the teams they follow in Sport, checked again every few minutes and whenever the guide is
+     * re-imported.
      */
-    val comingUp: StateFlow<List<ProgrammeHit>> = combine(repo.follows(), ticker(COMING_UP_REFRESH_MS), epg.updatedAt()) { keywords, _, _ -> keywords }
-        .mapLatest { keywords -> runCatching { repo.comingUp(keywords) }.getOrElse { emptyList() } }
+    val comingUp: StateFlow<List<ProgrammeHit>> = combine(repo.follows(), repo.followedTeamNames(), ticker(COMING_UP_REFRESH_MS), epg.updatedAt()) { keywords, teams, _, _ ->
+        (keywords + teams).distinctBy { it.lowercase() }
+    }
+        // A newer list of keywords cancels the lookup under way: that must not count as "nothing found",
+        // or the row would blink out (taking focus with it) whenever a setting is saved.
+        .mapLatest { keywords ->
+            try { repo.comingUp(keywords) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** null while loading. */

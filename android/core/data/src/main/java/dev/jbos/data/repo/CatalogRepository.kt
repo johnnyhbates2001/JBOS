@@ -349,11 +349,10 @@ class CatalogRepository(
      * first, each with a channel that shows it: a favourite if there is one, else the first in a
      * category the user shows. One entry per airing, however many copies of the channel exist.
      */
-    suspend fun searchProgrammes(query: String, limit: Int = 20, withinMs: Long = PROGRAMME_SEARCH_MS): List<ProgrammeHit> {
+    suspend fun searchProgrammes(query: String, limit: Int = 20, withinMs: Long = PROGRAMME_SEARCH_MS, now: Long = System.currentTimeMillis()): List<ProgrammeHit> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         val id = accounts.currentCredentials().accountId
-        val now = System.currentTimeMillis()
         val rows = db.epgDao().searchTitles(id, "%$q%", now, now + withinMs, limit * 4)
         if (rows.isEmpty()) return emptyList()
         val visible = visibleCategoryIds(ContentType.LIVE)
@@ -367,6 +366,48 @@ class CatalogRepository(
             .mapNotNull { p -> channelFor[p.channelId]?.let { ProgrammeHit(p.toDomain(), it) } }
             .distinctBy { it.programme.channelId to it.programme.startMs }
             .take(limit).toList()
+    }
+
+    // ---------- Reminders ----------
+
+    /** The programmes the user asked to be reminded of, soonest first; ones already over are left out. */
+    fun reminders(now: () -> Long = System::currentTimeMillis): Flow<List<Reminder>> = perAccount(emptyList()) { id ->
+        settings.reminderLines(id).map { lines -> lines.mapNotNull(Reminder::decode).filter { it.stopMs > now() }.sortedBy { it.startMs } }
+    }
+
+    /** Sets, or clears, a reminder for [hit]. Reminders already over are tidied away at the same time. */
+    suspend fun setReminder(hit: ProgrammeHit, on: Boolean) {
+        val id = accounts.currentCredentials().accountId
+        val reminder = Reminder.of(hit)
+        val now = System.currentTimeMillis()
+        settings.updateReminderLines(id) { lines ->
+            val kept = lines.mapNotNull(Reminder::decode).filter { it.stopMs > now && it.key != reminder.key }
+            (if (on) kept + reminder else kept).map(Reminder::encode)
+        }
+    }
+
+    /** Drops the reminder [key] (once it has popped up). */
+    suspend fun clearReminder(key: String) {
+        val id = accounts.currentCredentials().accountId
+        settings.updateReminderLines(id) { lines -> lines.filterNot { Reminder.decode(it)?.key == key } }
+    }
+
+    /** The names to look for in the guide for the teams followed in Sport ("arsenal" from "football:arsenal"). */
+    fun followedTeamNames(): Flow<List<String>> = followedSportTeams().map { keys -> keys.map { it.substringAfter(':') }.filter { it.length >= 3 } }.distinctUntilChanged()
+
+    /**
+     * What should pop up at [now]: reminders set by hand, and (when Settings allows) programmes
+     * matching followed keywords and teams, starting from [REMINDER_EARLY_MS] before to
+     * [REMINDER_LATE_MS] after their start.
+     */
+    suspend fun dueReminders(now: Long = System.currentTimeMillis()): List<Reminder> {
+        val due = { r: Reminder -> r.startMs in (now - REMINDER_LATE_MS)..(now + REMINDER_EARLY_MS) }
+        val manual = reminders { now }.first().filter(due)
+        val followed = if (settings.remindFollows.first()) {
+            val keywords = (follows().first() + followedTeamNames().first()).distinctBy { it.lowercase() }
+            comingUp(keywords, now, withinMs = REMINDER_EARLY_MS).map(Reminder::of).filter(due)
+        } else emptyList()
+        return (manual + followed).distinctBy { it.key }.sortedBy { it.startMs }
     }
 
     // ---------- Home page ----------
@@ -393,7 +434,7 @@ class CatalogRepository(
      */
     suspend fun comingUp(keywords: List<String>, now: Long = System.currentTimeMillis(), withinMs: Long = COMING_UP_MS, limit: Int = 20): List<ProgrammeHit> {
         if (keywords.isEmpty()) return emptyList()
-        val hits = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs) }
+        val hits = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
         return ComingUp.order(hits, now).take(limit)
     }
 
@@ -1408,6 +1449,10 @@ class CatalogRepository(
         const val PROGRAMME_SEARCH_MS = 30 * 60 * 60 * 1000L
         /** How far ahead "Coming up for you" looks. */
         const val COMING_UP_MS = 24 * 60 * 60 * 1000L
+        /** A reminder pops up this long before the programme starts… */
+        const val REMINDER_EARLY_MS = 60 * 1000L
+        /** …and up to this long after, if the app was busy or just opened. */
+        const val REMINDER_LATE_MS = 5 * 60 * 1000L
         const val RECENT_LIMIT = 20
         /** Fetch extra rows: some fall in hidden categories and are dropped. */
         const val RECENT_OVERFETCH = 10
@@ -1472,5 +1517,41 @@ data class SearchResults(
 
     companion object {
         val EMPTY = SearchResults("", emptyList(), emptyList(), emptyList())
+    }
+}
+
+/**
+ * A programme to pop up when it starts: its channel ([streamId], [categoryId] to zap through and
+ * [channelName]) and its times and title. Stored as one tab-separated line.
+ */
+data class Reminder(
+    val streamId: Long,
+    val startMs: Long,
+    val stopMs: Long,
+    val categoryId: String?,
+    val channelName: String,
+    val title: String,
+) {
+    val key: String get() = "$streamId:$startMs"
+
+    fun encode(): String = listOf(streamId, startMs, stopMs, categoryId.orEmpty(), channelName.clean(), title.clean()).joinToString("\t")
+
+    companion object {
+        fun of(hit: ProgrammeHit) = Reminder(hit.channel.id, hit.programme.startMs, hit.programme.stopMs, hit.channel.categoryId, hit.channel.name, hit.programme.title)
+
+        fun decode(line: String): Reminder? {
+            val f = line.split('\t')
+            if (f.size < 6) return null
+            return Reminder(
+                streamId = f[0].toLongOrNull() ?: return null,
+                startMs = f[1].toLongOrNull() ?: return null,
+                stopMs = f[2].toLongOrNull() ?: return null,
+                categoryId = f[3].ifEmpty { null },
+                channelName = f[4],
+                title = f.drop(5).joinToString(" "),
+            )
+        }
+
+        private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
     }
 }
