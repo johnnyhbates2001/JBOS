@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.common
 
+import dev.jbos.tv.ui.components.shownFocused
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +53,7 @@ fun ProgrammeCard(
     val p = hit.programme
     val onNow = p.isOnAt(System.currentTimeMillis())
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     ArtCard(
         onClick = onClick,
         onLongClick = onLongClick,

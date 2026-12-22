@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.profiles
 
+import dev.jbos.tv.ui.components.shownFocused
 import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -93,7 +94,7 @@ fun ProfileAvatar(profile: Profile, size: Dp = 28.dp, modifier: Modifier = Modif
 @Composable
 fun ProfileChip(profile: Profile, expanded: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,
@@ -170,7 +171,7 @@ fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) ->
 @Composable
 private fun ProfileTile(profile: Profile, inUse: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(JbosMotion.FocusInMs), label = "profile")
     LightSurface(
         onClick = onClick,

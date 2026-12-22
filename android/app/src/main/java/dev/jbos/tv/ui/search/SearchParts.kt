@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.search
 
+import dev.jbos.tv.ui.components.shownFocused
 import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -124,7 +125,7 @@ internal fun topResult(r: SearchResults): Any? {
 @Composable
 fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val (title, facts, art, isLogo) = when (item) {
         is Movie -> TopFacts(DisplayTitle.of(item.name), listOfNotNull("Film", item.year?.toString(), item.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }), item.posterUrl, false)
         is Series -> TopFacts(DisplayTitle.of(item.name), listOfNotNull("TV show", item.year?.toString(), item.rating?.takeIf { it > 0 }?.let { "★ %.1f".format(it) }), item.posterUrl, false)

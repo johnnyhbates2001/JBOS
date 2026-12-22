@@ -122,7 +122,7 @@ fun ReminderPopup(alert: ReminderAlert, onWatch: (Reminder) -> Unit, onDismiss: 
                 Text(reminder.title, style = JbosType.Headline, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChannelLogo(reminder.channelName, null, Modifier.size(width = 40.dp, height = 24.dp))
+                    ChannelLogo(reminder.channelName, alert.logoUrl, Modifier.size(width = 40.dp, height = 24.dp))
                     Text(
                         "${reminder.channelName}  ·  ${Format.timeRange(reminder.startMs, reminder.stopMs)}",
                         style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.common
 
+import dev.jbos.tv.ui.components.shownFocused
 import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -196,7 +197,7 @@ private val studio = Regex("""(?i)\b(pictures|films?|studios?|entertainment|prod
 fun ExpandablePlot(text: String, title: String, modifier: Modifier = Modifier, maxLines: Int = 3, credits: List<Pair<String, String>> = emptyList()) {
     var open by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     LightSurface(
         onClick = { open = true },
         interactionSource = interaction,
@@ -266,7 +267,7 @@ fun CastRow(cast: List<CastMember>, modifier: Modifier = Modifier) {
 @Composable
 private fun CastCard(person: CastMember) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     Column(Modifier.width(96.dp).zIndex(if (focused) 1f else 0f), horizontalAlignment = Alignment.CenterHorizontally) {
         LightSurface(

@@ -52,6 +52,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -147,10 +149,18 @@ class CatalogRepository(
 
     /** Every provider category of [type] the user shows (hide rules and renames applied), sport included. */
     private fun shownCategoriesOf(id: String, type: ContentType): Flow<List<Category>> =
-        db.categoryDao().observe(id, type.name)
-            .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
-                CategoryFilter.apply(cats, r)
-            }
+        // Shared: Home's pinned rows, Settings and the sections all ask for these; worked out once
+        // for them all, not again for each whenever the categories change.
+        shownCategories.getOrPut(id to type) {
+            db.categoryDao().observe(id, type.name)
+                .toCatalog("${type.name.lowercase()} categories", rules(id, type), { it.toDomain() }) { cats, r ->
+                    CategoryFilter.apply(cats, r)
+                }
+                .shareIn(sharedScope, SharingStarted.WhileSubscribed(SHARE_STOP_MS, replayExpirationMillis = 0), replay = 1)
+        }
+
+    private val shownCategories = java.util.concurrent.ConcurrentHashMap<Pair<String, ContentType>, Flow<List<Category>>>()
+    private val sharedScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
 
     /** Every provider category of [type] with no hide rules applied (for the category manager), except adult ones: those stay hidden. */
     fun allCategories(type: ContentType): Flow<List<Category>> = perAccount(emptyList()) { id ->
@@ -447,7 +457,8 @@ class CatalogRepository(
         val manualKeys = manual.map { it.key }.toSet()
         return due.map { g ->
             val ordered = g.sortedWith(compareBy({ it.streamId !in favourites }, { it.key !in manualKeys }, { it.startMs }))
-            ReminderAlert(ordered.first(), ordered.drop(1).distinctBy { it.streamId })
+            val main = ordered.first()
+            ReminderAlert(main, ordered.drop(1).distinctBy { it.streamId }, logoUrl = runCatching { channel(main.streamId)?.logoUrl }.getOrNull())
         }.sortedBy { it.main.alertAtMs }
     }
 
@@ -1462,6 +1473,8 @@ class CatalogRepository(
 
     private companion object {
         const val TAG = "Catalog"
+        /** A shared list stops being worked out this long after its last screen goes. */
+        const val SHARE_STOP_MS = 1_000L
         const val CONTINUE_WATCHING_LIMIT = 30
         const val SEARCH_LIMIT = 40
         /** Most titles one genre lists (the newest), so a big genre stays quick on a Stick. */
@@ -1610,7 +1623,10 @@ data class Reminder(
     }
 }
 
-/** A pop-up: an event starting, on [main] (the channel most likely wanted), and the [others] showing it too. */
-data class ReminderAlert(val main: Reminder, val others: List<Reminder> = emptyList()) {
+/**
+ * A pop-up: an event starting, on [main] (the channel most likely wanted), and the [others] showing
+ * it too. [logoUrl]: [main]'s channel logo.
+ */
+data class ReminderAlert(val main: Reminder, val others: List<Reminder> = emptyList(), val logoUrl: String? = null) {
     val keys: List<String> get() = (listOf(main) + others).map { it.key }
 }

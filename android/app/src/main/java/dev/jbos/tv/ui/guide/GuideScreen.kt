@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.components.shownFocused
 import dev.jbos.data.repo.ProgrammeHit
 import dev.jbos.tv.ui.common.programmeWhen
 import dev.jbos.tv.ui.common.rememberProgrammeReminders
@@ -597,7 +598,7 @@ private fun GuideRow(
     catchup: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val focused = interaction.shownFocused()
     val p = focusProgress(focused)
     LightSurface(
         onClick = onClick,
