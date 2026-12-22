@@ -83,6 +83,7 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.withoutOverlaps
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.LiveBadge
 import dev.jbos.tv.ui.components.ProgressLine
@@ -647,9 +648,10 @@ private fun GuideRow(
                     }
                 }
                 val now = System.currentTimeMillis()
-                for (prog in visible) {
-                    val start = maxOf(prog.startMs, windowStartMs)
-                    val end = minOf(prog.stopMs, windowEnd)
+                for (spot in withoutOverlaps(visible, { it.startMs }, { it.stopMs })) {
+                    val prog = spot.item
+                    val start = maxOf(spot.startMs, windowStartMs)
+                    val end = minOf(spot.stopMs, windowEnd)
                     val x = maxWidth * ((start - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS)
                     val w = maxWidth * ((end - start).toFloat() / GuideViewModel.WINDOW_MS)
                     val isHighlighted = highlighted != null && prog.startMs == highlighted.startMs
