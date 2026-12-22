@@ -136,7 +136,7 @@ data class EpgProgrammeEntity(
 @Entity(
     tableName = "series",
     primaryKeys = ["accountId", "seriesId"],
-    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "titleKey"), Index("accountId", "normalizedName", "sortIndex")],
+    indices = [Index("accountId", "categoryId", "sortIndex"), Index("accountId", "titleKey"), Index("accountId", "normalizedName", "sortIndex"), Index("accountId", "categoryId", "seriesId", "genre", "lastModifiedEpochSec")],
 )
 data class SeriesEntity(
     val accountId: String,

@@ -82,6 +82,6 @@ class DatabaseMigrationTest {
 
     private companion object {
         /** Keep in step with JbosDatabase's version. */
-        const val CURRENT_VERSION = 12
+        const val CURRENT_VERSION = 15
     }
 }
