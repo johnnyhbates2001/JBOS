@@ -83,7 +83,7 @@ fun rememberLivePreview(): LivePreviewState {
         LivePreviewState {
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(OkHttpDataSource.Factory(container.playerHttpClient).setUserAgent(AppContainer.USER_AGENT)),
+                    DefaultMediaSourceFactory(OkHttpDataSource.Factory(container.playerHttpClient).setUserAgent(AppContainer.USER_AGENT)).setSubtitleParserFactory(SafeSubtitleParserFactory()),
                 )
                 // The live buffer settings: starts sooner, and hands over well to full screen.
                 .setLoadControl(PlayerViewModel.liveLoadControl())
