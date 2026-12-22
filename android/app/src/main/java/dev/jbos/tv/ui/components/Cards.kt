@@ -25,6 +25,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.NativeKeyEvent
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.focusable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.tv.material3.LocalContentColor
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.ui.graphics.Color
@@ -37,9 +57,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
@@ -52,11 +70,14 @@ import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosType
 
-private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.97f)
-
 /**
- * The shared card body: a clipped surface that lifts, scales, casts a shadow and shows a sheen
- * when focused. A thin white ring marks focus even on dark artwork.
+ * The shared card body: a clipped card that lifts, scales, casts a shadow and shows a sheen when
+ * focused, with a thin white ring that marks focus even on dark artwork. Select clicks it (a short
+ * press dips it), holding Select long-clicks it.
+ *
+ * Built from plain modifiers rather than tv-material's Surface, which draws every card through an
+ * offscreen layer and runs its own scale and z-order animations: in a full grid that was a render
+ * target switch per card per frame on the Stick's GPU, and a lot of composition per card.
  */
 @Composable
 internal fun ArtCard(
@@ -69,30 +90,79 @@ internal fun ArtCard(
     filled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val container = if (filled) JbosPalette.PanelHigh else Color.Transparent
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.CardRadius),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = container,
-            contentColor = JbosPalette.Secondary,
-            focusedContainerColor = container,
-            focusedContentColor = JbosPalette.Text,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = androidx.tv.material3.Border(
-                androidx.compose.foundation.BorderStroke(2.dp, JbosPalette.Focus),
-                shape = JbosShapes.Card,
-            ),
-        ),
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(1f) }
+    val longClicked = remember { booleanArrayOf(false) }
+    val click by rememberUpdatedState(onClick)
+    val longClick by rememberUpdatedState(onLongClick)
+    Box(
+        modifier
+            .jbosFocus(JbosFocus.Card, progress, JbosShapes.CardRadius)
+            .onFocusChanged { if (!it.isFocused && press.value != 1f) scope.launch { press.snapTo(1f) } }
+            .onKeyEvent { e ->
+                val key = e.nativeKeyEvent
+                if (key.keyCode !in SelectKeys) return@onKeyEvent false
+                when (key.action) {
+                    NativeKeyEvent.ACTION_DOWN -> when (key.repeatCount) {
+                        0 -> scope.launch { press.animateTo(PRESSED_SCALE, tween(PRESS_MS)) }
+                        1 -> longClick?.let {
+                            longClicked[0] = true
+                            scope.launch { press.animateTo(1f, tween(PRESS_MS)) }
+                            it()
+                        }
+                    }
+                    NativeKeyEvent.ACTION_UP ->
+                        if (longClicked[0]) longClicked[0] = false
+                        else {
+                            scope.launch { press.animateTo(1f, tween(PRESS_MS)) }
+                            click()
+                        }
+                }
+                true
+            }
+            .focusable(interactionSource = interaction)
+            .semantics(mergeDescendants = true) {
+                onClick { click(); true }
+                onLongClick { longClick?.let { it(); true } ?: false }
+            }
+            .graphicsLayer {
+                val s = press.value
+                scaleX = s
+                scaleY = s
+                shape = JbosShapes.Card
+                clip = true
+            }
+            .then(if (filled) Modifier.background(JbosPalette.PanelHigh) else Modifier),
+        propagateMinConstraints = true,
     ) {
-        Box(Modifier.fillMaxSize().sheen(progress)) { content() }
+        CompositionLocalProvider(LocalContentColor provides JbosPalette.Secondary) {
+            Box(Modifier.fillMaxSize().sheen(progress).focusRing(progress)) { content() }
+        }
     }
 }
+
+/** The focus ring, inside the card's edge, fading in with [progress]. */
+private fun Modifier.focusRing(progress: State<Float>): Modifier = drawWithContent {
+    drawContent()
+    val p = progress.value
+    if (p > 0f) {
+        val w = FOCUS_RING.toPx()
+        val r = JbosShapes.CardRadius.toPx() - w / 2f
+        drawRoundRect(
+            JbosPalette.Focus,
+            topLeft = Offset(w / 2f, w / 2f),
+            size = Size(size.width - w, size.height - w),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(w),
+            alpha = p.coerceAtMost(1f),
+        )
+    }
+}
+
+private val SelectKeys = intArrayOf(NativeKeyEvent.KEYCODE_DPAD_CENTER, NativeKeyEvent.KEYCODE_ENTER, NativeKeyEvent.KEYCODE_NUMPAD_ENTER)
+private const val PRESSED_SCALE = 0.97f
+private const val PRESS_MS = 90
+private val FOCUS_RING = 2.dp
 
 /**
  * A photo ([url], cropped to fill). Until it is up, a flat panel colour, painted at draw time so
@@ -384,8 +454,9 @@ fun AppTile(
                 Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-                    Text(label, style = JbosType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val tint = if (focused) JbosPalette.Text else JbosPalette.Secondary
+                    if (icon != null) Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Text(label, style = JbosType.Meta, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
