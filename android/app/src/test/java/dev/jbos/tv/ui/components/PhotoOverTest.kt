@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** A photo's fallback stops being drawn once the photo covers it, and comes back if the photo goes. */
+/** A photo's fallback is composed only when there is no photo to wait for, and goes once the photo is up. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w960dp-h540dp-land-television-xhdpi")
@@ -41,6 +41,15 @@ class PhotoOverTest {
         assertEquals(0, fallbacks())
         url = null
         compose.waitForIdle()
+        assertEquals(1, fallbacks())
+    }
+
+    @Test fun fallbackShows_whenThePhotoFails() {
+        val missing = File(compose.activity.cacheDir, "missing.png").absolutePath
+        compose.setContent {
+            PhotoOver(missing, Modifier.size(100.dp, 150.dp)) { Text("Fallback") }
+        }
+        compose.waitFor(5_000) { fallbacks() == 1 }
         assertEquals(1, fallbacks())
     }
 }

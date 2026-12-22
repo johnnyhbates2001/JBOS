@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.ui.graphics.Color
@@ -94,38 +95,52 @@ internal fun ArtCard(
 }
 
 /**
- * A photo ([url], cropped to fill) over [fallback], which stops being drawn once the photo covers
- * it: right away from the memory cache, after the fade-in otherwise. Drawing both on every frame
- * cost the Stick's GPU several screens of fill in a full grid, and a gradient texture per title.
+ * A photo ([url], cropped to fill). Until it is up, a flat panel colour, painted at draw time so
+ * nothing is composed for it; [fallback] is composed only when there is no photo to wait for (no
+ * [url], a failed load, or one still loading after [FALLBACK_AFTER_MS]). Composing a designed
+ * fallback in every card that scrolled in, to throw it away a frame later when the photo came out
+ * of memory, was most of a grid row's cost on the Stick.
  */
 @Composable
 fun PhotoOver(url: String?, modifier: Modifier = Modifier.fillMaxSize(), contentDescription: String? = null, fallback: @Composable () -> Unit) {
-    var covered by remember(url) { mutableStateOf(false) }
-    var fadedIn by remember(url) { mutableStateOf<Boolean?>(null) } // null until it loads; true once it has
-    LaunchedEffect(fadedIn) {
-        if (fadedIn == false) delay(PHOTO_FADE_MS)
-        if (fadedIn != null) covered = true
+    if (url == null) { fallback(); return }
+    // Loading -> Up (from memory: no fade) or Fading (Coil fades in what it fetched) -> Up; or Failed.
+    val phase = remember(url) { mutableStateOf(PhotoPhase.Loading) }
+    LaunchedEffect(phase.value) {
+        when (phase.value) {
+            PhotoPhase.Loading -> { delay(FALLBACK_AFTER_MS); phase.value = PhotoPhase.Slow }
+            PhotoPhase.Fading -> { delay(PHOTO_FADE_MS); phase.value = PhotoPhase.Up }
+            else -> Unit
+        }
     }
-    if (!covered) fallback()
-    if (url != null) {
-        AsyncImage(
-            model = photoModel(url),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = modifier,
-            onState = { state ->
-                when (state) {
-                    // From memory there is no fade (Coil only fades what it had to fetch or decode).
-                    is AsyncImagePainter.State.Success -> fadedIn = state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE
-                    else -> { fadedIn = null; covered = false }
-                }
-            },
-        )
-    }
+    val p = phase.value
+    if (p == PhotoPhase.Slow || p == PhotoPhase.Failed) fallback()
+    AsyncImage(
+        model = photoModel(url),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.drawBehind {
+            val now = phase.value
+            if (now == PhotoPhase.Loading || now == PhotoPhase.Fading) drawRect(JbosPalette.PanelHigh)
+        },
+        onState = { state ->
+            phase.value = when (state) {
+                is AsyncImagePainter.State.Success ->
+                    if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) PhotoPhase.Up else PhotoPhase.Fading
+                is AsyncImagePainter.State.Error -> PhotoPhase.Failed
+                else -> if (phase.value == PhotoPhase.Slow) PhotoPhase.Slow else PhotoPhase.Loading
+            }
+        },
+    )
 }
+
+private enum class PhotoPhase { Loading, Slow, Fading, Up, Failed }
 
 /** Coil's fade-in (its default, 200 ms), with a frame or two to spare. */
 private const val PHOTO_FADE_MS = 250L
+
+/** How long a photo may keep loading before the card shows its designed fallback instead of a plain panel. */
+private const val FALLBACK_AFTER_MS = 1_500L
 
 /**
  * Drawn in the card until (or if never) the artwork loads: a gradient of the title's own colours
