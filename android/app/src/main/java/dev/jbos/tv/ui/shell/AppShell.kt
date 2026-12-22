@@ -1,7 +1,6 @@
 package dev.jbos.tv.ui.shell
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -21,10 +20,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
@@ -138,8 +134,8 @@ fun AppShell(
 
     CompositionLocalProvider(LocalBackdrop provides { vm.backdropUrl = it }) {
         Box(Modifier.fillMaxSize()) {
-            BlurredBackdrop(vm.backdropUrl)
-            SectionTint(vm.selected)
+            // The section's own colour glows faintly over the artwork (baked into the backdrop).
+            ShellBackdrop(vm)
             Row(Modifier.fillMaxSize()) {
                 SideRail(
                     entries = sections.map { it.entry },
@@ -199,18 +195,6 @@ fun AppShell(
             }
         }
     }
-}
-
-/** A faint glow of the section's own colour over the background, easing between sections. */
-@Composable
-private fun SectionTint(section: Section) {
-    val tint by animateColorAsState(section.tint, tween(600), label = "tint")
-    Box(
-        Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.85f, 0f), radius = size.width * 0.75f))
-            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.07f), Color.Transparent), center = Offset(0f, size.height), radius = size.width * 0.5f))
-        },
-    )
 }
 
 private val Section.tint: Color
@@ -323,4 +307,13 @@ private fun Clock() {
         }
     }
     Text(clockTime(now), style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(start = 8.dp))
+}
+
+/**
+ * The shell's backdrop. It reads the backdrop's state itself, so a new backdrop (on most focus
+ * moves) recomposes only this, not the shell around it and the section inside.
+ */
+@Composable
+private fun ShellBackdrop(vm: ShellViewModel) {
+    BlurredBackdrop(vm.backdropUrl, tint = vm.selected.tint)
 }

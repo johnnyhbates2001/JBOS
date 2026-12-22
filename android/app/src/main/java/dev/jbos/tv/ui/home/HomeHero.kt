@@ -22,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,8 @@ fun HomeHero(
     secondary: Modifier,
     modifier: Modifier = Modifier,
     height: Dp = 284.dp,
+    /** True while the viewer is moving around Home: the slow zoom pauses, so it never competes with that for the GPU. */
+    moving: () -> Boolean = { false },
 ) {
     if (slides.isEmpty()) return
     val at = index.coerceIn(0, slides.lastIndex)
@@ -114,7 +118,13 @@ fun HomeHero(
             val a = art[key]
             val zoom = remember(key) { Animatable(1f) }
             LaunchedEffect(key) {
-                if (JbosMotion.ambient) zoom.animateTo(1.06f, tween(JbosMotion.HeroSlideMs.toInt() + 2_000, easing = LinearEasing))
+                if (!JbosMotion.ambient) return@LaunchedEffect
+                // Paused while moving (collectLatest cancels the running zoom where it is), then on from there.
+                snapshotFlow { moving() }.collectLatest { busy ->
+                    if (busy) return@collectLatest
+                    val left = (ZOOM_TO - zoom.value) / (ZOOM_TO - 1f)
+                    zoom.animateTo(ZOOM_TO, tween((ZOOM_MS * left).toInt().coerceAtLeast(1), easing = LinearEasing))
+                }
             }
             val image = a?.backdropUrl ?: s.item.posterUrl
             Box(Modifier.fillMaxSize()) {
@@ -210,3 +220,6 @@ private fun Dots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
+
+private const val ZOOM_TO = 1.06f
+private val ZOOM_MS = JbosMotion.HeroSlideMs + 2_000

@@ -1,5 +1,9 @@
 package dev.jbos.tv.ui.home
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -251,10 +255,16 @@ fun HomeScreen(
             }
         }
 
+    // Moving around Home: the banner's slow zoom rests meanwhile (see HomeHero). Not read here,
+    // so key presses never recompose the page.
+    var moving by remember { mutableStateOf(false) }
+    val keyPresses = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    LaunchedEffect(Unit) { keyPresses.collectLatest { moving = true; delay(HERO_REST_MS); moving = false } }
     Box(
         Modifier
             .fillMaxSize()
             .undoKey(toast)
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) keyPresses.tryEmit(Unit); false }
             // Quick resume: ▶ anywhere on Home carries on with the first Continue watching item.
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
@@ -292,6 +302,7 @@ fun HomeScreen(
                         slides = heroSlides,
                         art = heroArt,
                         index = vm.heroIndex,
+                        moving = { moving },
                         onIndex = { vm.heroIndex = it; setBackdrop(heroBackdrop(heroSlides[it])) },
                         onLoad = vm::loadHeroArt,
                         onPlay = { s -> (s.item as? Movie)?.let { leave(); onPlay(vm.movieRoute(it)) } },
@@ -675,3 +686,6 @@ private fun ChannelCard(
 
 /** A stable key for one airing. */
 private val dev.jbos.data.repo.ProgrammeHit.key: String get() = "${programme.channelId}:${programme.startMs}"
+
+/** How long after the last key press the banner's zoom carries on. */
+private const val HERO_REST_MS = 1_200L

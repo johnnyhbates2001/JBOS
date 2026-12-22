@@ -71,9 +71,13 @@ android {
             // Trakt suggests staying on development for a handful of users. Empty means no Trakt.
             val traktId = localProps.getProperty("trakt.clientId", "").trim().ifEmpty { localProps.getProperty("trakt.dev.clientId", "").trim() }
             buildConfigField("String", "TRAKT_CLIENT_ID", "\"" + traktId + "\"")
-            // Shrinking (R8) is off for now: the app is sideloaded, so size matters little, and
-            // R8 needs keep-rules for Retrofit/serialization that we'd rather add deliberately later.
-            isMinifyEnabled = false
+            // R8: shrinks and optimises the code. For Compose this matters on the Stick: it strips
+            // the composition tracing checks from every UI call and inlines a great deal, and
+            // smaller code means less for Android 7 to interpret or compile. The libraries ship
+            // their own rules; JBOS's are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }

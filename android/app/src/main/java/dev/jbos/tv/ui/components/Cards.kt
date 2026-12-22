@@ -145,7 +145,7 @@ fun PosterCard(
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             ArtFallback(shown, year = year)
             if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = shown, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = photoModel(imageUrl), contentDescription = shown, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
             badges()
@@ -189,7 +189,7 @@ fun LandscapeCard(
             } else {
                 ArtFallback(shown)
                 if (imageUrl != null) {
-                    AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    AsyncImage(model = photoModel(imageUrl), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))

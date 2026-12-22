@@ -51,10 +51,14 @@ class JbosApp : Application(), SingletonImageLoader.Factory, Configuration.Provi
         }
     }
 
-    /** Coil image loader: modest memory cache, as Fire TV Sticks have 1–2 GB RAM. */
+    /**
+     * Coil image loader: modest memory cache, as Fire TV Sticks have 1–2 GB RAM, and on Android 7
+     * its bitmaps share the Java heap with everything else. Posters are RGB_565 (see photoModel),
+     * so 12% still holds about a hundred of them.
+     */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .crossfade(true)
-            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.12).build() }
             .build()
 }

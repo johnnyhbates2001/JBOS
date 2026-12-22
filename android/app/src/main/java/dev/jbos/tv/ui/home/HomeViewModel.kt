@@ -250,15 +250,19 @@ class HomeViewModel(
         viewModelScope.launch { continueWatching.first { it != null }; JbosLog.i(TAG, "Continue watching ready at ${since()} ms") }
         viewModelScope.launch { recentMoviesOrNull.first { it != null }; JbosLog.i(TAG, "Recent films ready at ${since()} ms") }
         viewModelScope.launch { ready.first { it }; JbosLog.i(TAG, "Home ready at ${since()} ms after the app started") }
-        // Once the page is up (so it never slows it down) and online.
-        // Titles saved before they had keys get them, once (database version 13).
-        viewModelScope.launch { ready.first { it }; runCatching { repo.keyTitles() } }
-        traktImport?.let { import -> viewModelScope.launch { ready.first { it }; online.first { it }; import.run(); traktRecs?.refresh() } }
         apps?.let { a -> viewModelScope.launch { _apps.value = a.list() } }
-        // Build the genre lists once Home has settled, so Live, Movies and TV Shows open quickly.
+        // Background work, once Home has been up a moment, one job at a time: on the Stick's four
+        // slow cores, several at once would take the CPU from the first moves around the page.
         viewModelScope.launch {
+            ready.first { it }
             delay(GENRE_WARM_UP_DELAY_MS)
+            // The genre lists, so Live, Movies and TV Shows open quickly.
             runCatching { repo.warmGenres() }
+            // Titles saved before they had keys get them, once (database version 13).
+            runCatching { repo.keyTitles() }
+            // Last, as it waits for a connection: what's paused on Trakt (in other apps too),
+            // and the profile's recommendations.
+            traktImport?.let { import -> online.first { it }; runCatching { import.run() }; runCatching { traktRecs?.refresh() } }
         }
         viewModelScope.launch {
             online.first { it }

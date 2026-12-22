@@ -54,6 +54,7 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import dev.jbos.data.repo.CastMember
 import dev.jbos.domain.rules.TitleDedupe
+import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.components.BlurredBackdrop
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.components.artRequest
@@ -87,7 +88,7 @@ fun DetailArt(backdropUrl: String?, posterUrl: String?, dim: Float = 0f) {
             BlurredBackdrop(posterUrl, dim = 0.35f)
             if (posterUrl != null) {
                 AsyncImage(
-                    model = posterUrl,
+                    model = photoModel(posterUrl),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 96.dp).size(width = 220.dp, height = 330.dp).clip(JbosShapes.Panel),
@@ -296,7 +297,7 @@ private fun CastCard(person: CastMember) {
 private fun BoxScope.PersonPhoto(person: CastMember) {
     Text(monogram(person.name), style = JbosType.Headline, color = JbosPalette.Secondary, modifier = Modifier.align(Alignment.Center))
     if (person.photoUrl != null) {
-        AsyncImage(model = person.photoUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+        AsyncImage(model = photoModel(person.photoUrl), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
     }
 }
 

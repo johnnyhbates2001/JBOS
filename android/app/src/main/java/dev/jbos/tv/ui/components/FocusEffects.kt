@@ -52,15 +52,19 @@ fun Modifier.jbosFocus(spec: FocusSpec, progress: Float, shape: Shape = Rectangl
 fun Modifier.sheen(progress: Float): Modifier = drawWithContent {
     drawContent()
     if (progress > 0f) {
+        // The gradient itself never changes, only the paint's alpha: Android 7's renderer caches
+        // each distinct gradient as a texture, and new colours on every frame of the focus
+        // animation would build and upload a new one each frame.
         drawRect(
             Brush.linearGradient(
                 0f to Color.Transparent,
-                0.45f to Color.White.copy(alpha = 0.16f * progress),
-                0.55f to Color.White.copy(alpha = 0.06f * progress),
+                0.45f to Color.White.copy(alpha = 0.16f),
+                0.55f to Color.White.copy(alpha = 0.06f),
                 1f to Color.Transparent,
                 start = Offset.Zero,
                 end = Offset(size.width, size.height),
             ),
+            alpha = progress,
         )
     }
 }

@@ -1,6 +1,16 @@
 package dev.jbos.tv.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -109,14 +119,20 @@ object Blur {
 }
 
 /**
- * Full-screen blurred artwork behind a screen, dimmed so text and glass on top stay readable.
- * [url] may change on every focus move: it is debounced by [JbosMotion.BackdropDebounceMs], and
- * the new image cross-fades in only once it is ready (never through an empty frame).
+ * Full-screen blurred artwork behind a screen, dimmed so text and glass on top stay readable,
+ * with an optional [tint] glow. [url] may change on every focus move: it is debounced by
+ * [JbosMotion.BackdropDebounceMs], and the new image cross-fades in only once it is ready
+ * (never through an empty frame). A null [url] keeps the image shown.
+ *
+ * Cheap to draw: the artwork, the dim and the tint are baked once into one small bitmap (off the
+ * main thread), so each frame draws the background with a single scaled image, two while it
+ * fades. On the Stick's GPU every full-screen layer costs, and it is redrawn on every frame of
+ * any animation. The window's own background paints the base colour underneath.
  */
 @Composable
-fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.55f) {
+fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.55f, tint: Color? = null) {
     val context = LocalContext.current
-    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var art by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(url) {
         delay(JbosMotion.BackdropDebounceMs)
         if (url == null) return@LaunchedEffect
@@ -127,20 +143,63 @@ fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.
             .transformations(BlurTransformation())
             .build()
         val result = SingletonImageLoader.get(context).execute(request)
-        (result as? SuccessResult)?.image?.toBitmap()?.let { image = it.asImageBitmap() }
+        (result as? SuccessResult)?.image?.toBitmap()?.let { art = it }
     }
-    Box(modifier.fillMaxSize().background(JbosPalette.Base)) {
-        Crossfade(
-            targetState = image,
-            animationSpec = tween(JbosMotion.BackdropCrossfadeMs, easing = JbosMotion.Ease),
-            label = "backdrop",
-        ) { img ->
-            if (img != null) {
-                Image(img, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+    val baked by produceState<ImageBitmap?>(null, art, dim, tint) {
+        val source = art
+        value = if (source == null && tint == null) null else withContext(Dispatchers.Default) { bakeBackdrop(source, dim, tint) }
+    }
+    var shown by remember { mutableStateOf<ImageBitmap?>(null) }
+    var previous by remember { mutableStateOf<ImageBitmap?>(null) }
+    val fade = remember { Animatable(1f) }
+    LaunchedEffect(baked) {
+        val next = baked ?: return@LaunchedEffect
+        previous = shown
+        shown = next
+        if (previous != null) {
+            fade.snapTo(0f)
+            fade.animateTo(1f, tween(JbosMotion.BackdropCrossfadeMs, easing = JbosMotion.Ease))
         }
-        Box(Modifier.fillMaxSize().background(JbosPalette.Base.copy(alpha = dim)))
+        previous = null
     }
+    Spacer(
+        modifier.fillMaxSize().drawBehind {
+            val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            if (shown == null) drawRect(JbosPalette.Base) // only until the first bake is ready
+            previous?.let { drawImage(it, dstSize = dst, filterQuality = FilterQuality.Low) }
+            shown?.let { drawImage(it, dstSize = dst, alpha = if (previous != null) fade.value else 1f, filterQuality = FilterQuality.Low) }
+        },
+    )
+}
+
+/** The base colour, [art] centre-cropped to 16:9 and dimmed by [dim], and the [tint] glow: one small bitmap. */
+private fun bakeBackdrop(art: Bitmap?, dim: Float, tint: Color?): ImageBitmap {
+    val w = BACKDROP_WIDTH
+    val h = BACKDROP_HEIGHT
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(out)
+    canvas.drawColor(JbosPalette.Base.toArgb())
+    if (art != null) {
+        // Centre-crop, as ContentScale.Crop did: posters are 2:3, the screen 16:9.
+        val scale = maxOf(w.toFloat() / art.width, h.toFloat() / art.height)
+        val cw = (w / scale).roundToInt().coerceAtMost(art.width)
+        val ch = (h / scale).roundToInt().coerceAtMost(art.height)
+        val left = (art.width - cw) / 2
+        val top = (art.height - ch) / 2
+        canvas.drawBitmap(art, android.graphics.Rect(left, top, left + cw, top + ch), android.graphics.Rect(0, 0, w, h), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        canvas.drawColor(JbosPalette.Base.copy(alpha = dim).toArgb())
+    }
+    if (tint != null) {
+        fun glow(cx: Float, cy: Float, radius: Float, alpha: Float) {
+            val paint = android.graphics.Paint().apply {
+                shader = android.graphics.RadialGradient(cx, cy, radius, tint.copy(alpha = alpha).toArgb(), android.graphics.Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        }
+        glow(w * 0.85f, 0f, w * 0.75f, 0.16f)
+        glow(0f, h.toFloat(), w * 0.5f, 0.07f)
+    }
+    return out.asImageBitmap()
 }
 
 /**
@@ -167,3 +226,16 @@ fun bottomScrim(): Brush = Brush.verticalGradient(
     0.55f to Color.Transparent,
     1f to JbosPalette.Base,
 )
+
+/**
+ * Posters, stills and photos: decoded in RGB_565, half the memory of ARGB_8888 and invisible on
+ * photographs. On Android 7 (the Fire TV Stick 4K) bitmaps live in the Java heap, so a screen of
+ * posters is the UI's biggest use of it. Not for logos, which need transparency.
+ */
+@Composable
+fun photoModel(url: String?): ImageRequest? {
+    val context = LocalContext.current
+    return remember(url) {
+        url?.let { ImageRequest.Builder(context).data(it).bitmapConfig(Bitmap.Config.RGB_565).build() }
+    }
+}

@@ -37,6 +37,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.components.ArtFallback
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
@@ -154,7 +155,7 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
                 if (!isLogo) ArtFallback(title, Modifier.fillMaxSize())
                 if (art != null) {
                     AsyncImage(
-                        model = art,
+                        model = if (isLogo) art else photoModel(art),
                         contentDescription = null,
                         contentScale = if (isLogo) ContentScale.Fit else ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().then(if (isLogo) Modifier.padding(10.dp) else Modifier),

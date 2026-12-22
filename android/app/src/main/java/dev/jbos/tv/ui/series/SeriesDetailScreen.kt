@@ -49,6 +49,7 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Episode
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.common.DetailSkeleton
 import dev.jbos.tv.ui.common.CastRow
 import dev.jbos.tv.ui.common.DetailArt
@@ -372,7 +373,7 @@ private fun EpisodeCard(
         ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             ArtFallback(name ?: episode.code)
             if (episode.imageUrl != null) {
-                AsyncImage(model = episode.imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = photoModel(episode.imageUrl), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
             if (watched) {
