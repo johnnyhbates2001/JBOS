@@ -341,7 +341,7 @@ fun SettingsScreen(
                         }
                     }
                     SettingsPanel("Things I follow") {
-                        Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport count too.")
+                        Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport add their matches (only their fixtures, not anything naming them).")
                         follows.forEach { keyword ->
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(keyword, style = JbosType.BodyStrong, modifier = Modifier.widthIn(min = 320.dp))

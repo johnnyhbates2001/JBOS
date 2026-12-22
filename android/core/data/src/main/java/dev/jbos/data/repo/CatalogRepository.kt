@@ -440,8 +440,7 @@ class CatalogRepository(
     suspend fun dueReminders(now: Long = System.currentTimeMillis()): List<ReminderAlert> {
         val manual = reminders { now }.first()
         val followed = if (settings.remindFollows.first()) {
-            val keywords = (follows().first() + followedTeamNames().first()).distinctBy { it.lowercase() }
-            comingUp(keywords, now, withinMs = Reminder.MATCH_EARLY_MS).map(Reminder::of)
+            comingUp(follows().first(), now, withinMs = Reminder.MATCH_EARLY_MS, teams = true).map(Reminder::of)
         } else emptyList()
         val all = (manual + followed).distinctBy { it.key }
         // The same event on every channel showing it; one listing knowing the kick-off tells the others.
@@ -484,10 +483,42 @@ class CatalogRepository(
      * "Coming up for you": programmes in the next [withinMs] whose title matches a followed
      * keyword, on now first, then soonest first (see [ComingUp.order]).
      */
-    suspend fun comingUp(keywords: List<String>, now: Long = System.currentTimeMillis(), withinMs: Long = COMING_UP_MS, limit: Int = 20): List<ProgrammeHit> {
-        if (keywords.isEmpty()) return emptyList()
-        val hits = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
+    suspend fun comingUp(
+        keywords: List<String>,
+        now: Long = System.currentTimeMillis(),
+        withinMs: Long = COMING_UP_MS,
+        limit: Int = 20,
+        /** Also the matches of the teams followed in Sport ([followedMatches]). */
+        teams: Boolean = false,
+    ): List<ProgrammeHit> {
+        val byKeyword = keywords.flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
+        val matches = if (teams) followedMatches(now, withinMs, limit) else emptyList()
+        if (byKeyword.isEmpty() && matches.isEmpty()) return emptyList()
+        // A match found both ways keeps its kick-off from the fixtures.
+        val hits = (matches + byKeyword).distinctBy { it.channel.id to it.programme.startMs }
         return withKickoffs(ComingUp.order(hits, now).take(limit))
+    }
+
+    /**
+     * The teams followed in Sport playing in the next [withinMs]: only programmes that are one of
+     * their fixtures (both sides named, kicking off in it), not anything with the name in it, so
+     * following England finds England's football matches, not cricket or a travel show. Nothing
+     * when the fixtures can't be had.
+     */
+    suspend fun followedMatches(now: Long = System.currentTimeMillis(), withinMs: Long = COMING_UP_MS, limit: Int = 20): List<ProgrammeHit> {
+        val lookup = fixtures ?: return emptyList()
+        val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
+        return teams.flatMap { team ->
+            val sport = Sport.ofTeamKey(team) ?: return@flatMap emptyList()
+            val list = runCatching { lookup(team) }.getOrDefault(emptyList())
+            if (list.isEmpty()) return@flatMap emptyList()
+            Sport.searchNames(team)
+                .flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
+                .mapNotNull { hit ->
+                    val p = hit.programme
+                    Matches.kickoffFromFixtures(p.title, p.startMs, p.stopMs, list, sport)?.let { hit.copy(kickoffMs = it) }
+                }
+        }.distinctBy { it.channel.id to it.programme.startMs }
     }
 
     /**

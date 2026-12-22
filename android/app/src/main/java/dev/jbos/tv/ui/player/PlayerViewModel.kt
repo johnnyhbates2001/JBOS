@@ -366,7 +366,10 @@ class PlayerViewModel(
                             viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
                             playNextEpisode()
                         }
-                        PlayerKind.LIVE, PlayerKind.CATCHUP -> Unit
+                        PlayerKind.LIVE, PlayerKind.CATCHUP -> {
+                            // A live channel never ends: the provider dropped it. Tune it again, as after an error.
+                            if (route.kind == PlayerKind.LIVE) reconnectAfterLiveEnded()
+                        }
                     }
                 }
                 else -> Unit
@@ -384,6 +387,30 @@ class PlayerViewModel(
             if (isPlaying && !traktPlaying) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.START)
             // Pausing (or the app going to the background) is a natural point to save.
             if (!isPlaying) saveResumePoint(viewModelScope)
+        }
+
+        /** The provider closed a live stream: reconnect at the live edge, a few times, then say so. */
+        private fun reconnectAfterLiveEnded() {
+            if (!online.value) return showOffline()
+            val pause = ReconnectPolicy.delayBefore(reconnectAttempts)
+            if (pause == null) {
+                _state.update { it.copy(reconnecting = false, isBuffering = false, error = PlaybackErrors.LIVE_ENDED) }
+                return
+            }
+            reconnectAttempts++
+            stableJob?.cancel()
+            JbosLog.i(TAG, "Live stream ended: reconnecting (attempt $reconnectAttempts of ${ReconnectPolicy.DELAYS_MS.size}) in $pause ms")
+            _state.update { it.copy(reconnecting = true, isBuffering = true) }
+            reconnectJob?.cancel()
+            reconnectJob = viewModelScope.launch {
+                delay(pause)
+                if (!online.value) return@launch showOffline()
+                // An ended player ignores prepare(): stop it first, so the stream is opened again, not replayed.
+                player.stop()
+                player.seekToDefaultPosition()
+                player.prepare()
+                player.play()
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
