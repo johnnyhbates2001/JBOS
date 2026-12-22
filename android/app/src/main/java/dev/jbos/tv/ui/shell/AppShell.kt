@@ -306,7 +306,8 @@ private fun Clock() {
             delay(15_000)
         }
     }
-    Text(clockTime(now), style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(start = 8.dp))
+    // One line always: in the collapsed rail some times ("03:04") are a little wider than the room.
+    Text(clockTime(now), style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 8.dp))
 }
 
 /**
