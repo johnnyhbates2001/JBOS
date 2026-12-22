@@ -570,8 +570,8 @@ fun PlayerScreen(
         PauseScreen(
             visible = pauseScreen && state.error == null,
             title = state.title,
-            timeLeft = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-                ?.let { Format.timeLeft(vm.player.currentPosition, it) },
+            remainingMs = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+                ?.let { (it - vm.player.currentPosition).coerceAtLeast(0) },
         )
         ToastHost(toast)
     }
@@ -698,9 +698,9 @@ const val PANEL_TIMEOUT_MS = 15_000L
 /** How long paused before the pause screen shows. */
 const val PAUSE_SCREEN_AFTER_MS = 5 * 60_000L
 
-/** After a while paused: the picture dims slowly behind the title, the time left and the clock. */
+/** After a while paused: the picture dims slowly behind the title, the time left (and when it would end if you carried on now) and the clock. */
 @Composable
-internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
+internal fun PauseScreen(visible: Boolean, title: String, remainingMs: Long?) {
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(1500)), exit = fadeOut(tween(200))) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(10_000) } }
@@ -714,7 +714,7 @@ internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 64.dp, vertical = 56.dp)) {
                 Text("Paused", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
                 Text(title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                timeLeft?.let { Text(it, style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
+                remainingMs?.let { Text(pauseTimeLeft(it, now), style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
                 Text("Press ▶ to continue", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 20.dp))
             }
         }
@@ -1285,3 +1285,7 @@ private fun KeyHint(label: String, key: String, filled: Boolean) {
         Text(key, style = JbosType.Meta, color = color.copy(alpha = 0.55f), maxLines = 1)
     }
 }
+
+/** "47 min left  ·  ends at 23:42": what's left, and when it would end if it carried on [now]. */
+internal fun pauseTimeLeft(remainingMs: Long, now: Long): String =
+    Format.timeLeft(0, remainingMs) + "  ·  ends at " + Format.time(now + remainingMs)

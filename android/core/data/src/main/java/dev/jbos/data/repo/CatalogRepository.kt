@@ -443,9 +443,7 @@ class CatalogRepository(
      */
     suspend fun dueReminders(now: Long = System.currentTimeMillis()): List<ReminderAlert> {
         val manual = reminders { now }.first()
-        val followed = if (settings.remindFollows.first()) {
-            comingUp(follows().first(), now, withinMs = Reminder.MATCH_EARLY_MS, teams = true).map(Reminder::of)
-        } else emptyList()
+        val followed = if (settings.remindFollows.first()) followedReminders(now) else emptyList()
         val all = (manual + followed).distinctBy { it.key }
         // The same event on every channel showing it; one listing knowing the kick-off tells the others.
         val groups = mutableListOf<MutableList<Reminder>>()
@@ -463,6 +461,21 @@ class CatalogRepository(
             val main = ordered.first()
             ReminderAlert(main, ordered.drop(1).distinctBy { it.streamId }, logoUrl = runCatching { channel(main.streamId)?.logoUrl }.getOrNull())
         }.sortedBy { it.main.alertAtMs }
+    }
+
+    // What's coming up for the keywords and teams followed, looked up every few minutes rather than
+    // at every check (several times a minute, even while something plays): each lookup searches
+    // every programme in the guide by title. It looks [FOLLOWED_REFRESH_MS] further ahead to cover
+    // the checks until the next one; [Reminder.isDueAt] picks out what's due at each.
+    private var followedCache: Triple<List<Any>, Long, List<Reminder>>? = null
+
+    private suspend fun followedReminders(now: Long): List<Reminder> {
+        val follows = follows().first()
+        val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
+        val key = listOf(accounts.currentCredentials().accountId, follows, teams)
+        followedCache?.takeIf { it.first == key && now - it.second in 0 until FOLLOWED_REFRESH_MS }?.let { return it.third }
+        return comingUp(follows, now, withinMs = Reminder.MATCH_EARLY_MS + FOLLOWED_REFRESH_MS, teams = true).map(Reminder::of)
+            .also { followedCache = Triple(key, now, it) }
     }
 
     // ---------- Home page ----------
@@ -1668,6 +1681,8 @@ class CatalogRepository(
         const val FILM_INDEX_FORMAT = 1
         /** The kept sport names' file layout. */
         const val SPORT_TITLES_FORMAT = 1
+        /** How often the followed keywords and teams are looked up in the guide for reminders. */
+        const val FOLLOWED_REFRESH_MS = 5 * 60_000L
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000

@@ -46,8 +46,8 @@ class NavigationSoundsTest {
 
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() {
-        // A time limit: this write once never finished, which hung the whole suite instead of failing.
-        runBlocking { withTimeout(10_000) { container.settingsStore.setNavigationSounds(true) } }
+        // Only when a test turned them off; a time limit: this write once never finished, which hung the whole suite instead of failing.
+        runBlocking { withTimeout(10_000) { if (!container.settingsStore.navigationSounds.first()) container.settingsStore.setNavigationSounds(true) } }
         compose.closeDatabase(container)
     }
 

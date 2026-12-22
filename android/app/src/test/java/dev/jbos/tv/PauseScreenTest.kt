@@ -31,12 +31,13 @@ class PauseScreenTest {
         compose.setContent {
             JbosTheme {
                 Box(Modifier.fillMaxSize().background(Color(0xFF335577))) {
-                    PauseScreen(visible = true, title = "Drama Series 1 · S1 E3 · The Return", timeLeft = Format.timeLeft(13 * 60_000L, 60 * 60_000L))
+                    PauseScreen(visible = true, title = "Drama Series 1 · S1 E3 · The Return", remainingMs = 47 * 60_000L)
                 }
             }
         }
         compose.awaitText("Drama Series 1 · S1 E3 · The Return")
-        compose.awaitText("47 min left")
+        compose.awaitText("47 min left", substring = true)
+        compose.awaitText("ends at ", substring = true)
         compose.awaitText("Press ▶ to continue")
         compose.awaitText(Format.time(System.currentTimeMillis()))
         compose.waitFor(1_600) { false } // let the slow fade-in finish
