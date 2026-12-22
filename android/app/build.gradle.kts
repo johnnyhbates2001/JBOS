@@ -24,6 +24,11 @@ val gitCommitCount: Int = runCatching {
 }.getOrDefault(1)
 
 android {
+    lint {
+        // AndroidX's LiveData check crashes lint on this Kotlin version (IncompatibleClassChangeError
+        // in NonNullableMutableLiveDataDetector). JBOS has no LiveData, so the check has nothing to do.
+        disable += "NullSafeMutableLiveData"
+    }
     namespace = "dev.jbos.tv"
     compileSdk = 35
 
