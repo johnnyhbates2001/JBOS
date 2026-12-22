@@ -160,6 +160,9 @@ fun LightSurface(
 private fun Modifier.innerBorder(stroke: BorderStroke, shape: Shape): Modifier = drawWithContent {
     drawContent()
     val w = stroke.width.toPx()
+    // Insetting a box narrower than the stroke gives a negative size, which crashes drawing
+    // (seen while a panel's buttons were first laid out at no width).
+    if (size.width <= w || size.height <= w) return@drawWithContent
     inset(w / 2f) {
         drawOutline(shape.createOutline(size, layoutDirection, this), stroke.brush, style = Stroke(w))
     }
