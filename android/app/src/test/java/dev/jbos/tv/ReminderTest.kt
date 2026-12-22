@@ -71,17 +71,21 @@ class ReminderTest {
         assertTrue(repo.reminders().first().isEmpty())
     }
 
-    @Test fun followedKeywordsAndTeams_popUpToo_unlessTurnedOff() = runBlocking {
+    @Test fun followedKeywords_popUpToo_unlessTurnedOff_butTeamsOnlyForTheirMatches() = runBlocking {
         val start = weatherWatch().programme.startMs
         assertTrue(repo.dueReminders(now = start - 30_000).isEmpty())
-        // A team followed in Sport, by its key: its name is looked for in the guide.
+        // A team followed in Sport is not a keyword: a title merely naming it never pops up.
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "football:weather watch", true)
-        assertEquals(listOf("weather watch"), repo.followedTeamNames().first())
+        assertTrue(repo.dueReminders(now = start - 30_000).isEmpty())
+        container.settingsStore.setSportTeam(TEST_CREDS.accountId, "football:weather watch", false)
+        // A followed keyword does.
+        repo.setFollowing("weather", true)
         assertEquals("Weather Watch", repo.dueReminders(now = start - 30_000).single().main.title)
 
         container.settingsStore.setRemindFollows(false)
         assertTrue(repo.dueReminders(now = start - 30_000).isEmpty())
-        container.settingsStore.setSportTeam(TEST_CREDS.accountId, "football:weather watch", false)
+        container.settingsStore.setRemindFollows(true)
+        repo.setFollowing("weather", false)
     }
 
     @Test fun reminderLines_roundTrip() {
@@ -105,7 +109,8 @@ class ReminderTest {
         }
         compose.awaitText("Late Kick-off", 15_000)
         assertTrue(compose.waitFor(5_000) { watchFocused() })
-        compose.awaitText("News 2  ·  ", 1_000, substring = true)
+        compose.awaitText("STARTS IN 1 MIN", 1_000, substring = true)
+        compose.awaitText("News 2", 1_000)
         // Shown once: the reminder is used up.
         assertTrue(runBlocking { repo.reminders().first() }.isEmpty())
         compose.onNode(hasText("Watch")).performSemanticsAction(SemanticsActions.OnClick)
@@ -144,10 +149,43 @@ class ReminderTest {
         }
         // Watch is focused, so OK watches. (Keys go to the activity, not the dialog, in tests.)
         assertTrue(compose.waitFor(3_000) { watchFocused() })
-        compose.awaitText("KICK-OFF AT", substring = true)
-        compose.awaitText("Also on")
+        compose.awaitText("KICK-OFF IN 5 MIN", substring = true)
+        compose.awaitText("ALSO ON")
         compose.awaitText("Sport 2 HD")
         compose.awaitText("Not now")
+    }
+
+    @Test fun popUpOverSomethingPlaying_isABanner() {
+        val now = System.currentTimeMillis()
+        compose.setContent {
+            JbosTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    ReminderPopup(
+                        ReminderAlert(
+                            Reminder(1, now - 25 * MIN, now + 105 * MIN, null, "Sport 1", "Made-up United v Example City", kickoffMs = now + 5 * MIN),
+                            listOf(Reminder(2, now, now + 2 * 60 * MIN, null, "Sport 2 HD", "Made-up United v Example City")),
+                        ),
+                        onWatch = {}, onDismiss = {}, compact = true,
+                    )
+                }
+            }
+        }
+        // Watch, focused; Back carries on watching. No card of buttons over the picture.
+        assertTrue(compose.waitFor(3_000) { watchFocused() })
+        compose.awaitText("KICK-OFF IN 5 MIN", substring = true)
+        compose.awaitText("also on 1 more", substring = true)
+        compose.awaitText("Back to carry on", substring = true)
+        assertTrue(compose.onAllNodes(hasText("Not now")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun popUpSaysWhen() {
+        val start = 1_000_000_000_000L
+        val r = Reminder(1, start, start + 60 * MIN, null, "Sport 1", "A match")
+        assertTrue(dev.jbos.tv.ui.nav.reminderWhen(r, start - 4 * MIN - 1).startsWith("STARTS IN 5 MIN"))
+        assertTrue(dev.jbos.tv.ui.nav.reminderWhen(r, start - 30_000).startsWith("STARTS IN 1 MIN"))
+        assertTrue(dev.jbos.tv.ui.nav.reminderWhen(r, start + 10_000).startsWith("STARTING NOW"))
+        assertTrue(dev.jbos.tv.ui.nav.reminderWhen(r, start + 3 * MIN).startsWith("STARTED AT"))
+        assertTrue(dev.jbos.tv.ui.nav.reminderWhen(r.copy(kickoffMs = start + 30 * MIN), start + 26 * MIN).startsWith("KICK-OFF IN 4 MIN"))
     }
 
     /** A made-up match on News 1 and News 2, coverage from [start1] and [start2], kick-off at [kickoff]. */
@@ -166,6 +204,9 @@ class ReminderTest {
         val kickoff = now + 90 * MIN
         val clock = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(kickoff))
         seedMatch(start1 = now + 60 * MIN, start2 = now + 80 * MIN, kickoff = kickoff - kickoff % 60_000, description = "Made-up United host Example City. Kick-off $clock.")
+        // Found by a followed keyword (with no fixtures, the followed team alone finds nothing).
+        assertTrue(repo.dueReminders(now = kickoff - 4 * MIN).isEmpty())
+        repo.setFollowing("example city", true)
         val k = kickoff - kickoff % 60_000
         // Not when the coverage starts on either channel…
         assertTrue(repo.dueReminders(now = now + 60 * MIN).isEmpty())
@@ -174,6 +215,7 @@ class ReminderTest {
         val alert = repo.dueReminders(now = k - 4 * MIN).single()
         assertEquals(k, alert.main.kickoffMs)
         assertEquals(setOf(1001L, 1002L), (listOf(alert.main) + alert.others).map { it.streamId }.toSet())
+        repo.setFollowing("example city", false)
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
     }
 
@@ -189,6 +231,9 @@ class ReminderTest {
         val alert = repo.dueReminders(now = kickoff - 3 * MIN).single()
         assertEquals(1002L, alert.main.streamId) // the favourite
         assertEquals(listOf(1001L), alert.others.map { it.streamId })
+        // Only the fixture: not a programme that merely names the team.
+        container.database.epgDao().insertAll(listOf(EpgProgrammeEntity(accountId = TEST_CREDS.accountId, channelId = "news1.uk", startEpochMs = kickoff + 130 * MIN, stopEpochMs = kickoff + 190 * MIN, title = "Made-up United: The Season So Far", description = null)))
+        assertEquals(setOf("Live: Made-up United v Example City", "Made-up Utd vs Example City"), repo.comingUp(emptyList(), now = now, teams = true).map { it.programme.title }.toSet())
         repo.fixtures = null
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
     }

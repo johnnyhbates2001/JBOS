@@ -13,6 +13,12 @@ data class PlayerError(val title: String, val message: String)
  * every error ends up here and is shown with Retry / Back.
  */
 object PlaybackErrors {
+    /** A live channel the provider kept closing, even after reconnecting. */
+    val LIVE_ENDED = PlayerError(
+        "The channel stopped",
+        "The provider stopped sending this channel and it didn't come back. Retry, or pick another channel.",
+    )
+
     /** Shown instead of the provider's error while there is no internet connection. */
     val OFFLINE = PlayerError(
         "No internet connection",

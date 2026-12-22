@@ -1,13 +1,18 @@
 package dev.jbos.tv.ui.nav
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,13 +20,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,32 +39,32 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.tv.material3.Text
+import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.Reminder
 import dev.jbos.data.repo.ReminderAlert
-import androidx.compose.foundation.layout.FlowRow
 import dev.jbos.tv.di.AppContainer
+import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
-import dev.jbos.data.log.JbosLog
 import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosType
-import dev.jbos.tv.ui.common.Format
 import kotlinx.coroutines.delay
 
 /**
  * Pops up programmes as they start, and matches a few minutes before kick-off: reminders set by
  * hand, and (Settings → Home page) ones matching what you follow. One pop-up an event, however
  * many channels show it. Watch tunes the channel; Back or Not now closes it. Each shows once.
- * [watching]: the live channel playing now, which never pops up for itself.
+ * [watching]: the live channel playing now, which never pops up for itself. [playing]: something
+ * is on full screen, so it is a small banner that soon goes, not a card.
  */
 @Composable
-fun ReminderHost(container: AppContainer, watching: Long?, onWatch: (Reminder) -> Unit) {
+fun ReminderHost(container: AppContainer, watching: Long?, playing: Boolean, onWatch: (Reminder) -> Unit) {
     var showing by remember { mutableStateOf<ReminderAlert?>(null) }
     val shown = remember { HashSet<String>() }
-    val currentlyWatching by androidx.compose.runtime.rememberUpdatedState(watching)
+    val currentlyWatching by rememberUpdatedState(watching)
     LaunchedEffect(Unit) {
         delay(FIRST_CHECK_MS) // let the app settle first
         while (true) {
@@ -75,12 +84,13 @@ fun ReminderHost(container: AppContainer, watching: Long?, onWatch: (Reminder) -
         }
     }
     showing?.let { alert ->
-        LaunchedEffect(alert) {
-            delay(SHOW_FOR_MS)
+        LaunchedEffect(alert, playing) {
+            delay(if (playing) BANNER_FOR_MS else SHOW_FOR_MS)
             if (showing == alert) showing = null
         }
         ReminderPopup(
             alert,
+            compact = playing,
             onWatch = { channel -> showing = null; onWatch(channel) },
             onDismiss = { showing = null },
         )
@@ -88,69 +98,135 @@ fun ReminderHost(container: AppContainer, watching: Long?, onWatch: (Reminder) -
 }
 
 /**
- * "Kick-off at 16:30" (or "Starting at 20:00"): the event, its channel and time, with Watch
- * (focused), the other channels showing it, and Not now.
+ * The event, its channel and when, with Watch focused. [compact]: a slim banner over whatever is
+ * playing (Watch, or Back to carry on), gone in [BANNER_FOR_MS]; otherwise a card with Not now
+ * and the other channels showing it.
  */
 @Composable
-fun ReminderPopup(alert: ReminderAlert, onWatch: (Reminder) -> Unit, onDismiss: () -> Unit) {
-    val reminder = alert.main
+fun ReminderPopup(alert: ReminderAlert, onWatch: (Reminder) -> Unit, onDismiss: () -> Unit, compact: Boolean = false) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // No dimming: it sits in a corner over whatever is on.
         (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
         val watch = remember { FocusRequester() }
-        Box(Modifier.fillMaxSize().padding(top = 40.dp, end = 48.dp), contentAlignment = Alignment.TopEnd) {
-            Column(
-                Modifier
-                    .width(500.dp)
-                    .background(JbosPalette.Panel.copy(alpha = 0.96f), JbosShapes.Panel)
-                    .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
-                    .padding(22.dp),
-            ) {
-                val now = System.currentTimeMillis()
-                val kickoff = reminder.kickoffMs
-                Text(
-                    when {
-                        kickoff != null && kickoff > now -> "KICK-OFF AT ${Format.time(kickoff)}"
-                        kickoff != null -> "KICKED OFF AT ${Format.time(kickoff)}"
-                        reminder.startMs > now -> "STARTING AT ${Format.time(reminder.startMs)}"
-                        else -> "STARTED AT ${Format.time(reminder.startMs)}"
-                    },
-                    style = JbosType.Meta.copy(letterSpacing = 0.12.em),
-                    color = JbosPalette.Accent,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(reminder.title, style = JbosType.Headline, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChannelLogo(reminder.channelName, alert.logoUrl, Modifier.size(width = 40.dp, height = 24.dp))
-                    Text(
-                        "${reminder.channelName}  ·  ${Format.timeRange(reminder.startMs, reminder.stopMs)}",
-                        style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+        // "In 4 min" stays right while it's up.
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { delay(CLOCK_TICK_MS); now = System.currentTimeMillis() } }
+        Box(Modifier.fillMaxSize().padding(top = 36.dp, end = 48.dp), contentAlignment = Alignment.TopEnd) {
+            if (compact) ReminderBanner(alert, now, watch, onWatch) else ReminderCard(alert, now, watch, onWatch, onDismiss)
+        }
+        InitialFocus(watch)
+    }
+}
+
+@Composable
+private fun ReminderCard(alert: ReminderAlert, now: Long, watch: FocusRequester, onWatch: (Reminder) -> Unit, onDismiss: () -> Unit) {
+    val reminder = alert.main
+    Column(
+        Modifier
+            .width(440.dp)
+            .clip(JbosShapes.Panel)
+            .background(Brush.verticalGradient(listOf(JbosPalette.PanelHigh, JbosPalette.Panel)), JbosShapes.Panel)
+            .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel),
+    ) {
+        // A strip of the accent colour across the top: it's a reminder, not an error or a menu.
+        Box(Modifier.fillMaxWidth().height(4.dp).background(JbosPalette.Accent))
+        Column(Modifier.padding(start = 26.dp, end = 26.dp, top = 20.dp, bottom = 24.dp)) {
+            Eyebrow(reminderWhen(reminder, now))
+            Spacer(Modifier.height(12.dp))
+            Text(reminder.title, style = JbosType.Headline, color = JbosPalette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                LogoTile(reminder.channelName, alert.logoUrl, width = 76, height = 46)
+                Column {
+                    Text(reminder.channelName, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Format.timeRange(reminder.startMs, reminder.stopMs), style = JbosType.Meta, color = JbosPalette.Secondary)
                 }
-                Spacer(Modifier.height(18.dp))
+            }
+            Spacer(Modifier.height(22.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                JbosButton("Watch", onClick = { onWatch(reminder) }, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
+                JbosButton("Not now", onClick = onDismiss)
+            }
+            if (alert.others.isNotEmpty()) {
+                Box(Modifier.padding(top = 20.dp, bottom = 12.dp).fillMaxWidth().height(1.dp).background(JbosPalette.GlassStroke))
+                Text("ALSO ON", style = JbosType.Meta.copy(letterSpacing = 0.12.em), color = JbosPalette.Tertiary, modifier = Modifier.padding(bottom = 10.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    JbosButton("Watch", onClick = { onWatch(reminder) }, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
-                    JbosButton("Not now", onClick = onDismiss)
-                }
-                if (alert.others.isNotEmpty()) {
-                    Text("Also on", style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        alert.others.take(MAX_OTHERS).forEach { other ->
-                            JbosButton(other.channelName, onClick = { onWatch(other) })
-                        }
+                    alert.others.take(MAX_OTHERS).forEach { other ->
+                        JbosButton(other.channelName, onClick = { onWatch(other) })
                     }
                 }
             }
         }
-        InitialFocus(watch)
+    }
+}
+
+/** One line over the picture: logo, when and what, Watch. A bar along the bottom runs down to when it goes. */
+@Composable
+private fun ReminderBanner(alert: ReminderAlert, now: Long, watch: FocusRequester, onWatch: (Reminder) -> Unit) {
+    val reminder = alert.main
+    val left = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(BANNER_FOR_MS.toInt(), easing = LinearEasing)) }
+    Column(
+        Modifier
+            .width(640.dp)
+            .clip(JbosShapes.Panel)
+            .background(JbosPalette.Panel.copy(alpha = 0.94f), JbosShapes.Panel)
+            .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            LogoTile(reminder.channelName, alert.logoUrl, width = 64, height = 40)
+            Column(Modifier.weight(1f)) {
+                Text(reminderWhen(reminder, now), style = JbosType.Meta.copy(letterSpacing = 0.1.em), color = JbosPalette.Accent, maxLines = 1)
+                Text(reminder.title, style = JbosType.BodyStrong, color = JbosPalette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val more = if (alert.others.isEmpty()) "" else "  ·  also on ${alert.others.size} more"
+                Text("${reminder.channelName}$more  ·  Back to carry on", style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            JbosButton("Watch", onClick = { onWatch(reminder) }, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
+        }
+        Box(Modifier.fillMaxWidth(left.value).height(3.dp).background(JbosPalette.Accent))
+    }
+}
+
+@Composable
+private fun Eyebrow(text: String) {
+    Text(
+        text,
+        style = JbosType.Meta.copy(letterSpacing = 0.12.em),
+        color = JbosPalette.Accent,
+        modifier = Modifier.clip(JbosShapes.Pill).background(JbosPalette.Accent.copy(alpha = 0.14f)).padding(horizontal = 12.dp, vertical = 5.dp),
+    )
+}
+
+/** The channel's logo as the guide shows it (most are drawn for a dark background), else its initials. */
+@Composable
+private fun LogoTile(name: String, logoUrl: String?, width: Int, height: Int) {
+    ChannelLogo(name, logoUrl, Modifier.size(width.dp, height.dp))
+}
+
+/** "KICK-OFF IN 4 MIN · 16:30", "STARTING NOW · 20:00", "KICKED OFF AT 16:30". */
+internal fun reminderWhen(r: Reminder, now: Long): String {
+    val kickoff = r.kickoffMs
+    val at = kickoff ?: r.startMs
+    val clock = Format.time(at)
+    val mins = ((at - now + 59_999) / 60_000).toInt()
+    return when {
+        mins >= 1 -> (if (kickoff != null) "KICK-OFF IN " else "STARTS IN ") + "$mins MIN  ·  $clock"
+        at > now - 60_000 -> (if (kickoff != null) "KICKING OFF NOW" else "STARTING NOW") + "  ·  $clock"
+        else -> (if (kickoff != null) "KICKED OFF AT " else "STARTED AT ") + clock
     }
 }
 
 private const val TAG = "Reminders"
 private const val FIRST_CHECK_MS = 5_000L
 private const val CHECK_EVERY_MS = 20_000L
-/** Left alone, it goes after this long. */
+/** Left alone, the card goes after this long… */
 private const val SHOW_FOR_MS = 60_000L
+/** …and the banner over something playing after this. */
+private const val BANNER_FOR_MS = 15_000L
+private const val CLOCK_TICK_MS = 15_000L
 /** Other channels offered, at most. */
 private const val MAX_OTHERS = 4
