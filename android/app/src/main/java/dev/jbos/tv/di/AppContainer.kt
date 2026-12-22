@@ -126,6 +126,26 @@ class AppContainer(
             },
         )
     }
+    /** OpenSubtitles, with the owner's key; null without one. Tests set it to null, so they never reach it. */
+    var openSubtitlesClient: dev.jbos.xtream.opensubtitles.OpenSubtitlesClient? =
+        BuildConfig.OPENSUBTITLES_API_KEY.takeIf { it.isNotBlank() }?.let {
+            dev.jbos.xtream.opensubtitles.OpenSubtitlesClient(okHttpClient, it, userAgent = "JBOS v" + BuildConfig.VERSION_NAME)
+        }
+    /** The household's OpenSubtitles sign-in (encrypted). */
+    val openSubtitlesStore: dev.jbos.data.store.OpenSubtitlesStore by lazy {
+        credentialCipher?.let { dev.jbos.data.store.OpenSubtitlesStore(app, it) } ?: dev.jbos.data.store.OpenSubtitlesStore(app)
+    }
+    /** Subtitles for films and episodes whose streams have none (kept on the device once downloaded). */
+    val subtitles: dev.jbos.data.repo.SubtitleRepository by lazy {
+        val tvmaze = dev.jbos.xtream.tvmaze.TvmazeClient(okHttpClient)
+        dev.jbos.data.repo.SubtitleRepository(
+            dir = java.io.File(app.filesDir, "subtitles"),
+            client = openSubtitlesClient,
+            store = openSubtitlesStore,
+            tmdbIdOf = { t -> if (t.episode) catalogRepository.seriesTmdbId(t.seriesId) else catalogRepository.tmdbId(t.id) },
+            showImdbIdOf = { title, year -> tvmaze.findShow(title, year)?.imdb },
+        )
+    }
     val episodeGuide: dev.jbos.data.repo.EpisodeGuideRepository by lazy {
         dev.jbos.data.repo.EpisodeGuideRepository({ title, year -> episodeLookup(title, year) })
     }

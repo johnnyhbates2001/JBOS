@@ -44,6 +44,8 @@ android {
             rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
         }
         buildConfigField("String", "TMDB_API_KEY", "\"" + localProps.getProperty("tmdb.apiKey", "").trim() + "\"")
+        // The owner's OpenSubtitles API key ("opensubtitles.apiKey=…"), for subtitles a stream lacks. Empty: none.
+        buildConfigField("String", "OPENSUBTITLES_API_KEY", "\"" + localProps.getProperty("opensubtitles.apiKey", "").trim() + "\"")
     }
 
     signingConfigs {
