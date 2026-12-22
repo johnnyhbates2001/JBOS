@@ -210,7 +210,7 @@ class PlayerViewModel(
         )
         .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
         .setWakeMode(C.WAKE_MODE_NETWORK)
-        .apply { if (route.kind == PlayerKind.LIVE) setLoadControl(liveLoadControl()) }
+        .setLoadControl(if (route.kind == PlayerKind.LIVE) liveLoadControl() else vodLoadControl())
         .build()
 
     /** Episodes: the episode playing, and the series details (loaded in the background) for "next". */
@@ -1249,7 +1249,8 @@ class PlayerViewModel(
 
         /**
          * Live TV starts once 1 s is buffered (ExoPlayer's default waits for 2.5 s) and resumes
-         * after a stall at 2 s (default 5 s). Films and episodes keep the defaults (TODO 37).
+         * after a stall at 2 s (default 5 s) (TODO 37). At most [LIVE_BUFFER_BYTES] buffered (see
+         * [vodLoadControl]). Previews use it too, as their player can go on full screen.
          */
         fun liveLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -1258,7 +1259,23 @@ class PlayerViewModel(
                 /* bufferForPlaybackMs = */ 1_000,
                 /* bufferForPlaybackAfterRebufferMs = */ 2_000,
             )
+            .setTargetBufferBytes(LIVE_BUFFER_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
+
+        /**
+         * Films and episodes: the default time limits, but at most [VOD_BUFFER_BYTES] buffered.
+         * ExoPlayer's default allows 50 s of video up to 131 MB, and on Android 7 (the Fire TV
+         * Stick 4K) those bytes live in the same 192 MB Java heap as the whole UI.
+         */
+        fun vodLoadControl(): DefaultLoadControl = DefaultLoadControl.Builder()
+            .setTargetBufferBytes(VOD_BUFFER_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+
+        /** 32 MB: still 15-30 s of 1080p or 4K, 50 s of SD. */
+        const val VOD_BUFFER_BYTES = 32 * 1024 * 1024
+        const val LIVE_BUFFER_BYTES = 24 * 1024 * 1024
         /** How often "Skip intro" and the "Next episode" pop-up follow playback. */
         const val MARKER_TICK_MS = 250L
         const val MIN_INTRO_MARK_MS = 5_000L

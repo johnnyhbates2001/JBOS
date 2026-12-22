@@ -27,9 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.theme.JbosPalette
@@ -99,19 +97,16 @@ fun GuideRow(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().height(GuideRowHeight).zIndex(if (focused) 1f else 0f),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = JbosPalette.Text,
-        ),
+        shape = JbosShapes.Row,
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = Color.Transparent,
+        focusedContentColor = JbosPalette.Text,
     ) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // Channel cell: turns white when the row is focused.
@@ -119,7 +114,7 @@ fun GuideRow(
                 Modifier
                     .width(channelColumn)
                     .fillMaxHeight()
-                    .jbosFocus(JbosFocus.Row, p, JbosShapes.Row)
+                    .jbosFocus(JbosFocus.Row, p)
                     .clip(JbosShapes.Row)
                     .background(if (focused) JbosPalette.Focus else JbosPalette.GlassFill)
                     .padding(horizontal = 10.dp),
@@ -139,9 +134,10 @@ fun GuideRow(
                 if (visible.isEmpty()) {
                     ProgrammeCell("No programme information", highlighted = focused, now = false, modifier = Modifier.fillMaxSize())
                 } else {
-                    visible.forEach { prog ->
-                        val start = prog.startMs.coerceAtLeast(windowStart)
-                        val stop = prog.stopMs.coerceAtMost(windowEnd)
+                    withoutOverlaps(visible, { it.startMs }, { it.stopMs }).forEach { spot ->
+                        val prog = spot.item
+                        val start = spot.startMs.coerceAtLeast(windowStart)
+                        val stop = spot.stopMs.coerceAtMost(windowEnd)
                         val x = maxWidth * ((start - windowStart).toFloat() / GUIDE_WINDOW_MS)
                         val w = maxWidth * ((stop - start).toFloat() / GUIDE_WINDOW_MS)
                         ProgrammeCell(
@@ -183,4 +179,25 @@ private fun ProgrammeCell(title: String, highlighted: Boolean, now: Boolean, mod
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** Where a programme sits on a row: [startMs] can be later than the programme's own start. */
+data class TimelineSpot<T>(val item: T, val startMs: Long, val stopMs: Long)
+
+/**
+ * [items] placed on one row without overlaps. Guide data can list programmes that overlap (two
+ * sources, or old and new data while the guide updates), and their titles were drawn over each
+ * other: a programme starting inside an earlier one now starts where that one ends, and one
+ * wholly inside an earlier one is left out.
+ */
+fun <T> withoutOverlaps(items: List<T>, startOf: (T) -> Long, stopOf: (T) -> Long): List<TimelineSpot<T>> {
+    val out = ArrayList<TimelineSpot<T>>(items.size)
+    var end = Long.MIN_VALUE
+    for (item in items.sortedBy(startOf)) {
+        val stop = stopOf(item)
+        if (stop <= end) continue
+        out += TimelineSpot(item, maxOf(startOf(item), end), stop)
+        end = stop
+    }
+    return out
 }

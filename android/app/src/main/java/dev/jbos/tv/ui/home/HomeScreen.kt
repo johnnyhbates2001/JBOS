@@ -1,5 +1,9 @@
 package dev.jbos.tv.ui.home
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -18,7 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +47,7 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.ContinueItem
 import dev.jbos.domain.Movie
 import dev.jbos.domain.NowNext
+import dev.jbos.tv.ui.common.Isolated
 import dev.jbos.tv.ui.common.EntryFocus
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.LocalAppContainer
@@ -182,22 +188,31 @@ fun HomeScreen(
     }
     val continueSlot = HomeSlot.BuiltIn(HomeRow.CONTINUE)
     // The first is where focus lands by default: Continue watching (if shown), else the banner.
-    val keys = buildList {
-        if (continueSlot in layout.visible) addAll(rowKeys(continueSlot))
-        heroSlides.getOrNull(vm.heroIndex.coerceIn(0, (heroSlides.size - 1).coerceAtLeast(0)))?.let { s ->
+    // The banner's keys depend on the slide showing, read only in [keysNow]: the slides rotate every
+    // few seconds, and reading the index here would recompose the whole page each time.
+    val continueKeys = if (continueSlot in layout.visible) rowKeys(continueSlot) else emptyList()
+    val rowKeysAfter = layout.visible.filterNot { it == continueSlot }.flatMap { rowKeys(it) }
+    val slidesNow = rememberUpdatedState(heroSlides)
+    fun keysNow(): List<String> = buildList {
+        addAll(continueKeys)
+        val slides = slidesNow.value
+        slides.getOrNull(vm.heroIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)))?.let { s ->
             add("feature:play")
             if (s.item is Movie) add("feature:details")
         }
-        layout.visible.filterNot { it == continueSlot }.forEach { addAll(rowKeys(it)) }
+        addAll(rowKeysAfter)
     }
     if (loaded == null || !ready) return
-    if (keys.isEmpty()) {
+    if (continueKeys.isEmpty() && heroSlides.isEmpty() && rowKeysAfter.isEmpty()) {
         return MessageState(
             title = "Welcome to JBOS",
             message = "Films you start, channels you watch and your favourites will gather here. Pick Live, Movies or Series to begin.",
         )
     }
-    val current = vm.lastFocusedKey?.takeIf { it in keys } ?: keys.first()
+    // The item focus returns to. Read only inside each item (through derivedStateOf), so a focus
+    // move recomposes the two items whose flag changed, not the whole page.
+    val keysState = rememberUpdatedState(::keysNow)
+    val current = remember { derivedStateOf { keysState.value().let { keys -> vm.lastFocusedKey?.takeIf { it in keys } ?: keys.firstOrNull() } } }
     val restoreEntry = rememberEntryFocus()
     // Entering a row for the first time lands on its first card, not the geometrically nearest.
     val rowFirst = remember { mutableMapOf<String, EntryFocus>() }
@@ -213,8 +228,10 @@ fun HomeScreen(
                 onFocus()
             }
         }
-        .entryFocus(entry, active = key == current)
-        .entryFocus(restoreEntry, active = key == current)
+        .let { m ->
+            val isCurrent by remember(key) { derivedStateOf { current.value == key } }
+            m.entryFocus(entry, active = isCurrent).entryFocus(restoreEntry, active = isCurrent)
+        }
 
     val leave: () -> Unit = {
         beforeLeave()
@@ -239,7 +256,7 @@ fun HomeScreen(
     }
 
     val scroll = rememberScrollState()
-    val rowTops = remember { mutableStateMapOf<String, Int>() }
+    val rowTops = remember { mutableMapOf<String, Int>() } // read only in callbacks: no snapshot writes per layout
     // The banner and the row just below it share the first screen; later rows scroll to the top.
     val firstRow = layout.visible.firstOrNull { rowKeys(it).isNotEmpty() }?.key
     fun Modifier.homeRow(id: String): Modifier = this
@@ -251,10 +268,16 @@ fun HomeScreen(
             }
         }
 
+    // Moving around Home: the banner's slow zoom rests meanwhile (see HomeHero). Not read here,
+    // so key presses never recompose the page.
+    var moving by remember { mutableStateOf(false) }
+    val keyPresses = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    LaunchedEffect(Unit) { keyPresses.collectLatest { moving = true; delay(HERO_REST_MS); moving = false } }
     Box(
         Modifier
             .fillMaxSize()
             .undoKey(toast)
+            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) keyPresses.tryEmit(Unit); false }
             // Quick resume: ▶ anywhere on Home carries on with the first Continue watching item.
             .onPreviewKeyEvent { event ->
                 val code = event.nativeKeyEvent.keyCode
@@ -285,13 +308,15 @@ fun HomeScreen(
                     )
                 }
 
-                if (heroSlides.isNotEmpty()) {
+                // Its own recompose scope: only the banner follows the slide index as it rotates.
+                if (heroSlides.isNotEmpty()) Isolated {
                     val heroBackdrop = { s: HeroSlide -> heroArt[s.key]?.backdropUrl ?: s.item.posterUrl }
                     val currentSlide = heroSlides[vm.heroIndex.coerceIn(0, heroSlides.lastIndex)]
                     HomeHero(
                         slides = heroSlides,
                         art = heroArt,
                         index = vm.heroIndex,
+                        moving = { moving },
                         onIndex = { vm.heroIndex = it; setBackdrop(heroBackdrop(heroSlides[it])) },
                         onLoad = vm::loadHeroArt,
                         onPlay = { s -> (s.item as? Movie)?.let { leave(); onPlay(vm.movieRoute(it)) } },
@@ -675,3 +700,6 @@ private fun ChannelCard(
 
 /** A stable key for one airing. */
 private val dev.jbos.data.repo.ProgrammeHit.key: String get() = "${programme.channelId}:${programme.startMs}"
+
+/** How long after the last key press the banner's zoom carries on. */
+private const val HERO_REST_MS = 1_200L

@@ -4,7 +4,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
 object JbosShapes {
-    val Card = RoundedCornerShape(8.dp)
+    val CardRadius = 8.dp
+    val Card = RoundedCornerShape(CardRadius)
     val Row = RoundedCornerShape(9.dp)
     val Panel = RoundedCornerShape(16.dp)
     val Small = RoundedCornerShape(4.dp)

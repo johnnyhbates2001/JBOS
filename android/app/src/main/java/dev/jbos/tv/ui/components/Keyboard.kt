@@ -43,8 +43,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
@@ -137,7 +135,7 @@ fun JbosInputField(
     val keyboard = LocalKeyboard.current
     val field = remember { FocusRequester() }
     val editing = keyboard?.request?.field == field
-    Surface(
+    LightSurface(
         onClick = {
             keyboard?.open(KeyboardRequest(label, value, isPassword, kind, doneLabel, onValueChange, onDone, field))
         },
@@ -150,14 +148,11 @@ fun JbosInputField(
                 setText { onValueChange(it.text); true }
                 insertTextAtCursor { onValueChange(value + it.text); true }
             },
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (editing) JbosPalette.PanelHigh else JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Row,
+        containerColor = if (editing) JbosPalette.PanelHigh else JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(label, style = JbosType.Meta, maxLines = 1)
@@ -297,21 +292,19 @@ private fun Key(
     selected: Boolean = false,
     primary: Boolean = false,
 ) {
-    Surface(
+    LightSurface(
         onClick = onClick,
         modifier = modifier.width(width).height(KeyHeight),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Small),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = when {
-                selected -> JbosPalette.Secondary
-                primary -> JbosPalette.PanelHigh.copy(alpha = 1f)
-                else -> JbosPalette.Panel
-            },
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Small,
+        focusedScale = 1.08f,
+        containerColor = when {
+            selected -> JbosPalette.Secondary
+            primary -> JbosPalette.PanelHigh.copy(alpha = 1f)
+            else -> JbosPalette.Panel
+        },
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(label, style = JbosType.BodyStrong, maxLines = 1)

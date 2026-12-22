@@ -49,6 +49,9 @@ import coil3.compose.AsyncImage
 import dev.jbos.domain.Episode
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.PhotoOver
+import dev.jbos.tv.ui.components.captionDrop
+import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.common.DetailSkeleton
 import dev.jbos.tv.ui.common.CastRow
 import dev.jbos.tv.ui.common.DetailArt
@@ -369,11 +372,8 @@ private fun EpisodeCard(
     val heading = listOfNotNull(episode.number?.toString(), name ?: if (episode.number == null) episode.code else "Episode ${episode.number}")
         .joinToString("  ·  ")
     Column(modifier.width(EpisodeCardWidth).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-            ArtFallback(name ?: episode.code)
-            if (episode.imageUrl != null) {
-                AsyncImage(model = episode.imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f), filled = false) {
+            PhotoOver(episode.imageUrl) { ArtFallback(name ?: episode.code) }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
             if (watched) {
                 Text(
@@ -391,15 +391,15 @@ private fun EpisodeCard(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp + 4.dp * p),
+            modifier = Modifier.padding(top = 8.dp).captionDrop(p, 4.dp),
         )
         val sub = listOfNotNull(
             timeLeft ?: episode.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
             if (watched && progress == null) "Watched" else null,
         ).joinToString("  ·  ")
-        if (sub.isNotEmpty()) Text(sub, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1)
+        if (sub.isNotEmpty()) Text(sub, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, modifier = Modifier.captionDrop(p, 4.dp))
         episode.plot?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).captionDrop(p, 4.dp))
         }
     }
 }

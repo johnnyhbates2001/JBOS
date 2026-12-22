@@ -44,3 +44,10 @@ fun Modifier.entryFocus(entry: EntryFocus, active: Boolean = true): Modifier {
     }
     return this.focusRequester(entry.requester)
 }
+
+/**
+ * Runs [content] in a recompose scope of its own, so state that only it reads (such as the item
+ * with focus) recomposes it alone rather than the whole inline layout around it.
+ */
+@Composable
+fun Isolated(content: @Composable () -> Unit) = content()

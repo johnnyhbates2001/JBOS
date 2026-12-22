@@ -117,7 +117,53 @@ object CategoryGroups {
      * The tag a title carries itself ("DE - Rick and Morty", "AR-SUBS - …", "UK| …"), or null.
      * Unlike [groupOf], words are not read as languages, so "Turkish Delight" has no tag.
      */
-    fun tagOf(name: String): String? = (barPrefix.find(name) ?: dashPrefix.find(name))?.groupValues?.get(1)?.uppercase()
+    fun tagOf(name: String): String? = (barTag(name) ?: dashTag(name))?.uppercase()
+
+    // barPrefix and dashPrefix read by hand. tagOf runs on every copy of every film a list
+    // shows, and each regex call on Android goes through ICU: on the Stick the two regexes were
+    // much of the time a genre of films took to load. They must stay in step with the patterns.
+    private fun isRegexSpace(c: Char) = c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+    private fun isAsciiLetterOrDigit(c: Char) = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9'
+    private fun isUpperOrDigit(c: Char) = c in 'A'..'Z' || c in '0'..'9'
+
+    /** [barPrefix]'s tag: "UK| …", "4K | …". */
+    private fun barTag(s: String): String? {
+        val n = s.length
+        var i = 0
+        while (i < n && isRegexSpace(s[i])) i++
+        val start = i
+        if (i >= n || !isAsciiLetterOrDigit(s[i])) return null
+        i++
+        var run = 0
+        while (i < n && (isAsciiLetterOrDigit(s[i]) || s[i] == '+' || s[i] == '&' || s[i] == '-')) { i++; run++ }
+        if (run > 5) return null
+        val end = i
+        while (i < n && isRegexSpace(s[i])) i++
+        return if (i < n && s[i] == '|') s.substring(start, end) else null
+    }
+
+    /** [dashPrefix]'s tag: "EN - …", "PT/BR - …", "AR-IN-S - …". */
+    private fun dashTag(s: String): String? {
+        val n = s.length
+        var i = 0
+        while (i < n && isRegexSpace(s[i])) i++
+        val start = i
+        while (i < n && isUpperOrDigit(s[i])) i++
+        if (i - start !in 2..4) return null
+        var parts = 0
+        while (parts < 2 && i < n && (s[i] == '/' || s[i] == '-')) {
+            var j = i + 1
+            while (j < n && isUpperOrDigit(s[j])) j++
+            if (j - (i + 1) !in 1..5) break
+            i = j
+            parts++
+        }
+        val end = i
+        val spaceStart = i
+        while (i < n && isRegexSpace(s[i])) i++
+        if (i == spaceStart || i >= n || s[i] != '-') return null
+        return if (i + 1 < n && isRegexSpace(s[i + 1])) s.substring(start, end) else null
+    }
 
     /** The category's group, or null when it has no leading tag and no recognisable language. */
     fun groupOf(rawName: String): String? {

@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.profiles
 
+import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -38,8 +39,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.ProfileRepository
 import dev.jbos.domain.rules.Profile
@@ -96,19 +95,16 @@ fun ProfileChip(profile: Profile, expanded: Boolean, onClick: () -> Unit, modifi
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.height(44.dp).then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(44.dp))
-            .jbosFocus(JbosFocus.Surface, p, JbosShapes.Pill),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Pill),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+            .jbosFocus(JbosFocus.Surface, p),
+        shape = JbosShapes.Pill,
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Row(
             Modifier.fillMaxHeight().padding(horizontal = 8.dp),
@@ -176,18 +172,15 @@ private fun ProfileTile(profile: Profile, inUse: Boolean, onClick: () -> Unit, m
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, tween(JbosMotion.FocusInMs), label = "profile")
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.width(TileSize + 24.dp),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Panel),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = JbosPalette.Text,
-        ),
+        shape = JbosShapes.Panel,
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = Color.Transparent,
+        focusedContentColor = JbosPalette.Text,
     ) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 12.dp),

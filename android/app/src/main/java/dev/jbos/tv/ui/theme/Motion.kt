@@ -23,8 +23,10 @@ object JbosMotion {
     const val FocusOutMs = 160
     const val BackdropCrossfadeMs = 400
     const val RowScrollMs = 300
-    /** How long focus must rest on an item before the backdrop follows it. */
-    const val BackdropDebounceMs = 250L
+    /** How long focus must rest on an item before the backdrop follows it. Long enough that moving
+     * along a row or grid at a normal pace changes nothing: each change crossfades two full-screen
+     * images, the costliest thing the Stick draws. */
+    const val BackdropDebounceMs = 500L
 
     fun <T> focusIn(): FiniteAnimationSpec<T> = tween(FocusInMs, easing = Ease)
     fun <T> focusOut(): FiniteAnimationSpec<T> = tween(FocusOutMs, easing = Ease)

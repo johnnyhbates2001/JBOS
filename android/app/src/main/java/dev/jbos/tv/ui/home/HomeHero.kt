@@ -22,6 +22,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +36,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +86,8 @@ fun HomeHero(
     secondary: Modifier,
     modifier: Modifier = Modifier,
     height: Dp = 284.dp,
+    /** True while the viewer is moving around Home: the slow zoom pauses, so it never competes with that for the GPU. */
+    moving: () -> Boolean = { false },
 ) {
     if (slides.isEmpty()) return
     val at = index.coerceIn(0, slides.lastIndex)
@@ -93,9 +99,12 @@ fun HomeHero(
         onLoad(slide)
         if (slides.size > 1) onLoad(slides[(at + 1) % slides.size])
     }
+    // Whether any of the banner shows: scrolled away, it neither turns nor zooms. Each of those
+    // redraws the screen on every frame, and the rows the user is moving through would pay for it.
+    var onScreen by remember { mutableStateOf(true) }
     // Turn over by itself, but never under the user's focus.
-    LaunchedEffect(at, focused, slides.size) {
-        if (!JbosMotion.ambient || focused || slides.size < 2) return@LaunchedEffect
+    LaunchedEffect(at, focused, slides.size, onScreen) {
+        if (!JbosMotion.ambient || focused || !onScreen || slides.size < 2) return@LaunchedEffect
         delay(JbosMotion.HeroSlideMs)
         onIndex((at + 1) % slides.size)
     }
@@ -107,14 +116,22 @@ fun HomeHero(
             .height(height)
             .clip(JbosShapes.Panel)
             .background(JbosPalette.Panel)
-            .onFocusChanged { focused = it.hasFocus },
+            .onFocusChanged { focused = it.hasFocus }
+            // Bounds in the window are clipped by the scrolling page: empty once scrolled out of view.
+            .onGloballyPositioned { onScreen = it.boundsInWindow().height > 1f },
     ) {
         Crossfade(slide.key, Modifier.fillMaxSize(), animationSpec = tween(JbosMotion.CrossfadeMs * 2), label = "hero") { key ->
             val s = slides.firstOrNull { it.key == key } ?: return@Crossfade
             val a = art[key]
             val zoom = remember(key) { Animatable(1f) }
             LaunchedEffect(key) {
-                if (JbosMotion.ambient) zoom.animateTo(1.06f, tween(JbosMotion.HeroSlideMs.toInt() + 2_000, easing = LinearEasing))
+                if (!JbosMotion.ambient) return@LaunchedEffect
+                // Paused while moving or out of view (collectLatest cancels the running zoom where it is), then on from there.
+                snapshotFlow { moving() || !onScreen }.collectLatest { busy ->
+                    if (busy) return@collectLatest
+                    val left = (ZOOM_TO - zoom.value) / (ZOOM_TO - 1f)
+                    zoom.animateTo(ZOOM_TO, tween((ZOOM_MS * left).toInt().coerceAtLeast(1), easing = LinearEasing))
+                }
             }
             val image = a?.backdropUrl ?: s.item.posterUrl
             Box(Modifier.fillMaxSize()) {
@@ -210,3 +227,6 @@ private fun Dots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
+
+private const val ZOOM_TO = 1.06f
+private val ZOOM_MS = JbosMotion.HeroSlideMs + 2_000

@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.tv.ui.components.LightSurface
 import dev.jbos.tv.ui.common.GuideRowsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
 import dev.jbos.tv.ui.common.rememberedFocus
@@ -58,8 +59,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.data.repo.GuideState
 import dev.jbos.domain.Channel
@@ -84,6 +83,7 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.withoutOverlaps
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.LiveBadge
 import dev.jbos.tv.ui.components.ProgressLine
@@ -576,19 +576,16 @@ private fun GuideRow(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().height(RowHeight).zIndex(if (focused) 1f else 0f),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = Color.Transparent,
-            focusedContentColor = JbosPalette.Text,
-        ),
+        shape = JbosShapes.Row,
+        containerColor = Color.Transparent,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = Color.Transparent,
+        focusedContentColor = JbosPalette.Text,
     ) {
         Row(
             Modifier.fillMaxSize().alpha(if (notWorking) 0.45f else 1f),
@@ -599,7 +596,7 @@ private fun GuideRow(
                 Modifier
                     .width(NameWidth)
                     .fillMaxHeight()
-                    .jbosFocus(JbosFocus.Row, p, JbosShapes.Row)
+                    .jbosFocus(JbosFocus.Row, p)
                     .clip(JbosShapes.Row)
                     .background(if (focused || moving) JbosPalette.Focus else JbosPalette.GlassFill)
                     .padding(horizontal = 10.dp),
@@ -651,9 +648,10 @@ private fun GuideRow(
                     }
                 }
                 val now = System.currentTimeMillis()
-                for (prog in visible) {
-                    val start = maxOf(prog.startMs, windowStartMs)
-                    val end = minOf(prog.stopMs, windowEnd)
+                for (spot in withoutOverlaps(visible, { it.startMs }, { it.stopMs })) {
+                    val prog = spot.item
+                    val start = maxOf(spot.startMs, windowStartMs)
+                    val end = minOf(spot.stopMs, windowEnd)
                     val x = maxWidth * ((start - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS)
                     val w = maxWidth * ((end - start).toFloat() / GuideViewModel.WINDOW_MS)
                     val isHighlighted = highlighted != null && prog.startMs == highlighted.startMs

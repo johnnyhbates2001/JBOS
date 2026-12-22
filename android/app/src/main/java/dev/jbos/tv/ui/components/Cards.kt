@@ -18,11 +18,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.NativeKeyEvent
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.focusable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.tv.material3.LocalContentColor
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import dev.jbos.domain.rules.DisplayTitle
 import androidx.compose.ui.graphics.Color
@@ -35,11 +57,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 import coil3.compose.AsyncImagePainter
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,44 +70,119 @@ import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
 import dev.jbos.tv.ui.theme.JbosType
 
-private val noScale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.97f)
-
 /**
- * The shared card body: a clipped surface that lifts, scales, casts a shadow and shows a sheen
- * when focused. A thin white ring marks focus even on dark artwork.
+ * The shared card body: a clipped card that lifts, scales, casts a shadow and shows a sheen when
+ * focused, with a thin white ring that marks focus even on dark artwork. Select clicks it (a short
+ * press dips it), holding Select long-clicks it.
+ *
+ * Built from plain modifiers rather than tv-material's Surface, which draws every card through an
+ * offscreen layer and runs its own scale and z-order animations: in a full grid that was a render
+ * target switch per card per frame on the Stick's GPU, and a lot of composition per card.
  */
 @Composable
 internal fun ArtCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     interaction: MutableInteractionSource,
-    progress: Float,
+    progress: State<Float>,
     modifier: Modifier,
+    /** False when [content] always covers the card (a photo or its fallback): the card colour under it is then not painted. */
+    filled: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        interactionSource = interaction,
-        modifier = modifier.jbosFocus(JbosFocus.Card, progress, JbosShapes.Card),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Card),
-        scale = noScale,
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.PanelHigh,
-            contentColor = JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.PanelHigh,
-            focusedContentColor = JbosPalette.Text,
-        ),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = androidx.tv.material3.Border(
-                androidx.compose.foundation.BorderStroke(2.dp, JbosPalette.Focus),
-                shape = JbosShapes.Card,
-            ),
-        ),
+    val scope = rememberCoroutineScope()
+    val press = remember { Animatable(1f) }
+    Box(
+        modifier
+            .jbosFocus(JbosFocus.Card, progress, JbosShapes.CardRadius)
+            .selectClickable(onClick, onLongClick, interaction, onPress = { down ->
+                scope.launch { press.animateTo(if (down) PRESSED_SCALE else 1f, tween(PRESS_MS)) }
+            })
+            .graphicsLayer {
+                val s = press.value
+                scaleX = s
+                scaleY = s
+                shape = JbosShapes.Card
+                clip = true
+            }
+            .then(if (filled) Modifier.background(JbosPalette.PanelHigh) else Modifier),
+        propagateMinConstraints = true,
     ) {
-        Box(Modifier.fillMaxSize().sheen(progress)) { content() }
+        CompositionLocalProvider(LocalContentColor provides JbosPalette.Secondary) {
+            Box(Modifier.fillMaxSize().sheen(progress).focusRing(progress)) { content() }
+        }
     }
 }
+
+/** The focus ring, inside the card's edge, fading in with [progress]. */
+private fun Modifier.focusRing(progress: State<Float>): Modifier = drawWithContent {
+    drawContent()
+    val p = progress.value
+    if (p > 0f) {
+        val w = FOCUS_RING.toPx()
+        val r = JbosShapes.CardRadius.toPx() - w / 2f
+        drawRoundRect(
+            JbosPalette.Focus,
+            topLeft = Offset(w / 2f, w / 2f),
+            size = Size(size.width - w, size.height - w),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(w),
+            alpha = p.coerceAtMost(1f),
+        )
+    }
+}
+
+private const val PRESSED_SCALE = 0.97f
+private const val PRESS_MS = 90
+private val FOCUS_RING = 2.dp
+
+/**
+ * A photo ([url], cropped to fill). Until it is up, a flat panel colour, painted at draw time so
+ * nothing is composed for it; [fallback] is composed only when there is no photo to wait for (no
+ * [url], a failed load, or one still loading after [FALLBACK_AFTER_MS]). Composing a designed
+ * fallback in every card that scrolled in, to throw it away a frame later when the photo came out
+ * of memory, was most of a grid row's cost on the Stick.
+ */
+@Composable
+fun PhotoOver(url: String?, modifier: Modifier = Modifier.fillMaxSize(), contentDescription: String? = null, fallback: @Composable () -> Unit) {
+    if (url == null) { fallback(); return }
+    // Loading -> Up (from memory: no fade) or Fading (Coil fades in what it fetched) -> Up; or Failed.
+    val phase = remember(url) { mutableStateOf(PhotoPhase.Loading) }
+    LaunchedEffect(phase.value) {
+        when (phase.value) {
+            PhotoPhase.Loading -> { delay(FALLBACK_AFTER_MS); phase.value = PhotoPhase.Slow }
+            PhotoPhase.Fading -> { delay(PHOTO_FADE_MS); phase.value = PhotoPhase.Up }
+            else -> Unit
+        }
+    }
+    val p = phase.value
+    if (p == PhotoPhase.Slow || p == PhotoPhase.Failed) fallback()
+    AsyncImage(
+        model = photoModel(url),
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.drawBehind {
+            val now = phase.value
+            if (now == PhotoPhase.Loading || now == PhotoPhase.Fading) drawRect(JbosPalette.PanelHigh)
+        },
+        onState = { state ->
+            phase.value = when (state) {
+                is AsyncImagePainter.State.Success ->
+                    if (state.result.dataSource == coil3.decode.DataSource.MEMORY_CACHE) PhotoPhase.Up else PhotoPhase.Fading
+                is AsyncImagePainter.State.Error -> PhotoPhase.Failed
+                else -> if (phase.value == PhotoPhase.Slow) PhotoPhase.Slow else PhotoPhase.Loading
+            }
+        },
+    )
+}
+
+private enum class PhotoPhase { Loading, Slow, Fading, Up, Failed }
+
+/** Coil's fade-in (its default, 200 ms), with a frame or two to spare. */
+private const val PHOTO_FADE_MS = 250L
+
+/** How long a photo may keep loading before the card shows its designed fallback instead of a plain panel. */
+private const val FALLBACK_AFTER_MS = 1_500L
 
 /**
  * Drawn in the card until (or if never) the artwork loads: a gradient of the title's own colours
@@ -142,11 +239,8 @@ fun PosterCard(
     val shown = remember(title) { DisplayTitle.of(title) }
     val year = remember(title) { DisplayTitle.year(title) }
     Column(modifier.zIndex(if (focused) 1f else 0f).then(if (width != null) Modifier.width(width) else Modifier)) {
-        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
-            ArtFallback(shown, year = year)
-            if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = shown, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f), filled = false) {
+            PhotoOver(imageUrl, contentDescription = shown) { ArtFallback(shown, year = year) }
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(8.dp))
             badges()
         }
@@ -157,7 +251,7 @@ fun PosterCard(
                 color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+                modifier = Modifier.padding(top = 6.dp).captionDrop(p),
             )
         }
     }
@@ -183,14 +277,11 @@ fun LandscapeCard(
     val p = focusProgress(focused)
     val shown = remember(title, isLogo) { if (isLogo) title else DisplayTitle.of(title) }
     Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
-        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        ArtCard(onClick, onLongClick, interaction, p, Modifier.fillMaxWidth().aspectRatio(16f / 9f), filled = isLogo) {
             if (isLogo) {
                 ChannelLogo(title, imageUrl, Modifier.align(Alignment.Center).fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp))
             } else {
-                ArtFallback(shown)
-                if (imageUrl != null) {
-                    AsyncImage(model = imageUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                }
+                PhotoOver(imageUrl) { ArtFallback(shown) }
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))
@@ -201,10 +292,10 @@ fun LandscapeCard(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p),
         )
         if (subtitle != null) {
-            Text(subtitle, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = JbosType.Meta, color = JbosPalette.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.captionDrop(p))
         }
     }
 }
@@ -275,7 +366,7 @@ fun ChannelTile(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p),
         )
     }
 }
@@ -335,8 +426,9 @@ fun AppTile(
                 Image(bitmap, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-                    Text(label, style = JbosType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val tint = if (focused) JbosPalette.Text else JbosPalette.Secondary
+                    if (icon != null) Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                    Text(label, style = JbosType.Meta, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -346,7 +438,7 @@ fun AppTile(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp + 6.dp * p).height(18.dp),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p).height(18.dp),
         )
     }
 }

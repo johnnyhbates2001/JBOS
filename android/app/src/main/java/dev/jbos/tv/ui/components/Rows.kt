@@ -31,8 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.theme.JbosPalette
@@ -111,19 +109,16 @@ fun ListItem(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val p = focusProgress(focused)
-    Surface(
+    LightSurface(
         onClick = onClick,
         onLongClick = onLongClick,
         interactionSource = interaction,
-        modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p, JbosShapes.Row),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Row),
-        scale = ClickableSurfaceDefaults.scale(scale = 1f, focusedScale = 1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
-            contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        modifier = modifier.fillMaxWidth().jbosFocus(JbosFocus.Row, p),
+        shape = JbosShapes.Row,
+        containerColor = if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent,
+        contentColor = if (selected) JbosPalette.Text else JbosPalette.Secondary,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),

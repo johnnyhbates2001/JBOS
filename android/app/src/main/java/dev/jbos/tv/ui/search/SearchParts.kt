@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.search
 
+import dev.jbos.tv.ui.components.LightSurface
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +29,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import dev.jbos.data.repo.SearchResults
@@ -37,6 +36,8 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.components.PhotoOver
+import dev.jbos.tv.ui.components.photoModel
 import dev.jbos.tv.ui.components.ArtFallback
 import dev.jbos.tv.ui.theme.JbosPalette
 import dev.jbos.tv.ui.theme.JbosShapes
@@ -88,17 +89,15 @@ fun SearchKeypad(
 
 @Composable
 private fun PadKey(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = PadKey) {
-    Surface(
+    LightSurface(
         onClick = onClick,
         modifier = modifier.width(width).height(PadKey),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Small),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Small,
+        focusedScale = 1.1f,
+        containerColor = JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(label, style = JbosType.BodyStrong, maxLines = 1)
@@ -132,18 +131,16 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
         is Channel -> TopFacts(item.name, listOfNotNull("Live channel", item.number?.let { "No. $it" }), item.logoUrl, true)
         else -> return
     }
-    Surface(
+    LightSurface(
         onClick = onClick,
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth(),
-        shape = ClickableSurfaceDefaults.shape(JbosShapes.Panel),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = JbosPalette.GlassFill,
-            contentColor = JbosPalette.Text,
-            focusedContainerColor = JbosPalette.Focus,
-            focusedContentColor = JbosPalette.OnFocus,
-        ),
+        shape = JbosShapes.Panel,
+        focusedScale = 1.02f,
+        containerColor = JbosPalette.GlassFill,
+        contentColor = JbosPalette.Text,
+        focusedContainerColor = JbosPalette.Focus,
+        focusedContentColor = JbosPalette.OnFocus,
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             val artModifier = Modifier
@@ -151,13 +148,14 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
                 .aspectRatio(if (isLogo) 16f / 9f else 2f / 3f)
                 .clip(RoundedCornerShape(8.dp))
             Box(artModifier) {
-                if (!isLogo) ArtFallback(title, Modifier.fillMaxSize())
-                if (art != null) {
+                if (!isLogo) {
+                    PhotoOver(art) { ArtFallback(title, Modifier.fillMaxSize()) }
+                } else if (art != null) {
                     AsyncImage(
                         model = art,
                         contentDescription = null,
-                        contentScale = if (isLogo) ContentScale.Fit else ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().then(if (isLogo) Modifier.padding(10.dp) else Modifier),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(10.dp),
                     )
                 }
             }
