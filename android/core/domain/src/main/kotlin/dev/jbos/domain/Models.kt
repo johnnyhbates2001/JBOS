@@ -169,11 +169,13 @@ sealed interface ContinueItem {
         override val key get() = "live:${channel.id}"
     }
 
-    data class MovieItem(val movie: Movie, val resume: ResumePoint, override val updatedAtMs: Long) : ContinueItem {
+    /** [olderCopies]: other copies of the film (other languages, qualities) with an older saved place, folded into this one. */
+    data class MovieItem(val movie: Movie, val resume: ResumePoint, override val updatedAtMs: Long, val olderCopies: List<Long> = emptyList()) : ContinueItem {
         override val key get() = "movie:${movie.id}"
     }
 
-    data class SeriesItem(val series: Series, val progress: SeriesProgress, override val updatedAtMs: Long) : ContinueItem {
+    /** [olderCopies]: other copies of the show with older progress, folded into this one. */
+    data class SeriesItem(val series: Series, val progress: SeriesProgress, override val updatedAtMs: Long, val olderCopies: List<Long> = emptyList()) : ContinueItem {
         override val key get() = "series:${series.id}"
     }
 }

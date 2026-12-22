@@ -27,6 +27,7 @@ import dev.jbos.domain.rules.HomeLayout
 import dev.jbos.domain.rules.NewEpisodes
 import dev.jbos.domain.rules.CategoryFilter
 import dev.jbos.domain.rules.CategoryFormat
+import dev.jbos.domain.rules.ContinueDedupe
 import dev.jbos.domain.rules.CopyPicker
 import dev.jbos.domain.rules.Genre
 import dev.jbos.domain.rules.QualityDedupe
@@ -406,14 +407,24 @@ class CatalogRepository(
         val movies = db.playbackPositionDao().observeMovies(id, lib, limit)
         val series = combine(db.seriesDao().observeInProgress(id, lib, limit), db.seriesProgressDao().observeAll(lib)) { list, progress ->
             val byId = progress.associateBy { it.seriesId }
-            list.mapNotNull { s -> byId[s.seriesId]?.let { p -> ContinueItem.SeriesItem(s.toDomain(), p.toDomain(), p.updatedAtEpochMs) } }
+            list.mapNotNull { s ->
+                byId[s.seriesId]?.let { p -> ContinueItem.SeriesItem(s.toDomain(), p.toDomain(), p.updatedAtEpochMs) to s.titleKey.ifEmpty { TitleDedupe.key(s.name) } }
+            }
         }
         combine(lastChannel, movies, series, rules(id, ContentType.LIVE), rules(id, ContentType.MOVIE)) { live, movieRows, seriesItems, liveRules, movieRules ->
+            val titleKeys = HashMap<String, String>()
             buildList {
                 live?.let { add(it.copy(channel = it.channel.renamed(liveRules))) }
-                movieRows.forEach { add(ContinueItem.MovieItem(it.vod.toDomain().renamed(movieRules), ResumePoint(it.positionMs, it.durationMs), it.updatedAtEpochMs)) }
-                addAll(seriesItems)
-            }.sortedByDescending { it.updatedAtMs }.take(limit)
+                movieRows.forEach {
+                    val item = ContinueItem.MovieItem(it.vod.toDomain().renamed(movieRules), ResumePoint(it.positionMs, it.durationMs), it.updatedAtEpochMs)
+                    titleKeys[item.key] = it.vod.titleKey.ifEmpty { TitleDedupe.key(it.vod.name) }
+                    add(item)
+                }
+                seriesItems.forEach { (item, titleKey) -> titleKeys[item.key] = titleKey; add(item) }
+            }.sortedByDescending { it.updatedAtMs }
+                // One card a title: progress is kept per provider copy (see ContinueDedupe).
+                .let { items -> ContinueDedupe.oneEachTitle(items) { titleKeys[it.key] } }
+                .take(limit)
         }.combine(rules(id, ContentType.SERIES)) { items, seriesRules ->
             items.map { if (it is ContinueItem.SeriesItem) it.copy(series = it.series.renamed(seriesRules)) else it }
         }.flowOn(Dispatchers.Default)
@@ -463,10 +474,13 @@ class CatalogRepository(
     fun recentMovies(limit: Int = RECENT_LIMIT): Flow<List<Movie>> = perAccount(emptyList()) { id ->
         combine(db.vodStreamDao().observeRecent(id, limit * RECENT_OVERFETCH), providerCategoriesOf(id, ContentType.MOVIE), rules(id, ContentType.MOVIE)) { rows, cats, r ->
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+            val keys = storedKeys(rows.associate { it.streamId to it.titleKey })
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .filterNot { CopyPicker.isLanguageHidden(it.name, r) }
-                .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .toList()
+                // One card per title, not per language or quality copy: the copy CopyPicker
+                // would play (English first), not just the newest, whose words may be in Persian.
+                .let { CopyPicker.onePerTitle(it, r, keyOf = keys) { item -> item.posterUrl != null } }
                 .map { it.renamed(r) }
                 .take(limit).toList()
         }.flowOn(Dispatchers.Default)
@@ -530,10 +544,13 @@ class CatalogRepository(
     fun recentSeries(limit: Int = RECENT_LIMIT): Flow<List<Series>> = perAccount(emptyList()) { id ->
         combine(db.seriesDao().observeRecent(id, limit * RECENT_OVERFETCH), providerCategoriesOf(id, ContentType.SERIES), rules(id, ContentType.SERIES)) { rows, cats, r ->
             val visible = cats.filterNot { it.isVirtual }.mapTo(HashSet()) { it.id }
+            val keys = storedKeys(rows.associate { it.seriesId to it.titleKey })
             rows.asSequence().filter { it.categoryId == null || it.categoryId in visible }.map { it.toDomain() }
                 .filterNot { r.hideSeparators && SeparatorRows.isSeparator(it.name) }
-                .filterNot { CopyPicker.isLanguageHidden(it.name, r) }
-                .let { TitleDedupe.distinct(it) } // one card per title, not per language/quality copy
+                .toList()
+                // One card per title, not per language or quality copy: the copy CopyPicker
+                // would play (English first), not just the newest, whose words may be in Persian.
+                .let { CopyPicker.onePerTitle(it, r, keyOf = keys) { item -> item.posterUrl != null } }
                 .map { it.renamed(r) }
                 .take(limit).toList()
         }.flowOn(Dispatchers.Default)

@@ -287,10 +287,13 @@ class HomeViewModel(
             is ContinueItem.LiveChannel -> repo.forgetLastChannel()
             is ContinueItem.MovieItem -> {
                 library.clearPosition(item.movie.id)
+                // Copies folded into this card would come back from behind it.
+                item.olderCopies.forEach { library.clearPosition(it) }
                 trakt?.forgetProgress("movie", item.movie.name, item.movie.year, repo.tmdbId(item.movie.id))
             }
             is ContinueItem.SeriesItem -> {
                 library.clearSeriesProgress(item.series.id)
+                item.olderCopies.forEach { library.clearSeriesProgress(it) }
                 trakt?.forgetProgress("show", item.series.name, item.series.year, repo.showTmdbId(item.series.id))
             }
         }
