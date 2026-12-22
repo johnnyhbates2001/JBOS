@@ -50,6 +50,8 @@ data class PlayTarget(
     val label: String,
     val progress: Float? = null,
     val timeLeft: String? = null,
+    /** What is left of the episode when resuming, for "ends at". */
+    val remainingMs: Long? = null,
 )
 
 class SeriesDetailViewModel(
@@ -160,7 +162,7 @@ class SeriesDetailViewModel(
         val finished = progress.resumePoint.fraction >= 0.95f
         if (!finished) {
             val point = progress.resumePoint
-            return PlayTarget(current, progress.positionMs, "Resume ${current.code}", point.fraction, dev.jbos.tv.ui.common.Format.timeLeft(point.positionMs, point.durationMs))
+            return PlayTarget(current, progress.positionMs, "Resume ${current.code}", point.fraction, dev.jbos.tv.ui.common.Format.timeLeft(point.positionMs, point.durationMs), point.durationMs - point.positionMs)
         }
         val next = details.nextAfter(current) ?: return PlayTarget(current, 0, "Watch ${current.code} again")
         return PlayTarget(next, 0, "Play ${next.code}")

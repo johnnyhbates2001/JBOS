@@ -202,7 +202,8 @@ fun ArtFallback(title: String, modifier: Modifier = Modifier, year: Int? = null,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (year != null) Text(year.toString(), style = JbosType.Meta, color = JbosPalette.Secondary)
+            // Not when the title already says it ("Roma - Milan · 15 Apr 2026").
+            if (year != null && year.toString() !in title) Text(year.toString(), style = JbosType.Meta, color = JbosPalette.Secondary)
         }
     }
 }

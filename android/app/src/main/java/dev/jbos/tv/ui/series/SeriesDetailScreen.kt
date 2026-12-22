@@ -155,6 +155,9 @@ fun SeriesDetailScreen(
     }
 
     val target = details?.let { vm.playTarget(it, progress) }
+    // The clock, for "ends at": it moves on while the page is open.
+    var clock by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock = System.currentTimeMillis() } }
     InitialFocus(playFocus, key = target?.label, enabled = !moved.value && !returningToEpisode)
     if (returningToEpisode) {
         LaunchedEffect(Unit) {
@@ -229,10 +232,12 @@ fun SeriesDetailScreen(
                     )
                     dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                     // Where the user is in the show, beside the button that carries on.
-                    if (target?.progress != null) {
+                    val endsAt = target?.let { dev.jbos.tv.ui.movies.endsAt(it.episode.durationSecs, it.remainingMs, clock) }
+                    if (target?.progress != null || endsAt != null) {
                         Column(Modifier.width(150.dp).padding(start = 4.dp)) {
-                            ProgressLine(target.progress)
-                            target.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 4.dp)) }
+                            target?.progress?.let { ProgressLine(it) }
+                            target?.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 4.dp)) }
+                            endsAt?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 2.dp)) }
                         }
                     }
                 }
