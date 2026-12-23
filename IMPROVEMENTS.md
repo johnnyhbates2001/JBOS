@@ -55,6 +55,7 @@ This setup fix is not counted as a cycle.
 | 14 | Feature | Channel list over live TV | A fixed "NEXT · 20:30 Weather Watch" line for the focused channel, under the list | 2e66548 | 461/0 | 0 errors | Pending: owner watching |
 | 15 | UI polish | List rows (Settings pages, channel list, channel menus, grid header) | Second lines readable on the white focused row: no more light grey on white | f5f8885 | 461/0 | 0 errors | Pending: owner watching |
 | 16 | Bug | Watched episodes / Continue watching | Ticking the episode Continue is part-way into makes Continue offer the next one, not resume it | ed74bfe | 462/0 | 0 errors | Pending: owner watching |
+| 17 | Performance | Loading skeletons; Next episode card | Skeleton sweep and countdown bar read their animations while drawing, not composing | ae1aaf3 | 462/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -344,6 +345,25 @@ This setup fix is not counted as a cycle.
   losing "next episode"); doing the place update inside the tick's Room transaction (a Flow read inside
   `withTransaction` risks blocking; the two writes needn't be atomic).
 
+### 17. Skeletons and countdown animate in the draw phase (ae1aaf3)
+
+- **Review:** animations read during composition (performance; the pattern behind cycles 10 and 13).
+  `Modifier.skeleton()` (`JbosMotion.ambient` is on for the Stick) read its infinite sweep in the `composed`
+  block, so every placeholder block recomposed on every frame while a page loaded: a loading grid has dozens,
+  at the moment the page is busiest (first open of Movies or Series, a category change, Home). The Next episode
+  card's countdown bar was `fillMaxWidth(left)`, recomposing and relaying out the card (picture, texts, hints)
+  every frame for its countdown over a playing episode.
+- **Change:** the skeleton keeps the animation's `State` and reads `.value` inside `drawBehind`; the countdown
+  is one `Spacer` drawing its accent rectangle at `width * left.value`. Same look, redraw only.
+- **Test:** screenshot `tour_7_next_episode` checked (bar at 7 s of the countdown, clipped by the picture's
+  corner as before). Tests run with ambient motion off, so the sweep isn't drawn there; the skeleton screenshots
+  are unchanged. NextUpCardTest 2/2, UiTourTest 10/10.
+- **Build:** `assembleDebug` OK; suite 462/0; lint 0 errors.
+- **TV:** pending (owner watching). The `perf.sh` journey opens Movies and Series, where skeletons show briefly,
+  so this one should show in its frame numbers when measured.
+- **Seen for later:** the card's "Keep watching  Back" hint is cut to "Bac" (the text column is too narrow).
+- **Rejected:** dropping the sweep on the Stick (it's the only sign a slow page is still working).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -364,6 +384,7 @@ This setup fix is not counted as a cycle.
 - The next programme inside every channel row, or only the focused one (cycle 14): truncation, or rows jumping.
 - A `subtitle` parameter on ListItem, or a grey focus fill, for focused-row contrast (cycle 15).
 - Deleting a series' Continue place when its episode is ticked (cycle 16): loses "next episode".
+- Turning off the skeleton sweep on the Stick (cycle 17): it shows a slow page is still working.
 
 ## Blocked / skipped
 
@@ -380,6 +401,7 @@ This setup fix is not counted as a cycle.
 - Cycle 14 TV step: owner watching.
 - Cycle 15 TV step: owner watching.
 - Cycle 16 TV step: owner watching.
+- Cycle 17 TV step: owner watching.
 
 ## Pending measurements
 
