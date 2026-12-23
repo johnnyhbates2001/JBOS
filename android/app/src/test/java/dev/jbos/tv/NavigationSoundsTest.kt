@@ -104,4 +104,17 @@ class NavigationSoundsTest {
         off[off.fetchSemanticsNodes().size - 1].performSemanticsAction(SemanticsActions.OnClick)
         check(compose.waitFor(3_000) { runBlocking { !container.settingsStore.navigationSounds.first() } })
     }
+
+    @Test
+    fun settings_nextEpisodeCanWaitForOk() {
+        compose.showSection(container, Section.SETTINGS)
+        compose.awaitText("Playback", 5_000)
+        compose.onAllNodes(hasText("Playback"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitText("Next episode", 5_000)
+        check(runBlocking { container.settingsStore.autoplayNext.first() }) // on by default
+        compose.onNode(hasText("Waits for OK")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { !container.settingsStore.autoplayNext.first() } })
+        compose.onNode(hasText("Plays by itself")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { container.settingsStore.autoplayNext.first() } })
+    }
 }

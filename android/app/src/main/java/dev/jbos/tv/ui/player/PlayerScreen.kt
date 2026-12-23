@@ -1305,7 +1305,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
             ) {
                 Text("▶", style = JbosType.BodyStrong, color = JbosPalette.Text)
             }
-            Box(
+            if (nextUp.autoplay) Box(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
@@ -1318,7 +1318,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (nextUp.secondsLeft > 0) "NEXT EPISODE IN ${nextUp.secondsLeft}" else "NEXT EPISODE",
+                if (nextUp.autoplay && nextUp.secondsLeft > 0) "NEXT EPISODE IN ${nextUp.secondsLeft}" else "NEXT EPISODE",
                 style = JbosType.Meta.copy(letterSpacing = 0.12.em),
                 color = JbosPalette.Accent,
             )
@@ -1331,11 +1331,11 @@ internal fun NextUpCard(nextUp: NextUpUi) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 KeyHint(
-                    if (nextUp.secondsLeft > 0) "Play now" else "Starting…",
+                    if (!nextUp.autoplay || nextUp.secondsLeft > 0) "Play now" else "Starting…",
                     key = "OK",
                     filled = true,
                 )
-                KeyHint("Keep watching", key = "Back", filled = false)
+                KeyHint(if (!nextUp.autoplay && nextUp.secondsLeft == 0L) "Not now" else "Keep watching", key = "Back", filled = false)
             }
         }
     }

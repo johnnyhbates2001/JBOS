@@ -71,6 +71,7 @@ class SettingsStore private constructor(
     private val matchFrameRateKey = booleanPreferencesKey("match_frame_rate")
     private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
     private val navigationSoundsKey = booleanPreferencesKey("navigation_sounds")
+    private val autoplayNextKey = booleanPreferencesKey("autoplay_next_episode")
     private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
@@ -113,6 +114,13 @@ class SettingsStore private constructor(
 
     suspend fun setNavigationSounds(enabled: Boolean) {
         dataStore.safeEdit { it[navigationSoundsKey] = enabled }
+    }
+
+    /** Near an episode's end, the next one starts by itself after a countdown. On by default; off, it waits for OK. */
+    val autoplayNext: Flow<Boolean> = dataStore.data.map { it[autoplayNextKey] ?: true }.distinctUntilChanged()
+
+    suspend fun setAutoplayNext(enabled: Boolean) {
+        dataStore.safeEdit { it[autoplayNextKey] = enabled }
     }
 
     /** The nightly background sync of the catalog and guide. On unless turned off. */

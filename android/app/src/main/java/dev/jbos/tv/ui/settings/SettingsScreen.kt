@@ -107,6 +107,7 @@ fun SettingsScreen(
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     val homeRows by vm.homeRows.collectAsStateWithLifecycle()
     val navigationSounds by vm.navigationSounds.collectAsStateWithLifecycle()
+    val autoplayNext by vm.autoplayNext.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
@@ -542,6 +543,13 @@ fun SettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             JbosButton("On", onClick = { vm.setNavigationSounds(true) }, selected = navigationSounds)
                             JbosButton("Off", onClick = { vm.setNavigationSounds(false) }, selected = !navigationSounds)
+                        }
+                    }
+                    SettingsPanel("Next episode") {
+                        Hint("Near the end of an episode, the next one can start by itself after a short countdown, or wait for you to press OK.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            JbosButton("Plays by itself", onClick = { vm.setAutoplayNext(true) }, selected = autoplayNext)
+                            JbosButton("Waits for OK", onClick = { vm.setAutoplayNext(false) }, selected = !autoplayNext)
                         }
                     }
                     if (subtitlesVm.available) {

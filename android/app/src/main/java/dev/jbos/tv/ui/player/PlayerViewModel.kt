@@ -180,6 +180,8 @@ data class NextUpUi(
     val imageUrl: String? = null,
     val showName: String? = null,
     val countdownSecs: Long = EpisodeMarkers.COUNTDOWN_MS / 1000,
+    /** False when Settings has autoplay off: no countdown, OK plays it. */
+    val autoplay: Boolean = true,
 )
 
 /**
@@ -296,6 +298,8 @@ class PlayerViewModel(
     private var timesJob: Job? = null
     private var markers = ShowMarkers()
     private var nextUpDismissed = false
+    /** Settings → Playback → Next episode: off, the pop-up waits for OK instead of counting down. */
+    private var autoplayNext = true
 
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
@@ -367,7 +371,7 @@ class PlayerViewModel(
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
                             viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
-                            autoplayNextEpisode(fromCredits = false)
+                            if (autoplayNext) autoplayNextEpisode(fromCredits = false) else updateEpisodeMarkers()
                         }
                         PlayerKind.LIVE, PlayerKind.CATCHUP -> {
                             // A live channel never ends: the provider dropped it. Tune it again, as after an error.
@@ -541,6 +545,9 @@ class PlayerViewModel(
         }
         viewModelScope.launch {
             settings.subtitles.collect { prefs -> _state.update { it.copy(subtitlePrefs = prefs) } }
+        }
+        if (route.kind == PlayerKind.EPISODE) {
+            viewModelScope.launch { settings.autoplayNext.collect { autoplayNext = it } }
         }
         if (route.kind != PlayerKind.LIVE) {
             viewModelScope.launch {
@@ -841,15 +848,21 @@ class PlayerViewModel(
 
     private fun updateEpisodeMarkers() {
         val duration = durationOrNull()
+        val ended = player.playbackState == Player.STATE_ENDED
+        // With autoplay off, the pop-up stays up after the episode ends, waiting for OK.
         val usable = duration != null && player.currentMediaItem != null && _state.value.error == null &&
-            player.playbackState != Player.STATE_ENDED && !scrubber.isActive
+            (!ended || !autoplayNext) && !scrubber.isActive
         val position = player.currentPosition
-        val skipIntro = usable && EpisodeMarkers.showSkipIntro(markers, position)
-        val skipRecap = usable && EpisodeMarkers.showSkipRecap(markers, position)
+        val skipIntro = usable && !ended && EpisodeMarkers.showSkipIntro(markers, position)
+        val skipRecap = usable && !ended && EpisodeMarkers.showSkipRecap(markers, position)
         val nextTitle = _state.value.nextEpisodeTitle
-        val countdown = if (usable && nextTitle != null && !nextUpDismissed) EpisodeMarkers.nextUpCountdown(markers, position, duration!!) else null
-        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s) }) }
-        if (countdown == 0L && player.isPlaying) {
+        val countdown = when {
+            !usable || nextTitle == null || nextUpDismissed -> null
+            ended -> 0L
+            else -> EpisodeMarkers.nextUpCountdown(markers, position, duration!!)
+        }
+        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayNext) }) }
+        if (autoplayNext && countdown == 0L && player.isPlaying) {
             JbosLog.i(TAG, "Countdown finished: next episode")
             autoplayNextEpisode(fromCredits = true)
         }
@@ -890,6 +903,7 @@ class PlayerViewModel(
     fun dismissNextUp() {
         nextUpDismissed = true
         _state.update { it.copy(nextUp = null) }
+        if (player.playbackState == Player.STATE_ENDED) return // the episode is over: nothing to learn
         val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
         if (episodeTimes?.creditsStartMs != null) return // the credits are timed: nothing to learn
         saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))
