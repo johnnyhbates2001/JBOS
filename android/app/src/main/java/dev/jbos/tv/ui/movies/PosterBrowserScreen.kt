@@ -152,6 +152,7 @@ fun PosterBrowserScreen(
     val selectedId by vm.selectedCategoryId.collectAsStateWithLifecycle()
     val movieList by vm.items.collectAsStateWithLifecycle()
     val sortOrder by vm.sortOrder.collectAsStateWithLifecycle()
+    val hideWatched by vm.hideWatched.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     val setBackdrop = LocalBackdrop.current
 
@@ -236,6 +237,7 @@ fun PosterBrowserScreen(
                 when {
                     list == null || list.categoryId != selectedId -> Box(besidePanel) { PosterGridSkeleton(columns) }
                     list.items.isEmpty() && sport -> Box(besidePanel) { MessageState(title = "No replays here now", message = "Replays come and go as your provider adds and removes them.") }
+                    list.items.isEmpty() && list.hiddenWatched > 0 -> Box(besidePanel) { MessageState(title = "You've watched every film here", message = "Watched films are hidden: Sort → Show watched films brings them back.") }
                     list.items.isEmpty() && !forYou -> Box(besidePanel) { MessageState(title = "No $noun in this category", message = null) }
                     else -> {
                         LaunchedEffect(list) {
@@ -303,7 +305,7 @@ fun PosterBrowserScreen(
                                 onClick = { choosingSort = true },
                                 modifier = Modifier.width(IntrinsicSize.Max).focusRequester(headerFocus), // as wide as its words: the title gets the rest
                             ) {
-                                Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, maxLines = 1)
+                                Text("⇅  Sort: ${sortOrder.label}" + if (hideWatched) "  ·  unwatched" else "", style = JbosType.BodyStrong, maxLines = 1)
                             }
                             // Search this section without going back to the rail.
                             ListItem(onClick = onSearch, modifier = Modifier.width(IntrinsicSize.Max).then(if (sport) Modifier.focusRequester(headerFocus) else Modifier)) {
@@ -573,7 +575,14 @@ fun PosterBrowserScreen(
                         toast.show("Sorted by ${order.label}")
                     }
                 }
-            },
+            } + listOfNotNull(
+                // Films only: leave out the ones already seen, to find something new.
+                ChannelMenuAction(if (hideWatched) "Show watched films" else "Hide watched films") {
+                    choosingSort = false
+                    vm.setHideWatched(!hideWatched)
+                    toast.show(if (hideWatched) "Showing watched films" else "Hiding watched films")
+                }.takeIf { type == ContentType.MOVIE && !sport },
+            ),
             onDismiss = { choosingSort = false },
         )
     }

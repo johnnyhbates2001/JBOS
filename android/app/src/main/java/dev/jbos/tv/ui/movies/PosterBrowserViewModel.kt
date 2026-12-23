@@ -30,7 +30,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class PosterList(val categoryId: String, val items: List<PosterItem>)
+/** [hiddenWatched]: how many watched films were left out (Movies, with watched films hidden). */
+data class PosterList(val categoryId: String, val items: List<PosterItem>, val hiddenWatched: Int = 0)
 
 /**
  * Movies or series: categories, and the posters of the selected category. Same shape as
@@ -140,7 +141,22 @@ class PosterBrowserViewModel(
 
     /** Marks a film watched or not (from its menu). */
     fun setWatched(item: PosterItem, watched: Boolean) {
+        // With watched films hidden, one marked here stays until the category changes: focus is on it.
+        if (watched) markedHere.value = markedHere.value + item.id
         save("mark the film watched") { filmWatched.set(item.id, watched) }
+    }
+
+    /** Movies (Sort menu): films already watched are left out of the grids, to find something new. */
+    val hideWatched: StateFlow<Boolean> = (if (type == ContentType.MOVIE && !sport) repo.hideWatchedFilms() else flowOf(false))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Films marked watched in this category while it is shown: kept, though watched films are hidden. */
+    private val markedHere = MutableStateFlow<Set<Long>>(emptySet())
+
+    fun setHideWatched(hide: Boolean) {
+        lastFocusedId = null
+        scrollToTop = true
+        save("save hiding watched films") { repo.setHideWatchedFilms(hide) }
     }
 
     private val requestedCategory = MutableStateFlow<String?>(null)
@@ -162,17 +178,23 @@ class PosterBrowserViewModel(
             ?: cats.first().id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val items: StateFlow<PosterList?> = selectedCategoryId
+    private val allItems: Flow<PosterList?> = selectedCategoryId
         .debounce(150)
         .distinctUntilChanged()
         .flatMapLatest { id ->
+            markedHere.value = emptySet()
             if (id == null) flow { emit(null) }
             else flow {
                 emit(null)
                 emitAll(repo.posters(type, id).map { PosterList(id, it) })
             }
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The selected category's posters, less the watched films when those are hidden. */
+    val items: StateFlow<PosterList?> = combine(allItems, hideWatched, watchedIds, markedHere) { list, hide, watched, kept ->
+        if (list == null || !hide || watched.isEmpty()) list
+        else list.items.filter { it.id !in watched || it.id in kept }.let { shown -> list.copy(items = shown, hiddenWatched = list.items.size - shown.size) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Last item that had focus: restored after returning from the player/details, and the tab's
      * entry point when coming down from the tab bar. Compose state, so modifiers follow it. */

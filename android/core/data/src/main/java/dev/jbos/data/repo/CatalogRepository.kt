@@ -930,6 +930,12 @@ class CatalogRepository(
     suspend fun setStripPrefixes(enabled: Boolean) =
         settings.setStripPrefixes(accounts.currentCredentials().accountId, enabled)
 
+    /** Movies: whether films already watched are left out of the grids. */
+    fun hideWatchedFilms(): Flow<Boolean> = perAccount(false) { settings.hideWatchedFilms(it) }
+
+    suspend fun setHideWatchedFilms(hide: Boolean) =
+        settings.setHideWatchedFilms(accounts.currentCredentials().accountId, hide)
+
     suspend fun setCategoryHidden(type: ContentType, categoryId: String, hidden: Boolean) =
         setCategoriesHidden(type, listOf(categoryId), hidden)
 

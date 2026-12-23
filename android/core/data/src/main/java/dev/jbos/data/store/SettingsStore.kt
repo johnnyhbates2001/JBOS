@@ -391,6 +391,17 @@ class SettingsStore private constructor(
         dataStore.safeEdit { it[stripPrefixesKey(accountId)] = enabled }
     }
 
+    private fun hideWatchedFilmsKey(accountId: String) = booleanPreferencesKey("hide_watched_films:$accountId")
+
+    /** Movies: films watched (to the end, or marked) are left out of the grids. Off by default. */
+    fun hideWatchedFilms(accountId: String): Flow<Boolean> = dataStore.data.map { it[hideWatchedFilmsKey(accountId)] == true }.distinctUntilChanged()
+
+    suspend fun setHideWatchedFilms(accountId: String, hide: Boolean) {
+        dataStore.safeEdit { prefs ->
+            if (hide) prefs[hideWatchedFilmsKey(accountId)] = true else prefs.remove(hideWatchedFilmsKey(accountId))
+        }
+    }
+
     suspend fun setCategoriesHidden(accountId: String, type: ContentType, categoryIds: Collection<String>, hidden: Boolean) {
         dataStore.safeEdit { prefs ->
             val key = hiddenIdsKey(accountId, type)

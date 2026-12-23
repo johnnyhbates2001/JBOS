@@ -2,6 +2,7 @@ package dev.jbos.tv
 
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.rules.SortOrder
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +36,7 @@ class PosterSortTest {
         runBlocking {
             container.catalogRepository.setSortOrder(ContentType.MOVIE, SortOrder.POPULAR)
             container.catalogRepository.setSortOrder(ContentType.SERIES, SortOrder.POPULAR)
+            container.catalogRepository.setHideWatchedFilms(false)
         }
         compose.closeDatabase(container)
     }
@@ -76,5 +79,34 @@ class PosterSortTest {
 
         val saved = runBlocking { container.catalogRepository.catalogRules(ContentType.MOVIE).first().sortOrder }
         assertEquals(SortOrder.ADDED_NEWEST, saved)
+    }
+
+    @Test fun hideWatchedFilms_fromTheSortMenu_andBackAgain() {
+        val repo = container.catalogRepository
+        val first = runBlocking { repo.movies("10").first().first { it.name.startsWith("Action Movie 1 (") } }
+        runBlocking { container.libraryRepository.setMovieWatched(first.id, true) }
+        compose.showSection(container, Section.MOVIES)
+        compose.awaitText("Action Movie 1", 5_000)
+        compose.awaitFocusOn("Action")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Action Movie 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_UP)
+        compose.awaitFocusOn("⇅  Sort: Popular")
+
+        // The Sort menu hides the watched film; the button says so.
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.clickInMenu("Hide watched films")
+        compose.awaitText("Hiding watched films")
+        compose.awaitFocusOn("⇅  Sort: Popular  ·  unwatched")
+        assertTrue(compose.waitFor(3_000) { compose.onAllNodes(hasText("Action Movie 1")).fetchSemanticsNodes().isEmpty() })
+        assertTrue(runBlocking { repo.hideWatchedFilms().first() })
+        compose.screenshot("27b_hide_watched")
+
+        // And shows it again.
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.clickInMenu("Show watched films")
+        compose.awaitText("Showing watched films")
+        compose.awaitFocusOn("⇅  Sort: Popular")
+        compose.awaitText("Action Movie 1", 3_000)
     }
 }
