@@ -49,6 +49,7 @@ This setup fix is not counted as a cycle.
 | 8 | Small feature | Movies / Series grid | The header names the category and the poster's place in it ("Action · 5 of 340") | d37d029 | 455/0 | 0 errors | Pending: owner watching |
 | 9 | Bug (regression from 7) | For you Watchlist row | Row posters were ~61 dp (width and column count from different passes); now the grid's width, passed in | ed6fb21 | 455/0 | 0 errors | Pending: owner watching |
 | 10 | Performance | Player | Time bar and skip bar drawn with drawBehind instead of a BoxWithConstraints of boxes (no subcomposition or relayout per tick) | 92d349d | 456/0 | 0 errors | Pending: owner watching |
+| 11 | UI polish | Settings (all choice pills) | The chosen option of a choice shows a tick, so On and Off no longer look alike unless focused | 25e8c6d | 456/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -228,6 +229,22 @@ This setup fix is not counted as a cycle.
 - **Rejected:** polling the position only every second. The 500 ms tick keeps the clock text from skipping
   a second now and then, and it's cheap now the bar is drawn.
 
+### 11. Choice pills: the chosen one has a tick (25e8c6d)
+
+- **Review:** Settings and the series page (UI polish). The series page screenshots looked right. In Settings,
+  a choice's set option (`JbosButton(selected = true)`) differed from the others only by a 24 % white fill and a
+  light border: in `tour_6c_settings_playback` "On" and "Off" were hard to tell apart unless one was focused.
+  The same pill is used by 26 choices (Settings, subtitle size in the player, thumbs).
+- **Change:** a selected `JbosButton` with no icon of its own shows the existing `JbosIcons.Check` before its
+  text. It reads without relying on colour, and costs one vector icon.
+- **Test:** screenshot `tour_6c_settings_playback` checked: ticks on "On", "On" and "Plays by itself", both
+  focused and not.
+- **Build:** `assembleDebug` OK; suite 456/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Rejected:** an amber fill for the set option (amber already marks a set toggle among the player icons,
+  and colour alone is weaker than a tick); reserving tick space on every pill so widths never change (wider pills
+  everywhere for a small shift only when the choice changes).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -240,6 +257,7 @@ This setup fix is not counted as a cycle.
 - Clearing Trakt's paused entry when marking a film watched (cycle 6): Trakt does it itself.
 - The category overlay over a 7-column grid, and a fixed panel with 5 columns (cycle 7): the owner prefers the 5/7 swap.
 - A 1 s position poll in the player (cycle 10): the clock would skip seconds; the bar is cheap now.
+- An amber fill, or fixed tick space, for set choice pills (cycle 11): a tick alone is clearer and lighter.
 
 ## Blocked / skipped
 
