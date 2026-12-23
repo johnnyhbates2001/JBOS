@@ -437,7 +437,7 @@ class PlayerViewModel(
                 player.stop()
                 player.seekToDefaultPosition()
                 player.prepare()
-                player.play()
+                playUnlessHidden()
             }
         }
 
@@ -472,7 +472,7 @@ class PlayerViewModel(
                     // Live picks up at the live edge; movies and episodes where they stopped.
                     if (_state.value.isLive) player.seekToDefaultPosition()
                     player.prepare()
-                    player.play()
+                    playUnlessHidden()
                 }
                 return
             }
@@ -1235,7 +1235,7 @@ class PlayerViewModel(
                 _state.update { it.copy(isBuffering = false) }
             }
             listener.onTracksChanged(player.currentTracks) // already known: it won't fire again
-            player.play()
+            playUnlessHidden()
             measureFrameRate()
             return
         }
@@ -1255,8 +1255,42 @@ class PlayerViewModel(
             /* startPositionMs = */ startPositionMs,
         )
         player.prepare()
-        player.play()
+        playUnlessHidden()
         measureFrameRate()
+    }
+
+    // ---------- Out of sight (Home button, screensaver) ----------
+
+    /** The app is out of sight: nothing may start playing until it is back. */
+    private var hidden = false
+    /** Playing (or meant to be) when it went out of sight, or a retry wanted to start meanwhile. */
+    private var playWhenShown = false
+
+    /** Retries, reconnects and new streams start here: not behind the screensaver or the Home screen. */
+    private fun playUnlessHidden() {
+        if (hidden) {
+            JbosLog.i(TAG, "Ready to play, but out of sight: waiting until it's back")
+            player.pause()
+            playWhenShown = true
+        } else {
+            player.play()
+        }
+    }
+
+    /** The screen went out of sight: pause, remembering whether it was playing. */
+    fun onHidden() {
+        hidden = true
+        playWhenShown = player.playWhenReady
+        player.pause()
+    }
+
+    /** Back in sight: carry on if it was playing (live at the live edge). */
+    fun onShown() {
+        hidden = false
+        if (!playWhenShown) return
+        playWhenShown = false
+        if (_state.value.isLive) player.seekToDefaultPosition()
+        player.play()
     }
 
     fun retry() {
@@ -1270,7 +1304,7 @@ class PlayerViewModel(
         } else {
             if (_state.value.isLive) player.seekToDefaultPosition()
             player.prepare()
-            player.play()
+            playUnlessHidden()
         }
     }
 
