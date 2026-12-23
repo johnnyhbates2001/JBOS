@@ -24,14 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.data.repo.SearchResults
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
@@ -151,13 +149,9 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
             Box(artModifier) {
                 if (!isLogo) {
                     PhotoOver(art) { ArtFallback(title, Modifier.fillMaxSize()) }
-                } else if (art != null) {
-                    AsyncImage(
-                        model = art,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(10.dp),
-                    )
+                } else {
+                    // The logo, or the channel's initials ("N1") rather than an empty box.
+                    dev.jbos.tv.ui.components.ChannelLogo(title, art, Modifier.fillMaxSize())
                 }
             }
             Column(Modifier.padding(start = 20.dp).weight(1f)) {
