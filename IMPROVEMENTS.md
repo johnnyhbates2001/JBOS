@@ -41,6 +41,7 @@ This setup fix is not counted as a cycle.
 |---|---|---|---|---|---|---|---|
 | 1 | UI polish | Search | Film and show results show Watchlist and watched badges; hold OK opens Watchlist / Mark as watched | 178c81a | 445/0 | 0 errors | Skipped: owner watching on real JBOS |
 | 2 | Bug | Series / Trakt | Bulk "mark watched" sends one Trakt request instead of one per episode | 1dc34b8 | 446/0 | 0 errors | Skipped: owner watching |
+| 3 | Small feature | Home | See all at the end of Recently added movies / TV shows, opening that category | 441f4dd | 448/0 | 0 errors | Skipped: owner watching |
 
 ## Cycle details
 
@@ -81,12 +82,32 @@ This setup fix is not counted as a cycle.
 - **Rejected:** wrapping `toggleWatched` in try/catch as well. The Trakt call never throws, and the Room
   write is the same one used everywhere else. It isn't worth a cycle.
 
+### 3. See all on Home's Recently added rows (441f4dd)
+
+- **Order:** this cycle was due to be performance. Perf changes need the TV to measure, and the owner was
+  watching, so a small feature came first.
+- **Review:** Home rows. Pinned and For you rows end in See all (added in the UX review). The Recently added
+  rows show 20 titles and stopped there, though Movies and TV Shows have a full "Recently added"
+  category.
+- **Change:** both rows end in a See all card that opens Movies or TV Shows on Recently added, focusing its
+  newest title (the shell's `openCategory` path). That category exists only in the genre layout, so
+  new `CatalogRepository.hasRecentlyAdded()` hides the card when the user picked the provider's own
+  categories. Without that, See all would wait 5 s and land on For you.
+- **Tests:** new `HomeFocusTest.home_recentlyAddedSeeAll_opensTheCategory` (genres: D-pad to See all, OK, focus on
+  the newest film in Recently added) and `home_recentlyAdded_hasNoSeeAll_withTheProvidersCategories`.
+- **Build:** `assembleDebug` OK; suite 448/0; lint 0 errors.
+- **TV:** skipped (owner watching, about 55 min).
+- **Rejected:** a new "New" virtual category usable with the provider's categories too. It duplicates the
+  genre layout's Recently added, and it overfetches heavily (10 rows for each title shown).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
 - A try/catch around the series page's single-episode tick (cycle 2): no realistic failure.
+- A separate "New" virtual category for provider-category users (cycle 3): duplicates Recently added; heavy query.
 
 ## Blocked / skipped
 
 - Cycle 1 TV step: the owner was watching on the real JBOS.
 - Cycle 2 TV step: owner watching; and the change only affects Trakt traffic.
+- Cycle 3 TV step: owner watching. Cycle 3 took the feature slot ahead of performance for that reason.

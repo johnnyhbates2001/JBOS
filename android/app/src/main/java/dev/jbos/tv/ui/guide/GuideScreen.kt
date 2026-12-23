@@ -681,7 +681,7 @@ private fun GuideRow(
                     modifier = Modifier.size(14.dp),
                 )
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            TimelineBox(windowStartMs, GuideViewModel.WINDOW_MS, Modifier.weight(1f).fillMaxHeight()) {
                 val windowEnd = windowStartMs + GuideViewModel.WINDOW_MS
                 val visible = programmes.orEmpty().filter { it.stopMs > windowStartMs && it.startMs < windowEnd }
                 if (visible.isEmpty() && !(loading && !channel.epgChannelId.isNullOrBlank())) {
@@ -701,15 +701,11 @@ private fun GuideRow(
                     val prog = spot.item
                     val start = maxOf(spot.startMs, windowStartMs)
                     val end = minOf(spot.stopMs, windowEnd)
-                    val x = maxWidth * ((start - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS)
-                    val w = maxWidth * ((end - start).toFloat() / GuideViewModel.WINDOW_MS)
                     val isHighlighted = highlighted != null && prog.startMs == highlighted.startMs
                     val isNow = now in prog.startMs until prog.stopMs
                     Box(
                         Modifier
-                            .offset(x = x)
-                            .width(w)
-                            .fillMaxHeight()
+                            .timeSpan(start, end)
                             .padding(end = 3.dp)
                             .clip(JbosShapes.Row)
                             .background(
@@ -736,7 +732,8 @@ private fun GuideRow(
                         }
                     }
                 }
-                NowMarker(windowStartMs, now, Modifier.fillMaxHeight())
+                // The now line, when now is inside the window.
+                if (now in windowStartMs..windowEnd) Box(Modifier.timeSpan(now, now).width(2.dp).fillMaxHeight().background(JbosPalette.Live))
             }
         }
     }
