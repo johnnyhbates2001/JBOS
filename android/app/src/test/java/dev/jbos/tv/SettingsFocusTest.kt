@@ -130,8 +130,15 @@ class SettingsFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         // The first OK only asks: nothing is deleted yet.
         assertTrue(compose.waitFor(3_000) { focused("OK again to delete") })
-        compose.awaitText("Deletes Sam's favourites, Watchlist and Continue watching.")
+        compose.awaitText("Deletes everything Sam saved", substring = true)
         assertTrue(runBlocking { container.profileRepository.profiles.first() }.any { it.name == "Sam" })
+        // Leaving it disarms it: back on it, one OK only asks again.
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertTrue(compose.waitFor(3_000) { !focused("OK again to delete") })
+        compose.onNode(hasText("Delete")).performSemanticsAction(SemanticsActions.RequestFocus)
+        assertTrue(compose.waitFor(3_000) { focused("Delete") })
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(compose.waitFor(3_000) { focused("OK again to delete") })
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         assertTrue("Focus left the page", compose.waitFor(3_000) { focused("Add profile") })
     }

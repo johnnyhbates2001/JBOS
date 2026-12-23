@@ -167,6 +167,10 @@ fun SettingsScreen(
         }
     }
 
+    // Signing out of OpenSubtitles swaps its button for "Sign in…": focus goes there, not nowhere.
+    val subtitlesSignInButton = remember { FocusRequester() }
+    var refocusSubtitles by remember { mutableStateOf(false) }
+
     // Two panes: the pages on the left, the chosen page's settings on the right.
     var page by rememberSaveable { mutableStateOf(SettingsPage.ACCOUNT) }
     val pages = SettingsPage.entries.filter { it != SettingsPage.TRAKT || traktVm.available }
@@ -329,11 +333,13 @@ fun SettingsScreen(
                                                 }
                                             },
                                             selected = confirming,
+                                            // Disarmed once focus leaves it: coming back, one OK mustn't delete.
+                                            modifier = Modifier.onFocusChanged { if (!it.isFocused && confirmDeleteId == profile.id) confirmDeleteId = null },
                                         )
                                     }
                                     if (confirmDeleteId == profile.id) {
                                         Text(
-                                            "Deletes ${profile.name}'s favourites, Watchlist and Continue watching.",
+                                            "Deletes everything ${profile.name} saved: favourites, channel lists, Watchlist, Continue watching and what they've watched.",
                                             style = JbosType.Meta,
                                             color = JbosPalette.Error,
                                             modifier = Modifier.padding(start = 40.dp),
@@ -388,7 +394,7 @@ fun SettingsScreen(
                                     }
                                 },
                                 selected = disconnectArmed,
-                                modifier = Modifier.entryFocus(pageStart),
+                                modifier = Modifier.entryFocus(pageStart).onFocusChanged { if (!it.isFocused) disconnectArmed = false },
                             )
                         }
                     }
@@ -613,9 +619,14 @@ fun SettingsScreen(
                                 val user = subtitlesUser
                                 if (user != null) {
                                     Text("Signed in to OpenSubtitles as $user", style = JbosType.Body, color = JbosPalette.Secondary)
-                                    ConfirmButton("Sign out of OpenSubtitles", "OK again to sign out", onConfirm = subtitlesVm::signOut)
+                                    ConfirmButton("Sign out of OpenSubtitles", "OK again to sign out", onConfirm = { refocusSubtitles = true; subtitlesVm.signOut() })
                                 } else {
-                                    JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
+                                    JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true }, modifier = Modifier.focusRequester(subtitlesSignInButton))
+                                    if (refocusSubtitles) androidx.compose.runtime.LaunchedEffect(Unit) {
+                                        refocusSubtitles = false
+                                        androidx.compose.runtime.withFrameNanos { }
+                                        focusDirectly(subtitlesSignInButton)
+                                    }
                                 }
                                 subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
                                 Text("Language", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
@@ -735,7 +746,7 @@ private fun ConfirmButton(label: String, confirmLabel: String, onConfirm: () -> 
         if (armed) confirmLabel else label,
         onClick = { if (armed) { armed = false; onConfirm() } else armed = true },
         selected = armed,
-        modifier = modifier,
+        modifier = modifier.onFocusChanged { if (!it.isFocused) armed = false },
     )
 }
 
