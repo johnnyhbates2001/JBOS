@@ -21,7 +21,7 @@ val Inter = FontFamily(
 )
 
 /**
- * Type scale. A 1080p Fire TV is 960x540dp, so 1sp = 2px at 1080p: Meta (13sp = 26px) is the
+ * Type scale. A 1080p Fire TV is 960x540dp, so 1sp = 2px at 1080p: Meta (14sp = 28px) is the
  * smallest text anywhere. A step above Material's TV scale, for reading from the sofa.
  */
 object JbosType {
@@ -37,5 +37,5 @@ object JbosType {
     val Body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp)
     val BodyStrong = Body.copy(fontWeight = FontWeight.SemiBold)
     /** Meta lines, badges, times: the minimum size. */
-    val Meta = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp)
+    val Meta = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 19.sp)
 }

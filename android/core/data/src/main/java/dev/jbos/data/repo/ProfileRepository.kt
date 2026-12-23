@@ -106,6 +106,7 @@ class ProfileRepository(
             dao.deletePositions(libraryId)
             dao.deleteSeriesProgress(libraryId)
             dao.deleteWatched(libraryId)
+            dao.deleteWatchedMovies(libraryId)
             dao.deleteListItems(libraryId)
             dao.deleteLists(libraryId)
         }

@@ -23,6 +23,9 @@ enum class Section(val entry: RailEntry) {
 class ShellViewModel(initialSection: Section = Section.HOME) : ViewModel() {
     var selected by mutableStateOf(initialSection)
 
+    /** A category to open in Movies or Series ("See all" on a Home row), until that section has. */
+    var openCategory by mutableStateOf<String?>(null)
+
     /** Artwork behind the current section (blurred). Sections set it as focus moves. */
     var backdropUrl by mutableStateOf<String?>(null)
 

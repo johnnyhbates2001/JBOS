@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import dev.jbos.tv.ui.common.tryRequestFocus
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -68,8 +71,9 @@ import kotlinx.coroutines.delay
 /**
  * Home's banner: a few titles in turn, each with its backdrop (slowly zooming), its logo or
  * name, a line of facts, the start of its plot, and Play / Details. It moves on by itself every
- * few seconds while focus is elsewhere; with focus on it, Right from the last button and Left
- * from the first step through the titles. Dots show where you are.
+ * few seconds while focus is elsewhere; with focus on it, Right from the last button steps on
+ * through the titles (round to the first), and Left from the first goes to the rail. Dots show
+ * where you are.
  *
  * [primary] and [secondary] carry the buttons' focus modifiers from Home (restore and entry).
  */
@@ -93,6 +97,7 @@ fun HomeHero(
     val at = index.coerceIn(0, slides.lastIndex)
     val slide = slides[at]
     var focused by remember { mutableStateOf(false) }
+    val primaryFocus = remember { FocusRequester() }
 
     // This slide's art, and the next one's, so it's ready when the banner turns.
     LaunchedEffect(slide.key, slides.size) {
@@ -186,23 +191,29 @@ fun HomeHero(
                 )
             }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val previous: Modifier = Modifier.onPreviewKeyEvent { e ->
-                    if (e.key != Key.DirectionLeft || at == 0) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) onIndex(at - 1)
-                    true
-                }
+                // Right from the last button: the next title (round to the first). Left from the first
+                // button always goes on to the rail, as everywhere else on Home.
                 val next: Modifier = Modifier.onPreviewKeyEvent { e ->
                     if (e.key != Key.DirectionRight || slides.size < 2) return@onPreviewKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) onIndex((at + 1) % slides.size)
+                    if (e.type == KeyEventType.KeyDown) {
+                        val to = (at + 1) % slides.size
+                        // From Details to a show, which has no Details: onto its one button first, so focus
+                        // is never left on a button that has gone.
+                        if (isMovie && slides[to].item !is Movie) primaryFocus.tryRequestFocus()
+                        onIndex(to)
+                    }
                     true
                 }
-                if (isMovie) {
-                    JbosButton("Play", icon = JbosIcons.Play, primary = true, onClick = { onPlay(slide) }, modifier = primary.then(previous))
-                    JbosButton("Details", icon = JbosIcons.Info, onClick = { onDetails(slide) }, modifier = secondary.then(next))
-                } else {
-                    // A show opens on its page, where the smart button picks the episode.
-                    JbosButton("See episodes", icon = JbosIcons.Play, primary = true, onClick = { onDetails(slide) }, modifier = primary.then(previous).then(next))
-                }
+                // One button for both (Play, or See episodes for a show: its page picks the episode),
+                // so turning from a film to a show, or back, keeps focus on it.
+                JbosButton(
+                    if (isMovie) "Play" else "See episodes",
+                    icon = JbosIcons.Play,
+                    primary = true,
+                    onClick = { if (isMovie) onPlay(slide) else onDetails(slide) },
+                    modifier = primary.focusRequester(primaryFocus).then(if (isMovie) Modifier else next),
+                )
+                if (isMovie) JbosButton("Details", icon = JbosIcons.Info, onClick = { onDetails(slide) }, modifier = secondary.then(next))
             }
         }
 

@@ -80,8 +80,9 @@ class HomePageTest {
         assertEquals(5003L, played?.streamId)
         assertEquals(30 * 60_000L, played?.startPositionMs)
 
-        // Menu removes it from Continue watching; focus moves on, not into nowhere.
+        // Menu, then Remove, takes it off Continue watching; focus moves on, not into nowhere.
         compose.press(KeyEvent.KEYCODE_MENU)
+        compose.clickInMenu("Remove from Continue watching")
         compose.awaitText("Removed Action Movie 3 from Continue watching")
         check(compose.waitFor(3_000) { compose.onAllNodes(hasText("Continue watching")).fetchSemanticsNodes().isEmpty() })
         compose.awaitFocusOn("Action Movie 12")
@@ -96,6 +97,7 @@ class HomePageTest {
         compose.awaitText("Continue watching", 10_000)
         compose.awaitFocusOn("Action Movie 3")
         compose.press(KeyEvent.KEYCODE_MENU)
+        compose.clickInMenu("Remove from Continue watching")
         compose.awaitText("Undo")
         check(compose.waitFor(3_000) { compose.onAllNodes(hasText("Continue watching")).fetchSemanticsNodes().isEmpty() })
 

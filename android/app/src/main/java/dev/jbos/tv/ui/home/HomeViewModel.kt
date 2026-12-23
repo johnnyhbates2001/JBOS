@@ -308,6 +308,59 @@ class HomeViewModel(
         return { undo() }
     }
 
+    // ---- Hold OK on Home: the Watchlist, watched, and taking a pinned row off ----
+
+    private val movieWatchlist: StateFlow<Set<Long>> = library.favoriteIds(dev.jbos.domain.ContentType.MOVIE).stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    private val seriesWatchlist: StateFlow<Set<Long>> = library.favoriteIds(dev.jbos.domain.ContentType.SERIES).stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    private val movieToggles = dev.jbos.tv.ui.common.FavouriteToggles(viewModelScope, dev.jbos.domain.ContentType.MOVIE, library, movieWatchlist)
+    private val seriesToggles = dev.jbos.tv.ui.common.FavouriteToggles(viewModelScope, dev.jbos.domain.ContentType.SERIES, library, seriesWatchlist)
+
+    /** Whether [item] is on the Watchlist (as saved). */
+    fun onWatchlist(item: PosterItem): Boolean = item.id in (if (item is Series) seriesWatchlist else movieWatchlist).value
+
+    /** Adds [item] to the Watchlist or takes it off; returns whether it is on it now. */
+    fun toggleWatchlist(item: PosterItem): Boolean = (if (item is Series) seriesToggles else movieToggles).toggle(item.id)
+
+    /** A film in Continue watching marked watched: it leaves the row (and the Watchlist), with a tick on its poster. */
+    fun markWatched(item: ContinueItem.MovieItem) {
+        viewModelScope.launch {
+            try {
+                library.markMovieWatched(item.movie.id)
+                item.olderCopies.forEach { library.clearPosition(it) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't mark the film watched", e)
+            }
+        }
+    }
+
+    /** Takes [channel] out of Favourites (its menu in Live now). */
+    fun removeFavouriteChannel(channel: Channel) {
+        viewModelScope.launch {
+            try {
+                library.setFavorite(dev.jbos.domain.ContentType.LIVE, channel.id, false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't remove the favourite", e)
+            }
+        }
+    }
+
+    /** Takes a pinned category's row off Home. */
+    fun unpin(slot: HomeSlot.Pinned) {
+        viewModelScope.launch {
+            try {
+                repo.updateHomeLayout { it.unpin(slot.type, slot.categoryId) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                JbosLog.w(TAG, "Couldn't take the row off Home", e)
+            }
+        }
+    }
+
     private suspend fun forget(item: ContinueItem) {
         when (item) {
             is ContinueItem.LiveChannel -> repo.forgetLastChannel()

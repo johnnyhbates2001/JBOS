@@ -55,7 +55,8 @@ internal fun WatchlistRow(
     entry: EntryFocus,
     restoreEntry: EntryFocus,
     upTarget: FocusRequester,
-    leftTarget: () -> FocusRequester,
+    /** Left from the first poster: opens the categories. */
+    onLeftEdge: () -> Unit,
     downTarget: () -> FocusRequester,
     onOpen: (PosterItem) -> Unit,
     onFocused: (PosterItem) -> Unit,
@@ -108,10 +109,13 @@ internal fun WatchlistRow(
                             .focusProperties {
                                 up = upTarget
                                 down = downTarget()
-                                if (index == 0) left = leftTarget()
                                 if (index == items.lastIndex) right = FocusRequester.Cancel
                             }
                             .onPreviewKeyEvent { event ->
+                                if (!moving && index == 0 && event.key == Key.DirectionLeft) {
+                                    if (event.type == KeyEventType.KeyDown) onLeftEdge()
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (!moving) return@onPreviewKeyEvent false
                                 val down = event.type == KeyEventType.KeyDown
                                 when (event.key) {

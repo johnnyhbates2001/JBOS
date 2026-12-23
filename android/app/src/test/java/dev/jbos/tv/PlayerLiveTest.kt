@@ -3,6 +3,7 @@ package dev.jbos.tv
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
@@ -31,6 +32,11 @@ class PlayerLiveTest {
 
     @Before fun setUp() { container = seededContainer() }
     @After fun tearDown() { compose.closeDatabase(container) }
+
+    /** Presses a button in a dialog (key presses go to the screen behind it). */
+    private fun click(text: String) {
+        compose.onNode(androidx.compose.ui.test.hasText(text)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    }
 
     private fun play(streamId: Long, categoryId: String) {
         val route = PlayerRoute(PlayerKind.LIVE, streamId, categoryId, "channel")
@@ -103,14 +109,16 @@ class PlayerLiveTest {
         compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // Right shows the controls on live (OK opens the channel list)
         compose.awaitFocusOn("More info")
-        // More info · Audio · Picture · Stream info (no subtitle tracks here).
+        // More info · Audio · Add to Favourites · More (no subtitle tracks here); in More: Picture · Stream info.
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 3)
-        compose.awaitFocusOn("Stream info")
+        compose.awaitFocusOn("More")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("⛶  Picture: Fit") // the menu opens on its first entry
+        click("Stream info")
         compose.awaitText("Dropped frames")
         compose.awaitText("Hide stream info")
         compose.screenshot("17_stream_info")
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        click("Hide stream info")
         check(compose.waitFor(2_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Dropped frames")).fetchSemanticsNodes().isEmpty() })
     }
 
@@ -120,16 +128,18 @@ class PlayerLiveTest {
         compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("More info")
-        // More info · Audio · Picture · Stream info · Add to Favourites · Sleep.
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 5)
-        compose.awaitFocusOn("Sleep: off")
+        // More info · Audio · Add to Favourites · More; in More: Picture · Stream info · Sleep.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 3)
+        compose.awaitFocusOn("More")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.awaitFocusOn("Sleep: 30 min")
+        compose.awaitFocusOn("⛶  Picture: Fit")
+        click("Sleep: off")
+        compose.awaitText("Sleep: 30 min")
         compose.awaitText("Sleep timer: playback stops in 30 min")
         // The app's timer, not this player's: it carries on to the next channel opened from the guide.
         check(container.sleepTimer.state.value?.minutes == 30)
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER, times = 4) // 60, 90, 120, off
-        compose.awaitFocusOn("Sleep: off")
+        for (label in listOf("Sleep: 30 min", "Sleep: 60 min", "Sleep: 90 min", "Sleep: 120 min")) { compose.awaitText(label); click(label) }
+        compose.awaitText("Sleep: off")
         compose.awaitText("Sleep timer off")
     }
 

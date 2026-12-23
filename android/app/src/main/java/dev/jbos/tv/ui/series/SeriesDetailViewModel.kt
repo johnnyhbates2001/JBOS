@@ -110,6 +110,25 @@ class SeriesDetailViewModel(
         return nowWatched
     }
 
+    /** Ticks or unticks several episodes at once (a season, or everything up to one), here and on Trakt. */
+    fun setWatched(episodes: List<Episode>, watched: Boolean) {
+        if (episodes.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                library.setEpisodesWatched(episodes, watched)
+                val t = ratedTitle() ?: return@launch
+                for (e in episodes) {
+                    val number = e.number ?: continue
+                    trakt?.setEpisodeWatched(dev.jbos.data.repo.WatchItem.Episode(t.name, t.year, e.season, number, t.tmdbId), watched)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dev.jbos.data.log.JbosLog.w("Series", "Couldn't mark the episodes", e)
+            }
+        }
+    }
+
     /** The season whose episodes are listed; null until details arrive. */
     val selectedSeason = MutableStateFlow<Int?>(null)
 

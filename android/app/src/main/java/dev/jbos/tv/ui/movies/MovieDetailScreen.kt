@@ -86,6 +86,7 @@ fun MovieDetailScreen(
     val extras by vm.extras.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val resumePoint by vm.resumePoint.collectAsStateWithLifecycle()
+    val isWatched by vm.isWatched.collectAsStateWithLifecycle()
     // The clock, for "ends at": it moves on while the page is open.
     var clock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
     androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock = System.currentTimeMillis() } }
@@ -211,6 +212,16 @@ fun MovieDetailScreen(
                                 toast.show(if (added) "Added to your Watchlist" else "Removed from your Watchlist")
                             },
                             selected = isFavorite,
+                        )
+                        // Watched (a tick on its poster), or not: one round button, the row is full.
+                        dev.jbos.tv.ui.components.JbosIconButton(
+                            dev.jbos.tv.ui.components.JbosIcons.Check,
+                            if (isWatched) "Watched (OK to unmark)" else "Mark as watched",
+                            onClick = {
+                                val now = vm.toggleWatched()
+                                toast.show(if (now) "✓ Marked as watched" else "Marked as not watched")
+                            },
+                            selected = isWatched,
                         )
                         dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                         if (state.error != null) JbosButton("Retry details", icon = JbosIcons.Refresh, onClick = vm::load)

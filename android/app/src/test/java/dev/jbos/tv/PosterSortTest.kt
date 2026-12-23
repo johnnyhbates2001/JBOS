@@ -53,7 +53,7 @@ class PosterSortTest {
         assertEquals("Action Movie 1 (2011)", repo.movies("10").first().first().name)
     }
 
-    @Test fun sortButton_cyclesTheOrder_andTheGridFollows() {
+    @Test fun sortButton_offersTheOrders_andTheGridFollows() {
         compose.showSection(container, Section.MOVIES)
         compose.awaitText("Action Movie 1", 5_000)
         compose.awaitFocusOn("Action")
@@ -62,11 +62,10 @@ class PosterSortTest {
         compose.awaitFocusOn("Action Movie 1")
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("⇅  Sort: Popular")
+        // OK lists the orders, the current one ticked; picking one sorts by it.
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.awaitText("Sorted by Provider order")
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        compose.awaitText("Sorted by A–Z")
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("✓ Popular")
+        compose.clickInMenu("Recently added")
         compose.awaitText("Sorted by Recently added")
         compose.awaitFocusOn("⇅  Sort: Recently added")
 

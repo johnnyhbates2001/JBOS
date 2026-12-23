@@ -72,7 +72,7 @@ data class ChannelMenuAction(val label: String, val onClick: () -> Unit)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChannelMenu(name: String, actions: List<ChannelMenuAction>, onDismiss: () -> Unit) {
+fun ChannelMenu(name: String, actions: List<ChannelMenuAction>, onDismiss: () -> Unit, dismissLabel: String = "Cancel") {
     Dialog(onDismissRequest = onDismiss) {
         val first = remember { FocusRequester() }
         InitialFocus(first, key = name)
@@ -88,7 +88,7 @@ fun ChannelMenu(name: String, actions: List<ChannelMenuAction>, onDismiss: () ->
                 actions.forEachIndexed { i, action ->
                     JbosButton(action.label, onClick = action.onClick, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
                 }
-                JbosButton("Cancel", onClick = onDismiss)
+                JbosButton(dismissLabel, onClick = onDismiss)
             }
         }
     }

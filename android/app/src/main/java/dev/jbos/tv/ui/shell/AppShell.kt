@@ -197,7 +197,18 @@ fun AppShell(
                         val shown = remember { Animatable(0f) }
                         LaunchedEffect(Unit) { shown.animateTo(1f, tween(JbosMotion.CrossfadeMs, easing = JbosMotion.Ease)) }
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
-                            SectionContent(vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch, onSearchSport)
+                            SectionContent(
+                                vm.selected, ctx, onPlay, onOpenMovie, onOpenSeries, onChangeAccount, onResync, onManageCategories, onSignedOut, onSearch, onSearchSport,
+                                openCategory = vm.openCategory,
+                                onCategoryOpened = { vm.openCategory = null },
+                                // "See all" on a Home row: that category in Movies or Series, its first poster focused.
+                                onOpenCategory = { type, categoryId ->
+                                    vm.onRestoreDone()
+                                    vm.backdropUrl = null
+                                    vm.openCategory = categoryId
+                                    vm.selected = if (type == ContentType.SERIES) Section.SERIES else Section.MOVIES
+                                },
+                            )
                         }
                     }
 
@@ -249,6 +260,9 @@ private fun SectionContent(
     onSignedOut: () -> Unit,
     onSearch: (ContentType) -> Unit,
     onSearchSport: () -> Unit,
+    openCategory: String? = null,
+    onCategoryOpened: () -> Unit = {},
+    onOpenCategory: (ContentType, String) -> Unit = { _, _ -> },
 ) {
     when (section) {
         Section.HOME -> HomeScreen(
@@ -260,6 +274,7 @@ private fun SectionContent(
             onPlay = onPlay,
             onOpenMovie = onOpenMovie,
             onOpenSeries = onOpenSeries,
+            onOpenCategory = onOpenCategory,
         )
         Section.LIVE -> GuideScreen(
             entry = ctx.entry,
@@ -290,6 +305,8 @@ private fun SectionContent(
             onFocusRestored = ctx.onFocusRestored,
             onOpen = { item -> if (item is Movie) { ctx.beforeLeave(); onOpenMovie(item) } },
             onSearch = { ctx.beforeLeave(); onSearch(ContentType.MOVIE) },
+            openCategory = openCategory,
+            onCategoryOpened = onCategoryOpened,
         )
         Section.SERIES -> PosterBrowserScreen(
             type = ContentType.SERIES,
@@ -299,6 +316,8 @@ private fun SectionContent(
             onFocusRestored = ctx.onFocusRestored,
             onOpen = { item -> if (item is Series) { ctx.beforeLeave(); onOpenSeries(item.id) } },
             onSearch = { ctx.beforeLeave(); onSearch(ContentType.SERIES) },
+            openCategory = openCategory,
+            onCategoryOpened = onCategoryOpened,
         )
         Section.SPORT -> PosterBrowserScreen(
             type = ContentType.MOVIE,

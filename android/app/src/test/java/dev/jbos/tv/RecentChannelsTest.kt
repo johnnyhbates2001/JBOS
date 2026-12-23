@@ -65,6 +65,7 @@ class RecentChannelsTest {
         compose.awaitFocusOn("News 2")
         compose.screenshot("18_recent_channels")
         compose.press(KeyEvent.KEYCODE_MENU)
+        compose.clickInMenu("Remove from Recent channels")
         compose.awaitText("Removed News 2 from Recent channels")
         check(compose.waitFor(8_000) { recentIds() == listOf(1001L) }) // after the undo window
     }
