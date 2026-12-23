@@ -58,6 +58,7 @@ This setup fix is not counted as a cycle.
 | 17 | Performance | Loading skeletons; Next episode card | Skeleton sweep and countdown bar read their animations while drawing, not composing | ae1aaf3 | 462/0 | 0 errors | Pending: owner watching |
 | 18 | Feature | Movies grid | Hide / Show watched films from the Sort menu, remembered per account; the Sort button says when it's on | e47e530 | 463/0 | 0 errors | Pending: owner watching |
 | 19 | UI polish | Next episode card | Both key hints fit: "Keep watching  Back" was cut to "Bac" | e27f83b | 463/0 | 0 errors | Skipped: owner using the real JBOS |
+| 20 | Bug | Trakt import (films) | A film finished in another app gets its watched tick, as episodes already did | ffb8dab | 463/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -402,6 +403,25 @@ This setup fix is not counted as a cycle.
 - **Rejected:** smaller hint text (it's read from across the room); dropping the key names (they say which
   remote button does what, as the card isn't focusable).
 
+### 20. Films watched elsewhere get their tick (ffb8dab)
+
+- **Review:** the Trakt import (`TraktPlaybackImport`, bugs), after cycle 18. Episodes watched in any app are
+  ticked from Trakt (`tickEpisodes`, `tickFromTrakt`), but a film in recent Trakt history only had its older
+  resume point cleared: nothing ever wrote it to `watched_movies`. Its poster had no tick, its page offered
+  "Mark as watched", and cycle 18's Hide watched films couldn't hide it. (Cycle 18's note that Trakt fills the
+  watched list was wrong until this.)
+- **Change:** new `LibraryRepository.tickMovies(ids, at)` (like `tickEpisodes`: ticks only, no Watchlist or
+  Continue change). `finishedMovie` ticks every copy of the film, so whichever copy's poster shows has it,
+  unless a copy has a place saved here since (being watched again here: a ticked film has no resume point).
+  Recent history is the last 30 days, up to 100 watches, read as before.
+- **Test:** `TraktTest.watchedElsewhere_movesContinueWatchingOn_andTicksTheShowPage` now checks the made-up
+  film finished elsewhere is ticked and the one re-watched here since isn't. TraktTest 16/16.
+- **Build:** `assembleDebug` OK; suite 463/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Rejected:** importing the whole Trakt film history (a bigger, slower sync; recent history covers films
+  watched from now on); taking ticked films off the Watchlist here (Trakt does that itself, and a silent
+  removal from an import would surprise).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -425,6 +445,7 @@ This setup fix is not counted as a cycle.
 - Turning off the skeleton sweep on the Stick (cycle 17): it shows a slow page is still working.
 - Hide watched for TV shows, a per-profile setting, or a separate Filter button (cycle 18).
 - Smaller key-hint text, or no key names, on the Next episode card (cycle 19).
+- Importing all Trakt film history, or Watchlist removal on import (cycle 20).
 
 ## Blocked / skipped
 
@@ -444,6 +465,7 @@ This setup fix is not counted as a cycle.
 - Cycle 17 TV step: owner watching.
 - Cycle 18 TV step: owner watching.
 - Cycle 19 TV step: the real JBOS was in use (resumed, just stopped playing); not taken over.
+- Cycle 20 TV step: owner watching.
 
 ## Pending measurements
 
