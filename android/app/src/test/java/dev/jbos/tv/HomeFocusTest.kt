@@ -273,4 +273,13 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { played != null })
         assertEquals("mp4", played?.containerExtension)
     }
+
+    @Test
+    fun searchKey_opensSearch() {
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(android.view.KeyEvent.KEYCODE_SEARCH)
+        compose.awaitFocusOn("Search", 5_000)
+        check(compose.waitFor(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }) { "no search box" }
+    }
 }

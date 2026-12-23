@@ -20,6 +20,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -133,7 +138,21 @@ fun AppShell(
     BackHandler(enabled = contentHasFocus) { railFocus().tryRequestFocus() }
 
     CompositionLocalProvider(LocalBackdrop provides { vm.backdropUrl = it }) {
-        Box(Modifier.fillMaxSize()) {
+        // A remote with a Search key: straight to Search (selected first: the rail sends focus to the selected entry).
+        var searchKeyPresses by remember { mutableStateOf(0) }
+        LaunchedEffect(searchKeyPresses) {
+            if (searchKeyPresses == 0) return@LaunchedEffect
+            withFrameNanos { }
+            railRequesters[Section.SEARCH.ordinal].tryRequestFocus()
+        }
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            if (e.key == Key.Search && e.type == KeyEventType.KeyDown) {
+                if (vm.selected != Section.SEARCH) vm.backdropUrl = null
+                vm.selected = Section.SEARCH
+                searchKeyPresses++
+                true
+            } else false
+        }) {
             // The section's own colour glows faintly over the artwork (baked into the backdrop).
             ShellBackdrop(vm)
             Row(Modifier.fillMaxSize()) {
