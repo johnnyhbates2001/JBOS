@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Text
 import dev.jbos.domain.Category
 import dev.jbos.domain.Channel
+import dev.jbos.domain.EpgProgramme
+import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
 import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.GlassPanel
@@ -72,6 +75,8 @@ internal fun LiveChannelPanel(
     val nowNext by remember(channels) { vm.nowNextFor(channels) }.collectAsState(initial = emptyMap())
     val channelFocus = remember { FocusRequester() }
     val categoryFocus = remember { FocusRequester() }
+    /** The focused channel row, for the "next" line; read only by that line, so moving focus recomposes nothing else. */
+    val focusedChannel = remember { mutableStateOf<Channel?>(null) }
     val listState = remember(categoryId) { LazyListState((focusIndex - 3).coerceAtLeast(0)) }
 
     fun pick(category: Category) {
@@ -121,13 +126,14 @@ internal fun LiveChannelPanel(
                 )
                 Text("OK to watch · ◀ categories · Back to close", style = JbosType.Meta, color = JbosPalette.Secondary)
                 Spacer(Modifier.height(10.dp))
-                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+                LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                     itemsIndexed(channels, key = { _, c -> c.id }) { i, channel ->
                         val now = channel.epgChannelId?.let { nowNext[it] }?.now
                         ListItem(
                             onClick = { onTune(categoryId, channels, i) },
                             selected = channel.id == playingId,
                             modifier = (if (i == focusIndex) Modifier.focusRequester(channelFocus) else Modifier)
+                                .onFocusChanged { if (it.isFocused) focusedChannel.value = channel }
                                 .onPreviewKeyEvent { e ->
                                     if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft && !showCategories) { onShowCategories(true); true } else false
                                 },
@@ -157,8 +163,30 @@ internal fun LiveChannelPanel(
                         }
                     }
                 }
+                NextLine { focusedChannel.value?.epgChannelId?.let { nowNext[it] }?.next }
             }
         }
     }
     LaunchedEffect(Unit) { listState.scrollToItem((focusIndex - 3).coerceAtLeast(0)) }
 }
+
+/**
+ * "NEXT  ·  20:20  Weather Watch" for the focused channel, under the list: what's coming without
+ * leaving the picture for the guide. Its line is always there (blank without a guide), so the
+ * list never changes height as focus moves.
+ */
+@Composable
+private fun NextLine(next: () -> EpgProgramme?) {
+    val programme = next()
+    Text(
+        programme?.let { nextLabel(it) }.orEmpty(),
+        style = JbosType.Meta,
+        color = JbosPalette.Secondary,
+        maxLines = 1,
+        minLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 8.dp),
+    )
+}
+
+internal fun nextLabel(programme: EpgProgramme): String = "NEXT  ·  ${Format.time(programme.startMs)}  ${programme.title}"

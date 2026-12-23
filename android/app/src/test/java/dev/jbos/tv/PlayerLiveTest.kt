@@ -3,6 +3,7 @@ package dev.jbos.tv
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.tv.di.AppContainer
@@ -13,6 +14,7 @@ import dev.jbos.tv.ui.player.PlayerScreen
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -151,8 +153,14 @@ class PlayerLiveTest {
         compose.awaitText("OK to watch · ◀ categories · Back to close")
         compose.awaitFocusOn("1  News 1")
         compose.awaitText("Morning Bulletin") // what's on, from the guide
+        // And what's next on the focused channel, under the list.
+        compose.awaitText("NEXT  ", substring = true)
+        compose.awaitText("Weather Watch", substring = true)
+        compose.screenshot("20b_live_channel_list_next")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, times = 2)
         compose.awaitFocusOn("3  News 3")
+        // A channel without a guide: no next line (its space stays, so nothing moves).
+        assertTrue(compose.waitFor(3_000) { compose.onAllNodes(hasText("NEXT", substring = true)).fetchSemanticsNodes().isEmpty() })
         compose.screenshot("20_live_channel_list")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         // The panel closes and News 3 plays, with Up/Down still zapping through News.
