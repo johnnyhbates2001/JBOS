@@ -380,6 +380,7 @@ class PlayerViewModel(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             _state.update { it.copy(playWhenReady = playWhenReady) }
             if (!playWhenReady && traktPlaying) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.PAUSE)
+            if (playWhenReady) reopenAfterLongPause() else closeAfterLongPause()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1233,6 +1234,35 @@ class PlayerViewModel(
         if (player.isPlaying) player.pause() else player.play()
     }
 
+    // A paused film keeps its connection to the provider open (the player only stops reading), and
+    // the account may allow just one: after a long pause the stream is closed, keeping the place,
+    // and opened again on play.
+    private var longPauseJob: Job? = null
+    private var closedForPause = false
+
+    private fun closeAfterLongPause() {
+        if (_state.value.isLive) return
+        longPauseJob?.cancel()
+        longPauseJob = viewModelScope.launch {
+            delay(LONG_PAUSE_MS)
+            val state = player.playbackState
+            if (player.playWhenReady || state == Player.STATE_IDLE || state == Player.STATE_ENDED) return@launch
+            JbosLog.i(TAG, "Paused for ${LONG_PAUSE_MS / 60_000} min: closing the stream to free the connection")
+            closedForPause = true
+            player.stop() // keeps the item and the position
+        }
+    }
+
+    private fun reopenAfterLongPause() {
+        longPauseJob?.cancel()
+        if (!closedForPause) return
+        closedForPause = false
+        if (player.playbackState == Player.STATE_IDLE) {
+            JbosLog.i(TAG, "Playing again after a long pause: opening the stream")
+            player.prepare()
+        }
+    }
+
     // ---------- Skipping and scanning (movies and episodes) ----------
 
     private fun durationOrNull(): Long? = player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
@@ -1618,6 +1648,8 @@ class PlayerViewModel(
         /** Live TV with no key pressed for this long asks "Still watching?"; checked this often. */
         const val LIVE_IDLE_MS = 4 * 3_600_000L
         const val LIVE_IDLE_CHECK_MS = 60_000L
+        /** Films and episodes paused this long close their stream (see closeAfterLongPause). */
+        const val LONG_PAUSE_MS = 10 * 60_000L
         const val ZAP_DEBOUNCE_MS = 350L
         /** How often downloaded subtitles check the position: well under a frame of reading time. */
         const val SUBTITLE_TICK_MS = 100L
