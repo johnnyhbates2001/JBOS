@@ -92,4 +92,21 @@ class NewRulesTest {
         assertNull(details.nextAfter(ep(21, 2, 1)))
         assertEquals("S2 E1", ep(21, 2, 1).code)
     }
+
+    @Test
+    fun `a series starts at season 1, not the specials`() {
+        val series = Series(1, "Show", null, null, null, null, null, null, null, 0)
+        fun ep(id: Long, season: Int, number: Int) = Episode(id, 1, season, number, "E$number", "mkv", null, null, null)
+        val withSpecials = SeriesDetails(
+            series, null, null, null, null, null,
+            seasons = listOf(Season(0, "Specials", null), Season(1, "Season 1", null)),
+            episodes = listOf(ep(1, 0, 1), ep(12, 1, 2), ep(11, 1, 1)),
+        )
+        assertEquals(1, withSpecials.firstSeason)
+        assertEquals(11L, withSpecials.firstEpisode?.id)
+        // Only specials: those, then.
+        val onlySpecials = withSpecials.copy(seasons = listOf(Season(0, "Specials", null)), episodes = listOf(ep(1, 0, 1)))
+        assertEquals(0, onlySpecials.firstSeason)
+        assertEquals(1L, onlySpecials.firstEpisode?.id)
+    }
 }

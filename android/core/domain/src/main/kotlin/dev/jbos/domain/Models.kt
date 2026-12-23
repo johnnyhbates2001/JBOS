@@ -136,6 +136,12 @@ data class SeriesDetails(
 ) {
     fun episodesIn(season: Int): List<Episode> = episodes.filter { it.season == season }
 
+    /** Where a series starts: season 1 (or the first real season), not the specials in season 0. */
+    val firstSeason: Int? get() = seasons.map { it.number }.let { n -> n.filter { it > 0 }.minOrNull() ?: n.minOrNull() }
+
+    /** The first episode of [firstSeason]. */
+    val firstEpisode: Episode? get() = firstSeason?.let { s -> episodesIn(s).minByOrNull { it.number ?: Int.MAX_VALUE } } ?: episodes.firstOrNull()
+
     /** The episode after [episode] (next in its season, else the first of the next season). */
     fun nextAfter(episode: Episode): Episode? {
         val ordered = episodes.sortedWith(compareBy({ it.season }, { it.number ?: Int.MAX_VALUE }))

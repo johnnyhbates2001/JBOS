@@ -141,7 +141,7 @@ class SeriesDetailViewModel(
                 runCatching { repo.markSeriesSeen(details) }.onFailure { JbosLog.w(TAG, "Couldn't record series $seriesId as seen", it) }
                 if (selectedSeason.value == null) {
                     selectedSeason.value = progress.value?.season?.takeIf { s -> details.seasons.any { it.number == s } }
-                        ?: details.seasons.firstOrNull()?.number
+                        ?: details.firstSeason
                 }
             } catch (e: Exception) {
                 JbosLog.w(TAG, "Couldn't load series $seriesId", e)
@@ -155,7 +155,7 @@ class SeriesDetailViewModel(
      * the first episode.
      */
     fun playTarget(details: SeriesDetails, progress: SeriesProgress?): PlayTarget? {
-        val first = details.episodes.firstOrNull() ?: return null
+        val first = details.firstEpisode ?: return null
         if (progress == null) return PlayTarget(first, 0, "Play ${first.code}")
         val current = details.episodes.firstOrNull { it.id == progress.episodeId }
             ?: return PlayTarget(first, 0, "Play ${first.code}")
