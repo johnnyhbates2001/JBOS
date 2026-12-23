@@ -238,6 +238,20 @@ class TraktTest {
         assertTrue(calls.indexOfFirst { it.path == "/sync/history" } < calls.indexOfFirst { it.path == "/sync/history/remove" })
     }
 
+    @Test fun tickingASeason_isOneRequest() {
+        signIn()
+        replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}}]"""
+        replies["/sync/history"] = 201 to "{}"
+        // Season 1 and the start of season 2: one post with every episode, not one each.
+        val items = (1..6).map { WatchItem.Episode("Drama Series 1", 2021, 1, it) } + (1..3).map { WatchItem.Episode("Drama Series 1", 2021, 2, it) }
+        container.traktRepository.setEpisodesWatched(items, true)
+        waitUntil("the tick") { calls.any { it.path == "/sync/history" } }
+        Thread.sleep(300)
+        val add = calls.single { it.path == "/sync/history" }.body
+        assertTrue(add, add.contains("\"trakt\":71") && add.contains("{\"number\":1,\"episodes\"") && add.contains("{\"number\":2,\"episodes\""))
+        assertEquals(9, Regex("watched_at").findAll(add).count())
+    }
+
     @Test fun thumbsAreTraktRatings_andTheQuestionIsOnlyForUnrated() = runBlocking {
         signIn()
         replies["/search/movie"] = 200 to """[{"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071}}}]"""

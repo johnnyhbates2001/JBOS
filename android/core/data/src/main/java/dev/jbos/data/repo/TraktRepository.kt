@@ -300,18 +300,32 @@ class TraktRepository(
     }
 
     /** Ticks or unticks an episode on Trakt by hand, after any events still waiting to be sent. Never throws. */
-    fun setEpisodeWatched(item: WatchItem.Episode, watched: Boolean) {
-        if (client == null) return
+    fun setEpisodeWatched(item: WatchItem.Episode, watched: Boolean) = setEpisodesWatched(listOf(item), watched)
+
+    /**
+     * Ticks or unticks several episodes (a season, or everything up to one) in one request per show
+     * and profile, not one each: a long show would otherwise queue hundreds of posts, a second
+     * apart, ahead of any scrobble. Never throws.
+     */
+    fun setEpisodesWatched(items: List<WatchItem.Episode>, watched: Boolean) {
+        if (client == null || items.isEmpty()) return
         events.trySend {
+            val shows = items.groupBy { Triple(it.seriesName, it.seriesYear, it.showTmdbId) }
             // On Household, everyone's history too.
             for (libraryId in watchers()) {
                 withToken("update Trakt's history", libraryId) { c, t ->
-                    val show = find("show", item.seriesName, item.seriesYear, item.showTmdbId) ?: return@withToken
+                    val at = if (watched) now() else null
+                    val refs = shows.flatMap { (key, eps) ->
+                        val show = find("show", key.first, key.second, key.third) ?: return@flatMap emptyList()
+                        eps.map { TraktEpisodeRef(show, it.season, it.number, at) }
+                    }
+                    if (refs.isEmpty()) return@withToken
                     val wait = lastPostAt + POST_GAP_MS - now()
                     if (wait > 0) pause(wait)
-                    c.setEpisodesWatched(t, listOf(TraktEpisodeRef(show, item.season, item.number, if (watched) now() else null)), add = watched)
+                    c.setEpisodesWatched(t, refs, add = watched)
                     lastPostAt = now()
-                    JbosLog.i(TAG, if (watched) "Ticked an episode on Trakt" else "Unticked an episode on Trakt")
+                    val what = if (refs.size == 1) "an episode" else "${refs.size} episodes"
+                    JbosLog.i(TAG, if (watched) "Ticked $what on Trakt" else "Unticked $what on Trakt")
                 }
             }
         }

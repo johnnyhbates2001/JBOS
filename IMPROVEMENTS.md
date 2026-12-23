@@ -39,9 +39,33 @@ This setup fix is not counted as a cycle.
 
 | # | Kind | Area | Change | Commit | Tests | Lint | TV |
 |---|---|---|---|---|---|---|---|
+| 1 | UI polish | Search | Film and show results show Watchlist and watched badges; hold OK opens Watchlist / Mark as watched | 178c81a | 445/0 | 0 errors | Skipped: owner watching on real JBOS |
 
 ## Cycle details
 
+### 1. Search posters: badges and a hold-OK menu (178c81a)
+
+- **Review:** Search screen. Film and show results were drawn with `isFavorite = false` and an empty
+  `onLongClick`. So a film already on the Watchlist looked like it wasn't, watched films had no tick, and
+  hold OK did nothing. The Movies and Series grids and Home all have these.
+- **Change:** `SearchViewModel` takes the library repository and exposes the Watchlist IDs for films and
+  shows and the watched film IDs, with toggles via `FavouriteToggles` (the grid's). Results, trending and
+  new posters draw both badges. Hold OK or the menu key opens Add/Remove from Watchlist, plus Mark as
+  (not) watched for films, with an undo toast on removal. Sport results are unchanged: replays have no
+  Watchlist.
+- **Test:** new `BrowseFeaturesTest.search_holdOkOnAPoster_addsItToTheWatchlist` (D-pad to a show, menu key,
+  check there is no watched entry for a show, add, then check the database).
+- **Build:** `assembleDebug` OK; suite 445/0 (444 + 1 new); lint 0 errors, 72 warnings (unchanged).
+- **TV:** skipped. An `ExoPlayer:WakeLockManager` wake lock was held by the real JBOS (pid 15547), so the owner was
+  watching. Nothing was installed. The change adds three Room observers while Search is open; there is no
+  per-frame work.
+- **Rejected:** a "Hold OK for options" hint on each search row header. The row headers already carry
+  counts, and the grid shows the hint, so this is clutter for a small gain.
+
 ## Rejected ideas (not to be revisited)
 
+- Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
+
 ## Blocked / skipped
+
+- Cycle 1 TV step: the owner was watching on the real JBOS.

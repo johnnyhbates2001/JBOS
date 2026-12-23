@@ -117,10 +117,11 @@ class SeriesDetailViewModel(
             try {
                 library.setEpisodesWatched(episodes, watched)
                 val t = ratedTitle() ?: return@launch
-                for (e in episodes) {
-                    val number = e.number ?: continue
-                    trakt?.setEpisodeWatched(dev.jbos.data.repo.WatchItem.Episode(t.name, t.year, e.season, number, t.tmdbId), watched)
-                }
+                // One request for them all (see TraktRepository.setEpisodesWatched).
+                trakt?.setEpisodesWatched(
+                    episodes.mapNotNull { e -> e.number?.let { dev.jbos.data.repo.WatchItem.Episode(t.name, t.year, e.season, it, t.tmdbId) } },
+                    watched,
+                )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
