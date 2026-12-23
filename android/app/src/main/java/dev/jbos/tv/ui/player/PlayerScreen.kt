@@ -422,7 +422,6 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    keepScreenOn = true
                     isFocusable = false
                     // PlayerView's internal views must never take focus from Compose.
                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -433,6 +432,8 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                // Awake while playing (or about to); paused or stuck on an error, the TV's screensaver may come.
+                view.keepScreenOn = state.playWhenReady && state.error == null
                 view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size))
                 view.resizeMode = when (state.pictureMode) {
                     PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
