@@ -42,6 +42,7 @@ This setup fix is not counted as a cycle.
 | 1 | UI polish | Search | Film and show results show Watchlist and watched badges; hold OK opens Watchlist / Mark as watched | 178c81a | 445/0 | 0 errors | Skipped: owner watching on real JBOS |
 | 2 | Bug | Series / Trakt | Bulk "mark watched" sends one Trakt request instead of one per episode | 1dc34b8 | 446/0 | 0 errors | Skipped: owner watching |
 | 3 | Small feature | Home | See all at the end of Recently added movies / TV shows, opening that category | 441f4dd | 448/0 | 0 errors | Skipped: owner watching |
+| 4 | Performance | Live guide | Guide rows place programmes with a small Layout instead of a BoxWithConstraints (subcomposition) per row | 577d6e4 | 449/0 | 0 errors | Pending: owner watching; to measure when free |
 
 ## Cycle details
 
@@ -100,14 +101,41 @@ This setup fix is not counted as a cycle.
 - **Rejected:** a new "New" virtual category usable with the provider's categories too. It duplicates the
   genre layout's Recently added, and it overfetches heavily (10 rows for each title shown).
 
+### 4. Guide rows without a subcomposition (577d6e4)
+
+- **Review:** the Live guide (performance). Each `GuideRow` placed its programmes and now line inside
+  `BoxWithConstraints`, a SubcomposeLayout, to read `maxWidth`. Every row scrolled into view (and the guide is
+  scrolled one row per key press) composed a nested subcomposition, then measured in two passes. The 220 dp
+  name column, the striped "no data" panel and the cells are unchanged.
+- **Change:** new `TimelineBox` (`ui/guide/Timeline.kt`), a plain `Layout`. A child with `Modifier.timeSpan(start,
+  stop)` is placed and sized by its times, clipped to the window; an empty span is a point (the now line, sized
+  by itself); any other child fills the box. Cell edges are rounded from times, so neighbours meet without gaps
+  or overlaps. The time ruler keeps its single BoxWithConstraints (one per screen, not per row).
+- **Test:** new `TimelineLayoutTest` (positions and widths of spans, a clipped long span, the now point and a
+  fill child). Guide tests pass unchanged. The Robolectric guide screenshot (`11_guide`) shows programmes at
+  their times, with the row now lines in line with the ruler's.
+- **Build:** `assembleDebug` OK; suite 449/0; lint 0 errors.
+- **TV:** not measured yet: the owner was watching (a new stream had just started). To be measured with
+  `perf.sh` at the first chance (the journey scrolls six guide rows); see "Pending measurements".
+- **Rejected:** a timeline drawn entirely in a `drawBehind` with `TextMeasurer` (no child per programme). It's
+  faster still, but loses Text's ellipsis and the reminder bell layout for a gain the TV hasn't shown is
+  needed.
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
 - A try/catch around the series page's single-episode tick (cycle 2): no realistic failure.
 - A separate "New" virtual category for provider-category users (cycle 3): duplicates Recently added; heavy query.
+- Guide timeline drawn by hand with TextMeasurer (cycle 4): complexity for an unproven gain.
 
 ## Blocked / skipped
 
 - Cycle 1 TV step: the owner was watching on the real JBOS.
 - Cycle 2 TV step: owner watching; and the change only affects Trakt traffic.
 - Cycle 3 TV step: owner watching. Cycle 3 took the feature slot ahead of performance for that reason.
+- Cycle 4 TV step: owner watching.
+
+## Pending measurements
+
+- Cycles 1–4 were not measured on the TV. When it is free: install HEAD as JBOS Test and run `perf.sh 4`
+  (first run is a warm-up), compare with the baseline, and look at the guide, Search and Home See all on screen.

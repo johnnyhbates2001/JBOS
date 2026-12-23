@@ -182,6 +182,8 @@ fun MovieDetailScreen(
                     Row(
                         Modifier.padding(top = 16.dp).wrapContentWidth(Alignment.Start, unbounded = true),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        // Centred: the round watched button is taller than the pills.
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         val playable = movie.copy(containerExtension = details?.containerExtension ?: movie.containerExtension)
                         val resume = resumePoint
@@ -213,15 +215,16 @@ fun MovieDetailScreen(
                             },
                             selected = isFavorite,
                         )
-                        // Watched (a tick on its poster), or not: one round button, the row is full.
+                        // Watched (a tick on its poster), or not: one round button, as the row is full; focused, it says what it does.
                         dev.jbos.tv.ui.components.JbosIconButton(
                             dev.jbos.tv.ui.components.JbosIcons.Check,
-                            if (isWatched) "Watched (OK to unmark)" else "Mark as watched",
+                            if (isWatched) "Watched: OK to unmark" else "Mark as watched",
                             onClick = {
                                 val now = vm.toggleWatched()
                                 toast.show(if (now) "✓ Marked as watched" else "Marked as not watched")
                             },
                             selected = isWatched,
+                            labelOnFocus = true,
                         )
                         dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                         if (state.error != null) JbosButton("Retry details", icon = JbosIcons.Refresh, onClick = vm::load)

@@ -13,6 +13,7 @@ import dev.jbos.tv.ui.nav.JbosNavHost
 import dev.jbos.tv.ui.nav.PlayerRoute
 import dev.jbos.tv.ui.shell.Section
 import dev.jbos.tv.ui.theme.JbosTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -293,6 +294,24 @@ class HomeFocusTest {
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         check(compose.waitFor(2_000) { played != null })
         assertEquals("mp4", played?.containerExtension)
+    }
+
+    @Test
+    fun movieDetail_watchedButton_saysWhatItDoes_whenFocused() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { MovieDetailScreen(streamId = 5003, onPlay = { _, _ -> }, onBack = {}) }
+            }
+        }
+        compose.awaitFocusOn("Play", timeoutMs = 15_000)
+        // Unfocused it is a bare tick; Right twice (past the Watchlist) and it says what it does.
+        assertEquals(0, compose.onAllNodes(hasText("Mark as watched")).fetchSemanticsNodes().size)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 2)
+        compose.awaitFocusOn("Mark as watched")
+        compose.screenshot("06b_movie_detail_watched_focused")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("Watched: OK to unmark")
+        check(compose.waitFor(3_000) { 5003L in runBlocking { container.libraryRepository.watchedMovieIds().first() } })
     }
 
     @Test

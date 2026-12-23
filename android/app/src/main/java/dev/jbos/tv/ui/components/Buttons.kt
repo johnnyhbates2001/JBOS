@@ -5,6 +5,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,6 +92,8 @@ fun JbosIconButton(
     large: Boolean = false,
     /** On (a toggle that is set): an amber tint. */
     selected: Boolean = false,
+    /** Focused, it widens into a pill that says [label]: for a page where a bare icon wouldn't say what it does. */
+    labelOnFocus: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused = interaction.shownFocused()
@@ -99,7 +102,7 @@ fun JbosIconButton(
     LightSurface(
         onClick = onClick,
         interactionSource = interaction,
-        modifier = modifier.size(size).jbosFocus(JbosFocus.Surface, p),
+        modifier = (if (labelOnFocus && focused) modifier.height(size) else modifier.size(size)).jbosFocus(JbosFocus.Surface, p),
         shape = JbosShapes.Pill,
         pressedScale = 0.97f,
         containerColor = if (selected) JbosPalette.Accent.copy(alpha = 0.45f) else JbosPalette.GlassFill,
@@ -107,7 +110,18 @@ fun JbosIconButton(
         focusedContainerColor = JbosPalette.Focus,
         focusedContentColor = JbosPalette.OnFocus,
     ) {
-        Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(if (large) 28.dp else 22.dp))
+        if (labelOnFocus && focused) {
+            Row(
+                Modifier.align(Alignment.Center).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(if (large) 28.dp else 22.dp))
+                Text(label, style = JbosType.BodyStrong, maxLines = 1)
+            }
+        } else {
+            Icon(icon, contentDescription = label, modifier = Modifier.align(Alignment.Center).size(if (large) 28.dp else 22.dp))
+        }
     }
 }
 
