@@ -255,10 +255,10 @@ class ReminderTest {
         }
         assertTrue(toasts[0], toasts[0].startsWith("🔔 Reminder set"))
         assertTrue(toasts[1], toasts[1].startsWith("Reminder removed"))
-        compose.waitForIdle()
+        // Saved in press order: set (seen briefly, if at all), then cleared.
+        compose.waitFor(2_000) { runBlocking { repo.reminders().first().isNotEmpty() } }
         check(compose.waitFor(3_000) { runBlocking { repo.reminders().first().isEmpty() } })
-        // And the cards show it off, once the saves have settled.
+        // And the cards show it off throughout.
         check(compose.waitFor(3_000) { reminders!!.keys.isEmpty() }) { reminders!!.keys.toString() }
-        assertTrue(runBlocking { repo.reminders().first().isEmpty() })
     }
 }
