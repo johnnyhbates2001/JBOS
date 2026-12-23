@@ -141,6 +141,7 @@ fun PlayerScreen(
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val canSwitchServer by vm.canSwitchServer.collectAsStateWithLifecycle()
+    val sleep by vm.sleep.collectAsStateWithLifecycle()
     val frameRate by vm.frameRate.collectAsStateWithLifecycle()
     val matchFrameRate by dev.jbos.tv.ui.common.LocalAppContainer.current.settingsStore.matchFrameRate.collectAsStateWithLifecycle(initialValue = false)
     MatchDisplayMode(frameRate, matchFrameRate)
@@ -214,7 +215,12 @@ fun PlayerScreen(
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause() }
+                Lifecycle.Event.ON_STOP -> {
+                    wasPlaying = vm.player.playWhenReady
+                    vm.player.pause()
+                    // Paused in the background already: no player to close when they come back.
+                    vm.cancelSleepTimer()
+                }
                 Lifecycle.Event.ON_START -> if (wasPlaying) {
                     if (state.isLive) vm.player.seekToDefaultPosition() // jump back to the live edge
                     vm.player.play()
@@ -247,6 +253,14 @@ fun PlayerScreen(
         exiting = true // stop the focus guard so the next screen can take focus
         onOpenDetails?.invoke()
     }
+    /** Leaves once, however often it is asked (Back pressed twice must not close two screens). */
+    fun exitOnce() {
+        if (exiting) return
+        exiting = true
+        onExit()
+    }
+    // The sleep timer ran out with nobody watching: leave, which saves the place and frees the connection.
+    LaunchedEffect(state.asleep) { if (state.asleep) exitOnce() }
     // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
     BackHandler(onBack = ::handleBack)
 
@@ -275,6 +289,14 @@ fun PlayerScreen(
                 // Any key wakes the pause screen and does nothing else, except ▶, which also plays.
                 val code = it.nativeKeyEvent.keyCode
                 val play = code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY
+                // "Still watching?": any key answers yes, turning the sleep timer off, and does nothing else.
+                if (sleep?.warningSecs != null && it.type == KeyEventType.KeyDown) {
+                    vm.cancelSleepTimer()
+                    pauseScreen = false
+                    wakeKey = code
+                    toast.show("Sleep timer off")
+                    return@onPreviewKeyEvent true
+                }
                 if (pauseScreen && it.type == KeyEventType.KeyDown) {
                     pauseScreen = false
                     if (!play) {
@@ -534,6 +556,12 @@ fun PlayerScreen(
                 },
                 detailsLabel = detailsLabel,
                 onDetails = ::openDetails,
+                sleep = sleep,
+                onSleep = {
+                    lastInteraction = System.currentTimeMillis()
+                    val minutes = vm.cycleSleepTimer()
+                    toast.show(minutes?.let { "Sleep timer: playback stops in $it min" } ?: "Sleep timer off")
+                },
             )
         }
 
@@ -557,7 +585,7 @@ fun PlayerScreen(
                         JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
                         if (canSwitchServer) JbosButton("Try another server", onClick = vm::tryAnotherServer)
                         detailsLabel?.let { JbosButton(it, onClick = ::openDetails, icon = JbosIcons.Info) }
-                        JbosButton("Back", onClick = onExit)
+                        JbosButton("Back", onClick = ::exitOnce)
                     }
                 }
                 }
@@ -573,6 +601,8 @@ fun PlayerScreen(
             remainingMs = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
                 ?.let { (it - vm.player.currentPosition).coerceAtLeast(0) },
         )
+        // The sleep timer's last minute: over everything, until a key answers or time's up.
+        sleep?.warningSecs?.let { StillWatchingCard(it) }
         ToastHost(toast)
     }
 
@@ -616,6 +646,22 @@ fun PlayerScreen(
             },
             onDismiss = { showTracks = null },
         )
+    }
+}
+
+/** The sleep timer's last minute: any key keeps watching; at 0 playback stops and the player closes. */
+@Composable
+internal fun StillWatchingCard(secondsLeft: Int) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.widthIn(max = 560.dp), strong = true) {
+            Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Still watching?", style = JbosType.Headline, color = JbosPalette.Text)
+                Spacer(Modifier.height(12.dp))
+                Text("Sleep timer: stopping in $secondsLeft s", style = JbosType.BodyStrong, color = JbosPalette.Accent)
+                Spacer(Modifier.height(8.dp))
+                Text("Press any button to keep watching.", style = JbosType.Body, color = JbosPalette.Secondary)
+            }
+        }
     }
 }
 
@@ -829,7 +875,11 @@ private fun Controls(
     /** "Film details" or "Series page", or null when there is no page to open. */
     detailsLabel: String? = null,
     onDetails: () -> Unit = {},
+    /** The sleep timer, when one is set; [onSleep] steps it on. */
+    sleep: SleepTimer.State? = null,
+    onSleep: () -> Unit = {},
 ) {
+    val sleepLabel = sleep?.let { "Sleep: ${it.minutesLeft(System.currentTimeMillis())} min" } ?: "Sleep: off"
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
@@ -865,6 +915,7 @@ private fun Controls(
                     icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
+                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
             } else {
                 JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
                 JbosIconButton(
@@ -879,6 +930,7 @@ private fun Controls(
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
+                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
                 detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
                 state.nextEpisodeTitle?.let { JbosButton("Next episode ▸", onClick = player::playNextEpisode) }
             }

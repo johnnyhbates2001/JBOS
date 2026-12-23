@@ -1,0 +1,73 @@
+package dev.jbos.tv
+
+import dev.jbos.tv.ui.player.SleepTimer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SleepTimerTest {
+    private fun TestScope.timer(onTimeUp: () -> Unit = {}) =
+        SleepTimer(backgroundScope, now = { testScheduler.currentTime }, onTimeUp = onTimeUp)
+
+    @Test fun cycles_off_30_60_90_120_off() = runTest {
+        val t = timer()
+        assertEquals(listOf(30, 60, 90, 120, null), List(5) { t.cycle() })
+        assertNull(t.state.value)
+    }
+
+    @Test fun warnsForTheLastMinute_thenStops() = runTest {
+        var stopped = 0
+        val t = timer { stopped++ }
+        t.set(30)
+        assertEquals(30, t.state.value?.minutesLeft(testScheduler.currentTime))
+        advanceTimeBy(29 * 60_000L - 1)
+        runCurrent()
+        assertNull("no warning before the last minute", t.state.value?.warningSecs)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(60, t.state.value?.warningSecs)
+        advanceTimeBy(45_000)
+        runCurrent()
+        assertEquals(15, t.state.value?.warningSecs)
+        assertEquals(1, t.state.value?.minutesLeft(testScheduler.currentTime))
+        advanceTimeBy(15_000)
+        runCurrent()
+        assertEquals(1, stopped)
+        assertNull(t.state.value)
+    }
+
+    @Test fun answeringTheWarning_turnsItOff_andNothingStops() = runTest {
+        var stopped = 0
+        val t = timer { stopped++ }
+        t.set(30)
+        advanceTimeBy(29 * 60_000L + 10_000)
+        runCurrent()
+        assertEquals(50, t.state.value?.warningSecs)
+        t.cancel()
+        advanceTimeBy(5 * 60_000L)
+        runCurrent()
+        assertEquals(0, stopped)
+        assertNull(t.state.value)
+    }
+
+    @Test fun choosingAgain_startsTheTimeAfresh() = runTest {
+        var stopped = 0
+        val t = timer { stopped++ }
+        t.set(30)
+        advanceTimeBy(20 * 60_000L)
+        t.cycle() // now 60 minutes from here
+        assertEquals(60, t.state.value?.minutes)
+        advanceTimeBy(30 * 60_000L)
+        runCurrent()
+        assertEquals(0, stopped)
+        advanceTimeBy(30 * 60_000L)
+        runCurrent()
+        assertEquals(1, stopped)
+    }
+}

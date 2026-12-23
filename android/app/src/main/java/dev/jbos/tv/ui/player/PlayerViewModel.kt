@@ -165,9 +165,10 @@ data class PlayerUiState(
     val pictureMode: PictureMode = PictureMode.FIT,
     /** The Info panel (resolution, codecs, dropped frames), while it's shown; null when hidden. */
     val streamInfo: StreamInfo? = null,
+    /** The sleep timer ran out: playback stopped and the player should close. */
+    val asleep: Boolean = false,
 )
 
-/** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
 /**
  * The "Next episode" pop-up: the episode's [code] ("S8 E5"), [title] and picture, and the seconds
  * left before it plays (of [countdownSecs]).
@@ -611,6 +612,22 @@ class PlayerViewModel(
         viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, nowFavorite) }
         return nowFavorite
     }
+
+    // ---------- Sleep timer ----------
+
+    private val sleepTimer = SleepTimer(viewModelScope) {
+        JbosLog.i(TAG, "Sleep timer: time's up, stopping")
+        player.pause()
+        _state.update { it.copy(asleep = true) }
+    }
+    /** The sleep timer, while one is set. */
+    val sleep: StateFlow<SleepTimer.State?> = sleepTimer.state
+
+    /** Off, 30, 60, 90, 120 minutes, off: returns the new choice (null: off). */
+    fun cycleSleepTimer(): Int? = sleepTimer.cycle()
+
+    /** Still watching: turns the sleep timer off. */
+    fun cancelSleepTimer() = sleepTimer.cancel()
 
     // ---------- Trakt (TODO 26) ----------
 

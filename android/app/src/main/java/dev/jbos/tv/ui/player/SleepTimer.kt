@@ -1,0 +1,65 @@
+package dev.jbos.tv.ui.player
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * The player's sleep timer: after the chosen time, playback stops (freeing the account's
+ * connection). For its last [WARNING_MS] it asks "Still watching?", counting down; any key then
+ * keeps watching, which turns it off. [onTimeUp] runs once, when nobody answered.
+ */
+class SleepTimer(
+    private val scope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val onTimeUp: () -> Unit,
+) {
+    /** Set for [minutes], ending at [endsAtMs]; [warningSecs] counts down the last minute. */
+    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null) {
+        /** Whole minutes left, rounded up: "Sleep: 23 min". */
+        fun minutesLeft(now: Long): Int = (((endsAtMs - now).coerceAtLeast(0) + 59_999) / 60_000).toInt()
+    }
+
+    private val _state = MutableStateFlow<State?>(null)
+    val state: StateFlow<State?> = _state.asStateFlow()
+    private var job: Job? = null
+
+    /** Off, 30, 60, 90, 120 minutes, then off again. Returns the new choice, null for off. */
+    fun cycle(): Int? {
+        val next = STEPS_MIN.firstOrNull { it > (_state.value?.minutes ?: 0) }
+        set(next)
+        return next
+    }
+
+    /** Starts afresh for [minutes], or turns the timer off (null). */
+    fun set(minutes: Int?) {
+        job?.cancel()
+        if (minutes == null) {
+            _state.value = null
+            return
+        }
+        val total = minutes * 60_000L
+        _state.value = State(minutes, now() + total)
+        job = scope.launch {
+            delay(total - WARNING_MS)
+            for (left in (WARNING_MS / 1000).toInt() downTo 1) {
+                _state.update { it?.copy(warningSecs = left) }
+                delay(1_000)
+            }
+            _state.value = null
+            onTimeUp()
+        }
+    }
+
+    fun cancel() = set(null)
+
+    companion object {
+        val STEPS_MIN = listOf(30, 60, 90, 120)
+        const val WARNING_MS = 60_000L
+    }
+}
