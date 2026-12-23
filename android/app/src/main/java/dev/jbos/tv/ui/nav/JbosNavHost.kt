@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.jbos.tv.ui.common.OfflineBanner
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -90,14 +91,16 @@ data class PlayerRoute(
 @Composable
 fun JbosNavHost(container: AppContainer) {
     val online by container.networkMonitor.online.collectAsState()
+    var inPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        JbosNavGraph(container)
-        OfflineBanner(offline = !online, modifier = Modifier.align(Alignment.BottomCenter))
+        JbosNavGraph(container, onInPlayer = { inPlayer = it })
+        // Not over the player: it says so itself (and the strip would cover subtitles and controls).
+        OfflineBanner(offline = !online && !inPlayer, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun JbosNavGraph(container: AppContainer) {
+private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit = {}) {
     // Pick the first screen: no account -> onboarding; account but empty cache -> sync; else home.
     val start by produceState<Any?>(initialValue = null) {
         val creds = container.accountRepository.credentials.first()
@@ -124,6 +127,7 @@ private fun JbosNavGraph(container: AppContainer) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val inPlayer = entry?.destination?.hasRoute<PlayerRoute>() == true
+    androidx.compose.runtime.LaunchedEffect(inPlayer) { onInPlayer(inPlayer) }
     val soundsOn by container.settingsStore.navigationSounds.collectAsState(initial = false)
     val view = LocalView.current
     NavHost(
