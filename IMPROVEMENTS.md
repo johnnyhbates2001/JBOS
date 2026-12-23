@@ -56,6 +56,7 @@ This setup fix is not counted as a cycle.
 | 15 | UI polish | List rows (Settings pages, channel list, channel menus, grid header) | Second lines readable on the white focused row: no more light grey on white | f5f8885 | 461/0 | 0 errors | Pending: owner watching |
 | 16 | Bug | Watched episodes / Continue watching | Ticking the episode Continue is part-way into makes Continue offer the next one, not resume it | ed74bfe | 462/0 | 0 errors | Pending: owner watching |
 | 17 | Performance | Loading skeletons; Next episode card | Skeleton sweep and countdown bar read their animations while drawing, not composing | ae1aaf3 | 462/0 | 0 errors | Pending: owner watching |
+| 18 | Feature | Movies grid | Hide / Show watched films from the Sort menu, remembered per account; the Sort button says when it's on | e47e530 | 463/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -364,6 +365,26 @@ This setup fix is not counted as a cycle.
 - **Seen for later:** the card's "Keep watching  Back" hint is cut to "Bac" (the text column is too narrow).
 - **Rejected:** dropping the sweep on the Stick (it's the only sign a slow page is still working).
 
+### 18. Hide watched films (e47e530)
+
+- **Review:** Movies browsing (feature). Sort and the watched tick exist, but with a watch history (Trakt fills
+  it) browsing a genre for something new means scrolling past every film already seen. Nothing filtered them.
+- **Change:** the Sort menu (films only, not Sport) ends with "Hide watched films" / "Show watched films",
+  stored per account in DataStore (`hide_watched_films:<account>`, absent when off). The grid's list is the
+  category's posters filtered by the watched ids it already collects (no new query; the list isn't paged).
+  So it's never a mystery: the Sort button reads "Sort: Popular  ·  unwatched" while on, a toast confirms each
+  change, and a category where every film is watched says "You've watched every film here" with how to show
+  them. A film marked watched from the grid's menu stays in place until the category changes, so focus never
+  loses its poster.
+- **Test:** `PosterSortTest.hideWatchedFilms_fromTheSortMenu_andBackAgain`: a made-up watched film leaves the
+  grid and the button changes; Show brings it back. Screenshot `27b_hide_watched` checked (11 films, button
+  and toast). PosterSortTest 3/3.
+- **Build:** `assembleDebug` OK; suite 463/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Rejected:** the same for TV shows (a show is never "watched" as a whole; episodes are); a per-profile
+  setting (per account matches Sort, and each profile's own watched list is what gets hidden); a separate
+  Filter button (another stop in the header row for one switch).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -385,6 +406,7 @@ This setup fix is not counted as a cycle.
 - A `subtitle` parameter on ListItem, or a grey focus fill, for focused-row contrast (cycle 15).
 - Deleting a series' Continue place when its episode is ticked (cycle 16): loses "next episode".
 - Turning off the skeleton sweep on the Stick (cycle 17): it shows a slow page is still working.
+- Hide watched for TV shows, a per-profile setting, or a separate Filter button (cycle 18).
 
 ## Blocked / skipped
 
@@ -402,6 +424,7 @@ This setup fix is not counted as a cycle.
 - Cycle 15 TV step: owner watching.
 - Cycle 16 TV step: owner watching.
 - Cycle 17 TV step: owner watching.
+- Cycle 18 TV step: owner watching.
 
 ## Pending measurements
 
