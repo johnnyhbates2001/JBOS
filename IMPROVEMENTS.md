@@ -57,6 +57,7 @@ This setup fix is not counted as a cycle.
 | 16 | Bug | Watched episodes / Continue watching | Ticking the episode Continue is part-way into makes Continue offer the next one, not resume it | ed74bfe | 462/0 | 0 errors | Pending: owner watching |
 | 17 | Performance | Loading skeletons; Next episode card | Skeleton sweep and countdown bar read their animations while drawing, not composing | ae1aaf3 | 462/0 | 0 errors | Pending: owner watching |
 | 18 | Feature | Movies grid | Hide / Show watched films from the Sort menu, remembered per account; the Sort button says when it's on | e47e530 | 463/0 | 0 errors | Pending: owner watching |
+| 19 | UI polish | Next episode card | Both key hints fit: "Keep watching  Back" was cut to "Bac" | e27f83b | 463/0 | 0 errors | Skipped: owner using the real JBOS |
 
 ## Cycle details
 
@@ -385,6 +386,22 @@ This setup fix is not counted as a cycle.
   setting (per account matches Sort, and each profile's own watched list is what gets hidden); a separate
   Filter button (another stop in the header row for one switch).
 
+### 19. Next episode card: the Back hint fits (e27f83b)
+
+- **Review:** the Next episode card (UI polish), seen in cycle 17's screenshot: the second key hint read
+  "Keep watching  Bac". The text column was 306 dp (560 dp card, 208 dp picture, gap and padding) and the two
+  hints need about 305 dp at the test fonts, so any font difference cut the last word.
+- **Change:** the card is 600 dp wide and its picture 192 dp (still 16:9): the text column is 362 dp, about
+  55 dp spare. The card still sits in the bottom-right corner, over less than two thirds of the width.
+- **Test:** `NextUpCardTest.autoplay_countsDown` now checks, from each hint's text layout, that none of
+  "Play now", "OK", "Keep watching", "Back" overflows. Run against the old layout it fails ("Back" is cut
+  off); with the change it passes. Screenshot `tour_7_next_episode` checked.
+- **Build:** `assembleDebug` OK; suite 463/0; lint 0 errors.
+- **TV:** skipped. The Stick was awake with no player wake lock, but the real JBOS was the resumed activity:
+  the owner had just stopped watching and was using it, so launching JBOS Test would have taken their screen.
+- **Rejected:** smaller hint text (it's read from across the room); dropping the key names (they say which
+  remote button does what, as the card isn't focusable).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -407,6 +424,7 @@ This setup fix is not counted as a cycle.
 - Deleting a series' Continue place when its episode is ticked (cycle 16): loses "next episode".
 - Turning off the skeleton sweep on the Stick (cycle 17): it shows a slow page is still working.
 - Hide watched for TV shows, a per-profile setting, or a separate Filter button (cycle 18).
+- Smaller key-hint text, or no key names, on the Next episode card (cycle 19).
 
 ## Blocked / skipped
 
@@ -425,6 +443,7 @@ This setup fix is not counted as a cycle.
 - Cycle 16 TV step: owner watching.
 - Cycle 17 TV step: owner watching.
 - Cycle 18 TV step: owner watching.
+- Cycle 19 TV step: the real JBOS was in use (resumed, just stopped playing); not taken over.
 
 ## Pending measurements
 
