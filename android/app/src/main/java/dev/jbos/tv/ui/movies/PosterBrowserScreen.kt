@@ -348,7 +348,7 @@ fun PosterBrowserScreen(
                                                     list.items.isNotEmpty() -> firstPosterEntry.tryFocus()
                                                     else -> categoryEntry.tryFocus()
                                                 }
-                                                vm.toggleFavorite(item)
+                                                vm.removeFavorite(item)
                                                 toast.show("Removed ${DisplayTitle.of(item.name)} from your Watchlist", undo = vm::undoFavoriteRemoval)
                                             }
                                         },

@@ -31,8 +31,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The channels of one category. */
@@ -101,29 +99,12 @@ class GuideViewModel(
     }
 
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
-    fun toggleFavorite(channel: Channel): Boolean {
-        val add = channel.id !in favoriteIds.value
-        if (add) {
-            viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, true) }
-        } else {
-            // A failed removal mustn't surface later, from Undo's await(), and crash the app.
-            lastRemoval = viewModelScope.async {
-                runCatching { library.removeFavorite(ContentType.LIVE, channel.id) }
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w("Guide", "Couldn't remove the favourite", it) }
-                    .getOrNull()
-            }
-        }
-        return add
-    }
+    fun toggleFavorite(channel: Channel): Boolean = favourites.toggle(channel.id)
 
-    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+    private val favourites by lazy { dev.jbos.tv.ui.common.FavouriteToggles(viewModelScope, ContentType.LIVE, library, favoriteIds) }
 
     /** Puts back the favourite removed last, in its old place. */
-    fun undoFavoriteRemoval() {
-        val removal = lastRemoval ?: return
-        lastRemoval = null
-        viewModelScope.launch { removal.await()?.invoke() }
-    }
+    fun undoFavoriteRemoval() = favourites.undo()
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
