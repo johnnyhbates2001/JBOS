@@ -281,7 +281,12 @@ fun PosterBrowserScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val facts = if (item != null) posterFacts(item, progress[item.id], item.id in newEpisodeIds)
+                                // With a poster focused: its facts, then where it is ("Action  ·  5 of 340"), as the
+                                // categories are out of sight in the posters.
+                                val facts = if (item != null) listOf(
+                                    posterFacts(item, progress[item.id], item.id in newEpisodeIds),
+                                    placeLabel(cats.firstOrNull { it.id == selectedId }?.name, list.items.indexOfFirst { it.id == item.id }, list.items.size),
+                                ).filter { it.isNotEmpty() }.joinToString("  ·  ")
                                 else countLabel(list.items.size, type, sport)
                                 Text(facts, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -629,6 +634,10 @@ private fun posterFacts(item: PosterItem, progress: Float?, newEpisodes: Boolean
         progress?.let { "${(it * 100).toInt()}% watched" },
     ).joinToString("  ·  ")
 }
+
+/** "Action  ·  5 of 340": the category, and where a poster is in it ([index] -1: in the Watchlist row, not the grid). */
+internal fun placeLabel(category: String?, index: Int, total: Int): String =
+    listOfNotNull(category?.takeIf { it.isNotBlank() }, if (index >= 0 && total > 0) "${index + 1} of $total" else null).joinToString("  ·  ")
 
 /** The words shown on the Sort button and in its toast. */
 internal val SortOrder.label: String
