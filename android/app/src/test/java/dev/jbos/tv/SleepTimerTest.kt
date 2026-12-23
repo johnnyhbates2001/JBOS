@@ -60,10 +60,10 @@ class SleepTimerTest {
         var stopped = 0
         val t = timer { stopped++ }
         t.set(90) // replaced by the question
-        t.warnNow(3)
+        t.warnNow("3 episodes have played in a row.")
         runCurrent()
         assertEquals(60, t.state.value?.warningSecs)
-        assertEquals(3, t.state.value?.episodesInARow)
+        assertEquals("3 episodes have played in a row.", t.state.value?.reason)
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(1, stopped)

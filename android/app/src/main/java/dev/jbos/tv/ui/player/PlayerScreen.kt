@@ -303,7 +303,7 @@ fun PlayerScreen(
                     vm.cancelSleepTimer()
                     pauseScreen = false
                     wakeKey = code
-                    toast.show(if (sleep?.episodesInARow != null) "Carrying on" else "Sleep timer off")
+                    toast.show(if (sleep?.reason != null) "Carrying on" else "Sleep timer off")
                     return@onPreviewKeyEvent true
                 }
                 if (pauseScreen && it.type == KeyEventType.KeyDown) {
@@ -614,7 +614,7 @@ fun PlayerScreen(
                 ?.let { (it - vm.player.currentPosition).coerceAtLeast(0) },
         )
         // The sleep timer's last minute: over everything, until a key answers or time's up.
-        sleep?.let { s -> s.warningSecs?.let { StillWatchingCard(it, s.episodesInARow) } }
+        sleep?.let { s -> s.warningSecs?.let { StillWatchingCard(it, s.reason) } }
         ToastHost(toast)
     }
 
@@ -663,18 +663,18 @@ fun PlayerScreen(
 
 /** The sleep timer's last minute: any key keeps watching; at 0 playback stops and the player closes. */
 @Composable
-internal fun StillWatchingCard(secondsLeft: Int, episodesInARow: Int? = null) {
+internal fun StillWatchingCard(secondsLeft: Int, reason: String? = null) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.widthIn(max = 560.dp), strong = true) {
             Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Still watching?", style = JbosType.Headline, color = JbosPalette.Text)
                 Spacer(Modifier.height(12.dp))
-                if (episodesInARow != null) {
-                    Text("$episodesInARow episodes have played in a row.", style = JbosType.Body, color = JbosPalette.Text)
+                reason?.let {
+                    Text(it, style = JbosType.Body, color = JbosPalette.Text)
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
-                    if (episodesInARow != null) "Stopping in $secondsLeft s" else "Sleep timer: stopping in $secondsLeft s",
+                    if (reason != null) "Stopping in $secondsLeft s" else "Sleep timer: stopping in $secondsLeft s",
                     style = JbosType.BodyStrong,
                     color = JbosPalette.Accent,
                 )

@@ -21,10 +21,10 @@ class SleepTimer(
 ) {
     /**
      * Set for [minutes], ending at [endsAtMs]; [warningSecs] counts down the last minute.
-     * [episodesInARow]: not a timer the user set, but [warnNow] after that many episodes played
-     * by themselves (minutes is then 0).
+     * [reason]: not a timer the user set, but [warnNow], saying why ("3 episodes have played in a
+     * row."; minutes is then 0).
      */
-    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null, val episodesInARow: Int? = null) {
+    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null, val reason: String? = null) {
         /** Whole minutes left, rounded up: "Sleep: 23 min". */
         fun minutesLeft(now: Long): Int = (((endsAtMs - now).coerceAtLeast(0) + 59_999) / 60_000).toInt()
     }
@@ -56,12 +56,12 @@ class SleepTimer(
     }
 
     /**
-     * Asks "Still watching?" straight away (any timer set is replaced): [episodes] played one
-     * after another with no key pressed.
+     * Asks "Still watching?" straight away (any timer set is replaced), giving [reason]: episodes
+     * playing one after another, or hours of live TV, with no key pressed.
      */
-    fun warnNow(episodes: Int) {
+    fun warnNow(reason: String) {
         job?.cancel()
-        _state.value = State(0, now() + WARNING_MS, episodesInARow = episodes)
+        _state.value = State(0, now() + WARNING_MS, reason = reason)
         job = scope.launch { countDown() }
     }
 

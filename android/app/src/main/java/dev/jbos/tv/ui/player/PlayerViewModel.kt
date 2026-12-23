@@ -632,8 +632,31 @@ class PlayerViewModel(
     /** Episodes that started by themselves since the last key press. */
     private var autoplayedInARow = 0
 
+    /** When a key was last pressed in the player (or it opened). */
+    private var lastInteractionAt = System.currentTimeMillis()
+
     /** A key was pressed: someone is watching. */
-    fun noteInteraction() { autoplayedInARow = 0 }
+    fun noteInteraction() {
+        autoplayedInARow = 0
+        lastInteractionAt = System.currentTimeMillis()
+    }
+
+    init {
+        // Live never ends by itself: after hours with no key pressed, ask (unless a timer is set already).
+        if (route.kind == PlayerKind.LIVE) {
+            viewModelScope.launch {
+                while (true) {
+                    delay(LIVE_IDLE_CHECK_MS)
+                    val idle = System.currentTimeMillis() - lastInteractionAt
+                    if (idle >= LIVE_IDLE_MS && sleepTimer.state.value == null && player.isPlaying) {
+                        JbosLog.i(TAG, "Live for ${idle / 60_000} min with no key pressed: asking if still watching")
+                        sleepTimer.warnNow("No buttons pressed for ${LIVE_IDLE_MS / 3_600_000} hours.")
+                        lastInteractionAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * The next episode, started by itself (the countdown ran out, or the episode ended). After
@@ -647,7 +670,7 @@ class PlayerViewModel(
         autoplayedInARow++
         if (autoplayedInARow >= AUTOPLAY_CHECK_AFTER) {
             JbosLog.i(TAG, "$autoplayedInARow episodes in a row with no key pressed: asking if still watching")
-            sleepTimer.warnNow(autoplayedInARow)
+            sleepTimer.warnNow("$autoplayedInARow episodes have played in a row.")
             autoplayedInARow = 0
         }
     }
@@ -1592,6 +1615,9 @@ class PlayerViewModel(
         const val SAVE_INTERVAL_MS = 15_000L
         /** Episodes in a row playing by themselves before "Still watching?" is asked. */
         const val AUTOPLAY_CHECK_AFTER = 3
+        /** Live TV with no key pressed for this long asks "Still watching?"; checked this often. */
+        const val LIVE_IDLE_MS = 4 * 3_600_000L
+        const val LIVE_IDLE_CHECK_MS = 60_000L
         const val ZAP_DEBOUNCE_MS = 350L
         /** How often downloaded subtitles check the position: well under a frame of reading time. */
         const val SUBTITLE_TICK_MS = 100L

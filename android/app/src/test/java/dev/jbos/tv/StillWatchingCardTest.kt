@@ -37,7 +37,7 @@ class StillWatchingCardTest {
     @Test fun afterEpisodesInARow_saysSo() {
         compose.setContent {
             JbosTheme {
-                Box(Modifier.fillMaxSize().background(Color(0xFF203040))) { StillWatchingCard(42, episodesInARow = 3) }
+                Box(Modifier.fillMaxSize().background(Color(0xFF203040))) { StillWatchingCard(42, reason = "3 episodes have played in a row.") }
             }
         }
         compose.awaitText("3 episodes have played in a row.")
