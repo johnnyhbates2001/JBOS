@@ -217,6 +217,14 @@ fun SeriesDetailScreen(
                             onClick = { playedFromList = false; onPlay(target.episode, target.startPositionMs, series) },
                             modifier = Modifier.focusRequester(playFocus),
                         )
+                        // As on a film's page: the episode in progress, from its beginning.
+                        if (target.startPositionMs > 0) {
+                            JbosButton(
+                                "Play from start",
+                                icon = JbosIcons.Rewind,
+                                onClick = { playedFromList = false; onPlay(target.episode, 0L, series) },
+                            )
+                        }
                     } else if (state.error != null) {
                         JbosButton("Retry", icon = JbosIcons.Refresh, onClick = vm::load, modifier = Modifier.focusRequester(playFocus))
                     }

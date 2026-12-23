@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -120,6 +121,24 @@ class UiTourTest {
         compose.awaitText("Season 2", 10_000, substring = true)
         settle(3_500)
         compose.screenshot("tour_4_series")
+    }
+
+    @Test fun seriesDetail_inProgress_offersPlayFromStart() {
+        val details = runBlocking { container.catalogRepository.seriesDetails(7101) }
+        val episode = details.firstEpisode!!
+        var played: Long? = null
+        runBlocking { container.libraryRepository.saveEpisodePosition(episode, 10 * 60_000L, 45 * 60_000L) }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { SeriesDetailScreen(seriesId = 7101, onPlay = { _, start, _ -> played = start }, onBack = {}) }
+            }
+        }
+        compose.awaitText("Resume ${episode.code}", 10_000)
+        compose.awaitText("Play from start")
+        compose.onNode(androidx.compose.ui.test.hasText("Play from start")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        check(played == 0L) { "played from $played" }
+        settle(2_000)
+        compose.screenshot("tour_4b_series_resume")
     }
 
     @Test fun search() {
