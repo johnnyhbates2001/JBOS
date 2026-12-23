@@ -138,18 +138,20 @@ fun AppShell(
     BackHandler(enabled = contentHasFocus) { railFocus().tryRequestFocus() }
 
     CompositionLocalProvider(LocalBackdrop provides { vm.backdropUrl = it }) {
-        // A remote with a Search key: straight to Search (selected first: the rail sends focus to the selected entry).
-        var searchKeyPresses by remember { mutableStateOf(0) }
-        LaunchedEffect(searchKeyPresses) {
-            if (searchKeyPresses == 0) return@LaunchedEffect
+        // A remote with a Search or Guide key: straight to Search or Live TV (selected first: the rail
+        // sends focus to the selected entry).
+        var keyedTo by remember { mutableStateOf<Pair<Section, Int>?>(null) }
+        LaunchedEffect(keyedTo) {
+            val (section, _) = keyedTo ?: return@LaunchedEffect
             withFrameNanos { }
-            railRequesters[Section.SEARCH.ordinal].tryRequestFocus()
+            railRequesters[section.ordinal].tryRequestFocus()
         }
         Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
-            if (e.key == Key.Search && e.type == KeyEventType.KeyDown) {
-                if (vm.selected != Section.SEARCH) vm.backdropUrl = null
-                vm.selected = Section.SEARCH
-                searchKeyPresses++
+            val section = when (e.key) { Key.Search -> Section.SEARCH; Key.Guide -> Section.LIVE; else -> null }
+            if (section != null && e.type == KeyEventType.KeyDown) {
+                if (vm.selected != section) vm.backdropUrl = null
+                vm.selected = section
+                keyedTo = section to ((keyedTo?.second ?: 0) + 1)
                 true
             } else false
         }) {

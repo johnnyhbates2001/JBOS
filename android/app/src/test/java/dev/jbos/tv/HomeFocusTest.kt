@@ -282,4 +282,13 @@ class HomeFocusTest {
         compose.awaitFocusOn("Search", 5_000)
         check(compose.waitFor(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }) { "no search box" }
     }
+
+    @Test
+    fun guideKey_opensLiveTv() {
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(android.view.KeyEvent.KEYCODE_GUIDE)
+        compose.awaitFocusOn("Live", 5_000)
+        compose.awaitText("News 1", 5_000, substring = true)
+    }
 }
