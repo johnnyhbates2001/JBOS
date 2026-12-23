@@ -158,6 +158,9 @@ fun PlayerScreen(
     /** Live only: the channel list over the picture (OK), and what it opened on. */
     var panelStart by remember { mutableStateOf<PlayerViewModel.PanelStart?>(null) }
     val panelVisible = panelStart != null
+    /** The channel list's categories column (Left); Back closes it before the list. */
+    var panelCategories by remember { mutableStateOf(false) }
+    LaunchedEffect(panelVisible) { if (!panelVisible) panelCategories = false }
     /** The audio & subtitles dialog, and which column gets focus when it opens. */
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
@@ -261,6 +264,9 @@ fun PlayerScreen(
     }
     // The sleep timer ran out with nobody watching: leave, which saves the place and frees the connection.
     LaunchedEffect(state.asleep) { if (state.asleep) exitOnce() }
+    // "Still watching?" must hear the answer: a dialog would take the keys, so it closes.
+    val sleepWarning = sleep?.warningSecs != null
+    LaunchedEffect(sleepWarning) { if (sleepWarning) showTracks = null }
     // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
     BackHandler(onBack = ::handleBack)
 
@@ -313,6 +319,7 @@ fun PlayerScreen(
                     if (it.type == KeyEventType.KeyUp) {
                         // Back while skipping or scanning cancels it, staying where playback was.
                         when {
+                            panelVisible && panelCategories -> panelCategories = false
                             panelVisible -> panelStart = null
                             infoVisible -> infoVisible = false
                             vm.isScrubbing -> vm.cancelScrub()
@@ -470,6 +477,8 @@ fun PlayerScreen(
                     panelStart = null
                     vm.tuneFromPanel(categoryId, channels, index)
                 },
+                showCategories = panelCategories,
+                onShowCategories = { panelCategories = it },
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }

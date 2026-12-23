@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 /**
  * OK during live TV: a slim list of the zapping category's channels over the picture, with what's
  * on now. Focus starts on the playing channel. Up/Down move, OK tunes (and closes the panel),
- * Left opens the categories (OK or Right picks one), Back closes.
+ * Left opens the categories (OK or Right picks one); Back closes them, or else the panel.
  */
 @Composable
 internal fun LiveChannelPanel(
@@ -57,6 +57,9 @@ internal fun LiveChannelPanel(
     start: PlayerViewModel.PanelStart,
     playingId: Long?,
     onTune: (categoryId: String?, channels: List<Channel>, index: Int) -> Unit,
+    /** The categories column is shown (the player keeps this, as Back reaches it first). */
+    showCategories: Boolean,
+    onShowCategories: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -64,7 +67,7 @@ internal fun LiveChannelPanel(
     var channels by remember { mutableStateOf(start.channels) }
     /** Which row takes focus when the channel column is shown: the playing channel, or the first. */
     var focusIndex by remember { mutableStateOf(start.playingIndex.coerceAtLeast(0)) }
-    var showCategories by remember { mutableStateOf(false) }
+    // The categories column: shown with Left; Back (in the player) hides it again.
     val categories by remember { vm.liveCategories() }.collectAsState(initial = emptyList())
     val nowNext by remember(channels) { vm.nowNextFor(channels) }.collectAsState(initial = emptyMap())
     val channelFocus = remember { FocusRequester() }
@@ -79,7 +82,7 @@ internal fun LiveChannelPanel(
             listState.scrollToItem((focusIndex - 3).coerceAtLeast(0))
             channels = loaded
             categoryId = category.id
-            showCategories = false
+            onShowCategories(false)
         }
     }
 
@@ -126,7 +129,7 @@ internal fun LiveChannelPanel(
                             selected = channel.id == playingId,
                             modifier = (if (i == focusIndex) Modifier.focusRequester(channelFocus) else Modifier)
                                 .onPreviewKeyEvent { e ->
-                                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft && !showCategories) { showCategories = true; true } else false
+                                    if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionLeft && !showCategories) { onShowCategories(true); true } else false
                                 },
                         ) {
                             ChannelLogo(channel.name, channel.logoUrl, Modifier.size(width = 56.dp, height = 36.dp))

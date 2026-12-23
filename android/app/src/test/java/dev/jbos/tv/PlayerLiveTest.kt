@@ -105,6 +105,23 @@ class PlayerLiveTest {
     }
 
     @Test
+    fun sleep_stepsThroughTheTimes_andOffAgain() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("More info")
+        // More info · Audio · Picture · Stream info · Add to Favourites · Sleep.
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 5)
+        compose.awaitFocusOn("Sleep: off")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitFocusOn("Sleep: 30 min")
+        compose.awaitText("Sleep timer: playback stops in 30 min")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER, times = 4) // 60, 90, 120, off
+        compose.awaitFocusOn("Sleep: off")
+        compose.awaitText("Sleep timer off")
+    }
+
+    @Test
     fun ok_opensTheChannelList_andTunesFromIt() {
         play(1001, "1")
         compose.awaitText("1  News 1", 5_000)
@@ -129,6 +146,12 @@ class PlayerLiveTest {
         compose.awaitText("1  News 1", 5_000)
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitFocusOn("1  News 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
+        compose.awaitFocusOn("UK | News")
+        // Back closes the categories only, back to the channels.
+        compose.press(KeyEvent.KEYCODE_BACK)
+        compose.awaitFocusOn("1  News 1")
+        compose.awaitText("OK to watch · ◀ categories · Back to close")
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("UK | News")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
