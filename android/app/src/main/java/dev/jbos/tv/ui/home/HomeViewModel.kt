@@ -328,7 +328,7 @@ class HomeViewModel(
     fun markWatched(item: ContinueItem.MovieItem) {
         viewModelScope.launch {
             try {
-                library.markMovieWatched(item.movie.id)
+                dev.jbos.tv.ui.common.FilmWatched(repo, library, trakt).set(item.movie.id, true)
                 item.olderCopies.forEach { library.clearPosition(it) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

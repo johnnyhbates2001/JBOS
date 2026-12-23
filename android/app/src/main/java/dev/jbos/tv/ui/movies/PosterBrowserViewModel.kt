@@ -43,6 +43,8 @@ class PosterBrowserViewModel(
     private val library: LibraryRepository,
     /** The Sport section: sport replays (films to the player) in lists by sport (TODO 50). */
     private val sport: Boolean = false,
+    /** A film marked watched goes to Trakt too; null in tests. */
+    private val trakt: dev.jbos.data.repo.TraktRepository? = null,
 ) : ViewModel() {
 
     val categories: StateFlow<List<Category>?> = (if (sport) repo.sportCategories() else repo.categories(type))
@@ -134,9 +136,11 @@ class PosterBrowserViewModel(
     val watchedIds: StateFlow<Set<Long>> = (if (type == ContentType.MOVIE) library.watchedMovieIds() else flowOf(emptySet()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    private val filmWatched = dev.jbos.tv.ui.common.FilmWatched(repo, library, trakt)
+
     /** Marks a film watched or not (from its menu). */
     fun setWatched(item: PosterItem, watched: Boolean) {
-        save("mark the film watched") { library.setMovieWatched(item.id, watched) }
+        save("mark the film watched") { filmWatched.set(item.id, watched) }
     }
 
     private val requestedCategory = MutableStateFlow<String?>(null)

@@ -53,6 +53,8 @@ class SearchViewModel(
     private val sport: Boolean = false,
     /** For Watchlist and watched badges and the posters' menu; null leaves them off. */
     private val library: LibraryRepository? = null,
+    /** A film marked watched goes to Trakt too; null in tests. */
+    private val trakt: dev.jbos.data.repo.TraktRepository? = null,
 ) : ViewModel() {
     /** The result opened last ("m12", "s34", "c5"…), until focus has gone back to it. */
     var lastOpened: String? = null
@@ -148,9 +150,9 @@ class SearchViewModel(
 
     /** Marks a film watched or not (from its menu). */
     fun setWatched(item: PosterItem, watched: Boolean) {
-        val library = library ?: return
+        val films = library?.let { dev.jbos.tv.ui.common.FilmWatched(repo, it, trakt) } ?: return
         viewModelScope.launch {
-            runCatching { library.setMovieWatched(item.id, watched) }
+            runCatching { films.set(item.id, watched) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else JbosLog.w(TAG, "Couldn't mark the film watched", it) }
         }
     }

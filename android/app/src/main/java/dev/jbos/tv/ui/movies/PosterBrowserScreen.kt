@@ -126,7 +126,7 @@ fun PosterBrowserScreen(
     /** The category asked for is open (or can't be): the request is done. */
     onCategoryOpened: () -> Unit = {},
 ) {
-    val vm = jbosViewModel(key = if (sport) "posters-SPORT" else "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository, sport) }
+    val vm = jbosViewModel(key = if (sport) "posters-SPORT" else "posters-${type.name}") { PosterBrowserViewModel(type, catalogRepository, libraryRepository, sport, traktRepository) }
     val favoriteIds by vm.favoriteIds.collectAsStateWithLifecycle()
     val newEpisodeIds by vm.newEpisodeIds.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()

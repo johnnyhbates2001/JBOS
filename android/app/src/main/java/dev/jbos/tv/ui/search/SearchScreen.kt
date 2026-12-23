@@ -100,7 +100,7 @@ fun SearchScreen(
     /** Focus went back to the result opened last. */
     onFocusRestored: () -> Unit = {},
 ) {
-    val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport, libraryRepository) }
+    val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport, libraryRepository, traktRepository) }
     val followedTeams by vm.followedTeams.collectAsStateWithLifecycle()
     if (onBack != null) BackHandler(onBack = onBack)
     val query by vm.query.collectAsStateWithLifecycle()

@@ -43,6 +43,7 @@ This setup fix is not counted as a cycle.
 | 2 | Bug | Series / Trakt | Bulk "mark watched" sends one Trakt request instead of one per episode | 1dc34b8 | 446/0 | 0 errors | Skipped: owner watching |
 | 3 | Small feature | Home | See all at the end of Recently added movies / TV shows, opening that category | 441f4dd | 448/0 | 0 errors | Skipped: owner watching |
 | 4 | Performance | Live guide | Guide rows place programmes with a small Layout instead of a BoxWithConstraints (subcomposition) per row | 577d6e4 | 449/0 | 0 errors | Pending: owner watching; to measure when free |
+| 5 | UI polish | Film page | Action row centred; the round watched button says what it does when focused | 1277bc9 | 450/0 | 0 errors | Skipped: TV offline (asleep) |
 
 ## Cycle details
 
@@ -121,12 +122,32 @@ This setup fix is not counted as a cycle.
   faster still, but loses Text's ellipsis and the reminder bell layout for a gain the TV hasn't shown is
   needed.
 
+### 5. Film page: the watched button lines up and is labelled on focus (1277bc9)
+
+- **Review:** Robolectric screenshots of the screens (film page, Settings, Search, pause screen, playback error). On the
+  film page the round watched button (44 dp) sat top-aligned beside 37 dp pills, so it hung lower than its
+  row. It also showed only a tick: its label was for TalkBack, so a remote user had to guess what it does.
+- **Change:** the action row centres its buttons vertically. `JbosIconButton` gains `labelOnFocus`: focused, it
+  widens into a pill with the icon and its label ("Mark as watched" or "Watched: OK to unmark"); unfocused it
+  stays round, so the row still fits with Resume, Play from start, 👍 👎 and Retry. The switch is instant (no
+  animation).
+- **Test:** new `HomeFocusTest.movieDetail_watchedButton_saysWhatItDoes_whenFocused` (no label until focused; D-pad
+  to it; OK marks the film and the label changes). Screenshot `06b_movie_detail_watched_focused` checked: the
+  focused pill is the row's height and in line with its neighbours.
+- **Build:** `assembleDebug` OK; suite 450/0; lint 0 errors.
+- **TV:** skipped. adb reports the Stick offline (asleep), and the rules say not to wake it.
+- **Rejected:** (a) a permanently labelled "Mark as watched" pill: with Resume, Trakt thumbs and an error, the
+  unbounded row runs off screen (about 1030 dp of 960). (b) Search channel cards showing the same initials
+  ("N1") for News 1, 10 and 11: real channels have logos, so this only shows in test data.
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
 - A try/catch around the series page's single-episode tick (cycle 2): no realistic failure.
 - A separate "New" virtual category for provider-category users (cycle 3): duplicates Recently added; heavy query.
 - Guide timeline drawn by hand with TextMeasurer (cycle 4): complexity for an unproven gain.
+- A permanently labelled watched pill on the film page (cycle 5): overflows the row in the worst case.
+- Search channel-card initials collisions (cycle 5): only visible with logo-less test data.
 
 ## Blocked / skipped
 
@@ -134,6 +155,7 @@ This setup fix is not counted as a cycle.
 - Cycle 2 TV step: owner watching; and the change only affects Trakt traffic.
 - Cycle 3 TV step: owner watching. Cycle 3 took the feature slot ahead of performance for that reason.
 - Cycle 4 TV step: owner watching.
+- Cycle 5 TV step: Stick offline (asleep); not woken.
 
 ## Pending measurements
 

@@ -321,6 +321,22 @@ class TraktClient(
             )
         }
 
+    /** Adds films to the watched history at [watchedAtMs] ([add]), or takes all their plays off. */
+    suspend fun setMoviesWatched(token: String, movies: List<TraktTitle>, add: Boolean, watchedAtMs: Long? = null) {
+        if (movies.isEmpty()) return
+        val body = buildJsonObject {
+            put("movies", buildJsonArray {
+                movies.forEach { m ->
+                    add(buildJsonObject {
+                        titleFields(m)
+                        if (add && watchedAtMs != null) put("watched_at", Instant.ofEpochMilli(watchedAtMs).toString())
+                    })
+                }
+            })
+        }
+        check(post("$apiUrl/sync/history" + if (add) "" else "/remove", body, token))
+    }
+
     /** Rates a film ([type] "movie") or show ("show") 1 to 10, or takes the rating off ([rating] null). */
     suspend fun rate(token: String, type: String, title: TraktTitle, rating: Int?) {
         val body = buildJsonObject {

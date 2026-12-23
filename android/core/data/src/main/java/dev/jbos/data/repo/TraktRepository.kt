@@ -331,6 +331,27 @@ class TraktRepository(
         }
     }
 
+    /**
+     * A film marked watched (or not) by hand, from its page or a poster's menu: on Trakt too, as
+     * episodes are. Watching one to the end needs no call (the scrobble does it). Never throws.
+     */
+    fun setMovieWatched(item: WatchItem.Movie, watched: Boolean) {
+        if (client == null) return
+        events.trySend {
+            // On Household, everyone's history too.
+            for (libraryId in watchers()) {
+                withToken("update Trakt's history", libraryId) { c, t ->
+                    val movie = find("movie", item.name, item.year, item.tmdbId) ?: return@withToken
+                    val wait = lastPostAt + POST_GAP_MS - now()
+                    if (wait > 0) pause(wait)
+                    c.setMoviesWatched(t, listOf(movie), add = watched, watchedAtMs = now())
+                    lastPostAt = now()
+                    JbosLog.i(TAG, if (watched) "Ticked a film on Trakt" else "Unticked a film on Trakt")
+                }
+            }
+        }
+    }
+
     // ---- Ratings ----
 
     /** Each profile's ratings by kind: Trakt id to rating, and when they were read. */

@@ -238,6 +238,21 @@ class TraktTest {
         assertTrue(calls.indexOfFirst { it.path == "/sync/history" } < calls.indexOfFirst { it.path == "/sync/history/remove" })
     }
 
+    @Test fun tickingAFilmByHand_isSentToTrakt() {
+        signIn()
+        replies["/search/movie"] = 200 to """[{"type":"movie","movie":{"title":"Dune","year":2021,"ids":{"trakt":287071}}}]"""
+        replies["/sync/history"] = 201 to "{}"
+        replies["/sync/history/remove"] = 200 to "{}"
+        val film = WatchItem.Movie("EN - Dune (2021)", 2021)
+        container.traktRepository.setMovieWatched(film, true)
+        container.traktRepository.setMovieWatched(film, false)
+        waitUntil("the untick") { calls.any { it.path == "/sync/history/remove" } }
+        val add = calls.single { it.path == "/sync/history" }.body
+        assertTrue(add, add.contains("\"movies\"") && add.contains("\"trakt\":287071") && add.contains("watched_at"))
+        val remove = calls.single { it.path == "/sync/history/remove" }.body
+        assertTrue(remove, remove.contains("\"trakt\":287071") && !remove.contains("watched_at"))
+    }
+
     @Test fun tickingASeason_isOneRequest() {
         signIn()
         replies["/search/show"] = 200 to """[{"type":"show","show":{"title":"Drama Series 1","year":2021,"ids":{"trakt":71}}}]"""
