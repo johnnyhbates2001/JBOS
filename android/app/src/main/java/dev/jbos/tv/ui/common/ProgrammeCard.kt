@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,12 +99,21 @@ fun reminderKey(hit: ProgrammeHit): String = "${hit.channel.id}:${hit.programme.
 @Composable
 fun rememberProgrammeReminders(toast: (String) -> Unit): ProgrammeReminders {
     val repo = LocalAppContainer.current.catalogRepository
-    val keys by remember(repo) { repo.reminders().map { list -> list.map { it.key }.toSet() } }.collectAsState(initial = emptySet())
+    val saved by remember(repo) { repo.reminders().map { list -> list.map { it.key }.toSet() } }.collectAsState(initial = emptySet())
+    // Presses not saved yet: OK twice in quick succession sets then clears, rather than setting twice.
+    val pending = remember { androidx.compose.runtime.mutableStateMapOf<String, Boolean>() }
+    androidx.compose.runtime.LaunchedEffect(saved) { pending.keys.toList().forEach { k -> if ((k in saved) == pending[k]) pending.remove(k) } }
+    val keys = saved + pending.filterValues { it }.keys - pending.filterValues { !it }.keys
     val scope = rememberCoroutineScope()
+    val saving = remember { kotlinx.coroutines.sync.Mutex() } // in press order
     return remember(keys) {
         ProgrammeReminders(keys) { hit ->
-            val on = reminderKey(hit) !in keys
-            scope.launch { runCatching { repo.setReminder(hit, on) } }
+            val key = reminderKey(hit)
+            val on = !(pending[key] ?: (key in saved))
+            pending[key] = on
+            scope.launch {
+                runCatching { saving.withLock { repo.setReminder(hit, on) } }.onFailure { if (pending[key] == on) pending.remove(key) }
+            }
             toast(
                 if (on) "🔔 Reminder set: ${hit.programme.title}, ${programmeWhen(hit.programme)} on ${hit.channel.name}"
                 else "Reminder removed: ${hit.programme.title}",

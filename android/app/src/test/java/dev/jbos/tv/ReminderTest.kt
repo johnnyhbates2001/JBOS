@@ -237,4 +237,28 @@ class ReminderTest {
         repo.fixtures = null
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
     }
+
+    @Test fun okTwiceQuickly_setsThenClears() {
+        val hit = weatherWatch()
+        val toasts = mutableListOf<String>()
+        var reminders: dev.jbos.tv.ui.common.ProgrammeReminders? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                reminders = dev.jbos.tv.ui.common.rememberProgrammeReminders { toasts += it }
+            }
+        }
+        compose.waitForIdle()
+        // Both presses before the first is saved.
+        compose.runOnUiThread {
+            reminders!!.toggle(hit)
+            reminders!!.toggle(hit)
+        }
+        assertTrue(toasts[0], toasts[0].startsWith("🔔 Reminder set"))
+        assertTrue(toasts[1], toasts[1].startsWith("Reminder removed"))
+        compose.waitForIdle()
+        check(compose.waitFor(3_000) { runBlocking { repo.reminders().first().isEmpty() } })
+        // And the cards show it off, once the saves have settled.
+        check(compose.waitFor(3_000) { reminders!!.keys.isEmpty() }) { reminders!!.keys.toString() }
+        assertTrue(runBlocking { repo.reminders().first().isEmpty() })
+    }
 }
