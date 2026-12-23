@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
@@ -53,5 +54,19 @@ class OnboardingTest {
             compose.onAllNodes(androidx.compose.ui.test.hasText("Please fill in", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }) { "validation error not shown" }
         compose.screenshot("00b_onboarding_validation")
+    }
+
+    @Test
+    fun pastingAPlaylistLink_fillsInTheLogin() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { OnboardingScreen(editing = false, onSaved = {}, onCancel = null) }
+            }
+        }
+        compose.awaitFocusOn("Server URL")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0]
+            .performTextReplacement("http://example.test:8080/get.php?username=alice&password=s3cret&type=m3u_plus")
+        compose.awaitText("alice", 3_000)
+        compose.awaitText("http://example.test:8080", 3_000)
     }
 }

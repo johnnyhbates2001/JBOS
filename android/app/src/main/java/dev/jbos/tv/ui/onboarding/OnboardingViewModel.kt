@@ -39,7 +39,16 @@ class OnboardingViewModel(private val accounts: AccountRepository) : ViewModel()
     }
 
     // Editing any field invalidates a previous successful check.
-    fun onServerUrl(v: String) = _state.update { it.copy(serverUrl = v, validated = null, status = null, error = null) }
+    /** A pasted playlist link with the login in it fills in all three fields (only pasted: typed letter by letter,
+     * it would match at the password's first letter). */
+    fun onServerUrl(v: String) {
+        val pasted = v.length - _state.value.serverUrl.length > 1
+        val link = if (pasted) dev.jbos.xtream.XtreamCredentials.fromLink(v) else null
+        _state.update {
+            if (link != null) it.copy(serverUrl = link.first, username = link.second, password = link.third, validated = null, status = null, error = null)
+            else it.copy(serverUrl = v, validated = null, status = null, error = null)
+        }
+    }
     fun onUsername(v: String) = _state.update { it.copy(username = v, validated = null, status = null, error = null) }
     fun onPassword(v: String) = _state.update { it.copy(password = v, validated = null, status = null, error = null) }
 

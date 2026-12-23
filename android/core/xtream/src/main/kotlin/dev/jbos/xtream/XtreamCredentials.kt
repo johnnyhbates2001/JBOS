@@ -41,6 +41,20 @@ data class XtreamCredentials(
          * Accepts what people paste: missing scheme, trailing slash, or a full player_api.php link.
          * Returns null if it cannot be made into an http(s) URL.
          */
+        /**
+         * A provider's playlist or API link with the login in it ("http://host:8080/get.php?username=a&password=b&type=m3u"):
+         * its server, username and password. Null when it doesn't carry both.
+         */
+        fun fromLink(input: String): Triple<String, String, String>? {
+            var s = input.trim()
+            if (!s.contains("://")) s = "http://$s"
+            val url = s.toHttpUrlOrNull() ?: return null
+            val username = url.queryParameter("username")?.takeIf { it.isNotBlank() } ?: return null
+            val password = url.queryParameter("password")?.takeIf { it.isNotBlank() } ?: return null
+            val server = normalizeServerUrl(url.newBuilder().query(null).build().toString()) ?: return null
+            return Triple(server, username, password)
+        }
+
         fun normalizeServerUrl(input: String): String? {
             var s = input.trim()
             if (s.isEmpty()) return null
