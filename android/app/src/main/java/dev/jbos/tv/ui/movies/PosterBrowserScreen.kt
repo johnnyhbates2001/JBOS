@@ -1,7 +1,6 @@
 package dev.jbos.tv.ui.movies
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import dev.jbos.domain.rules.DisplayTitle
@@ -184,11 +183,13 @@ fun PosterBrowserScreen(
     val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && (it.items.isNotEmpty() || watchlist.isNotEmpty()) }
     val gridState = rememberSaveable(selectedId, saver = LazyGridState.Saver) { LazyGridState() }
     val posterMemory = rememberFocusMemory(selectedId, sortOrder)
-    // In the posters, the categories fade away over them; the grid itself never changes shape.
+    // Choosing a category: it and five columns of posters. In the posters: seven columns, the
+    // categories gone. The switch is one layout pass; the slide after it is drawing only.
     val inGrid = vm.focusInGrid && canEnterGrid
-    // Read only while drawing (graphicsLayer): the fade never recomposes the screen.
+    // 1 with the categories shown, 0 without. Read only while drawing (graphicsLayer): the slide
+    // never recomposes or relays out the screen.
     val panelShown = animateFloatAsState(if (inGrid) 0f else 1f, tween(JbosMotion.CrossfadeMs, easing = JbosMotion.Ease), label = "categories")
-    val columns = COLUMNS
+    val columns = if (inGrid) WIDE_COLUMNS else COLUMNS
     /** The poster with focus, for the header above the grid. */
     var focusedItem by remember { mutableStateOf<PosterItem?>(null) }
     /** Up from the top row of posters: Sort (Search in Sport, which has no Sort). */
@@ -219,17 +220,22 @@ fun PosterBrowserScreen(
     }
 
     Box(Modifier.fillMaxSize().undoKey(toast)) {
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .padding(start = JbosSpacing.XL, end = JbosSpacing.SafeHorizontal),
         ) {
+            // Room for the categories, chosen so a poster is the same size in five columns beside
+            // them as in seven without: the switch moves posters, it never resizes (and so never
+            // reloads) one.
+            val panelSpace = panelSpaceFor(maxWidth)
+            val besidePanel = Modifier.padding(start = if (inGrid) 0.dp else panelSpace)
             Box(Modifier.fillMaxSize()) {
                 val list = movieList
                 when {
-                    list == null || list.categoryId != selectedId -> PosterGridSkeleton(columns)
-                    list.items.isEmpty() && sport -> MessageState(title = "No replays here now", message = "Replays come and go as your provider adds and removes them.")
-                    list.items.isEmpty() && !forYou -> MessageState(title = "No $noun in this category", message = null)
+                    list == null || list.categoryId != selectedId -> Box(besidePanel) { PosterGridSkeleton(columns) }
+                    list.items.isEmpty() && sport -> Box(besidePanel) { MessageState(title = "No replays here now", message = "Replays come and go as your provider adds and removes them.") }
+                    list.items.isEmpty() && !forYou -> Box(besidePanel) { MessageState(title = "No $noun in this category", message = null) }
                     else -> {
                         LaunchedEffect(list) {
                             if (vm.scrollToTop) {
@@ -303,7 +309,10 @@ fun PosterBrowserScreen(
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(columns),
-                            modifier = Modifier.weight(1f).fillMaxWidth().restoreFocus(posterMemory) { firstPosterEntry.orDefault() }
+                            modifier = Modifier.weight(1f).fillMaxWidth().then(besidePanel)
+                                // Slides from where it was before the switch to where it is now (drawing only).
+                                .graphicsLayer { translationX = panelSpace.toPx() * if (inGrid) panelShown.value else panelShown.value - 1f }
+                                .restoreFocus(posterMemory) { firstPosterEntry.orDefault() }
                                 // ◀◀ ▶▶: a screenful at a time, or (A–Z) a letter at a time.
                                 .onPreviewKeyEvent { e ->
                                     val forward = when (e.key) { Key.MediaFastForward -> true; Key.MediaRewind -> false; else -> return@onPreviewKeyEvent false }
@@ -440,20 +449,19 @@ fun PosterBrowserScreen(
                 }
             }
 
-            // The categories, over the left of the posters (which never move): shown while choosing
-            // one, faded and slid away once in the posters. Only drawing changes, never layout.
+            // The categories, left of the posters while choosing one; they fade and slide away once in the
+            // posters. Only drawing changes as they go, never layout.
             LazyColumn(
                 state = rememberLazyListState(),
                 modifier = Modifier
-                    .width(CategoryPanelWidth)
+                    .width(panelSpace - CategoryPanelGap)
                     .fillMaxHeight()
-                    // Below the header, so the category's name and count stay in view.
+                    // Level with the posters, under the header.
                     .padding(top = CategoryPanelTop)
                     .graphicsLayer {
                         alpha = panelShown.value
                         translationX = -(1f - panelShown.value) * 48.dp.toPx()
                     }
-                    .background(Brush.horizontalGradient(0.75f to JbosPalette.Base.copy(alpha = 0.96f), 1f to JbosPalette.Base.copy(alpha = 0f)))
                     .restoreFocus(categoryMemory) { categoryEntry.orDefault() },
                 contentPadding = PaddingValues(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -581,11 +589,23 @@ fun PosterBrowserScreen(
     }
 }
 
-/** Posters per row, whether the categories show over them or not. */
-private const val COLUMNS = 7
+/** Posters per row beside the categories, and once in the posters (the categories gone). */
+private const val COLUMNS = 5
+private const val WIDE_COLUMNS = 7
 
-/** The category list over the posters: its width, and how far down it starts (under the header). */
-private val CategoryPanelWidth = 230.dp
+/** The gap between the categories and the posters, and how far down the categories start. */
+private val CategoryPanelGap = 16.dp
+
+/**
+ * Room for the categories (with the gap after them) in a browser [width] wide: whatever makes a
+ * poster as wide in [COLUMNS] beside them as in [WIDE_COLUMNS] without (about 228 dp on a TV).
+ * The grid's side padding is 8 dp each side, its gaps [JbosSpacing.CardGap].
+ */
+internal fun panelSpaceFor(width: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+    val gap = JbosSpacing.CardGap
+    val poster = (width - 16.dp - gap * (WIDE_COLUMNS - 1)) / WIDE_COLUMNS
+    return (width - 16.dp - gap * (COLUMNS - 1) - poster * COLUMNS).coerceAtLeast(180.dp)
+}
 private val CategoryPanelTop = 64.dp
 
 /** "12 films", "1 show", "3 replays". */
