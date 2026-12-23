@@ -205,7 +205,7 @@ interface GuideMatchDao {
     suspend fun insertFeedChannels(items: List<GuideFeedChannelEntity>)
 
     @Query(
-        "SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND (displayName LIKE :pattern OR guideId LIKE :pattern) " +
+        "SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND (displayName LIKE :pattern ESCAPE '\\' OR guideId LIKE :pattern ESCAPE '\\') " +
             "ORDER BY displayName COLLATE NOCASE LIMIT :limit",
     )
     suspend fun searchFeedChannels(accountId: String, pattern: String, limit: Int): List<GuideFeedChannelEntity>

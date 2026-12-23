@@ -79,6 +79,9 @@ class GuideMatchImportTest {
         assertEquals(4, epg.feedChannelCount())
         assertEquals(listOf("sportA.uk", "sportB.uk"), epg.searchFeedChannels("sport").map { it.id })
         assertEquals(listOf("newsthree.uk"), epg.searchFeedChannels("NEWS 3").map { it.id })
+        // Typed % and _ are themselves, not wildcards.
+        assertEquals(emptyList<String>(), epg.searchFeedChannels("sport_").map { it.id })
+        assertEquals(emptyList<String>(), epg.searchFeedChannels("%").map { it.id })
 
         // News 1 is linked by the provider; pick the feed's "Sport 1" (sportA) by hand instead.
         assertEquals(GuideLink(GuideLink.Source.PROVIDER, "news1.uk", "News 1"), epg.guideLink(1001))
