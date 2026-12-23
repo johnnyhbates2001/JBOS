@@ -22,7 +22,7 @@ class TraktViewModel(private val repo: TraktRepository) : ViewModel() {
     fun onButton() {
         when {
             signIn.value is TraktSignIn.Waiting || signIn.value is TraktSignIn.Starting -> repo.cancelSignIn()
-            connectedAs.value != null -> viewModelScope.launch { repo.disconnect() }
+            connectedAs.value != null -> viewModelScope.launch { runCatching { repo.disconnect() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w("Trakt", "Couldn't disconnect", it) } }
             else -> repo.startSignIn()
         }
     }

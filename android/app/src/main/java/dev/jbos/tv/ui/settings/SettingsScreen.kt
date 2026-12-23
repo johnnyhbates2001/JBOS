@@ -265,7 +265,7 @@ fun SettingsScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 JbosButton("Refresh", onClick = vm::refreshStatus, icon = JbosIcons.Refresh, modifier = Modifier.entryFocus(pageStart))
                                 LeavingButton("Change account", onChangeAccount)
-                                JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
+                                ConfirmButton("Sign out", "OK again to sign out", onConfirm = { vm.signOut(onSignedOut) })
                             }
                         }
                         SettingsPanel("Servers") {
@@ -366,14 +366,28 @@ fun SettingsScreen(
                                 )
                             }
                             if (signIn is dev.jbos.data.repo.TraktSignIn.Failed) Text(signIn.message, style = JbosType.Body, color = JbosPalette.Error)
-                            // One button whose label changes, so focus stays on it.
+                            // One button whose label changes, so focus stays on it. Disconnecting takes a
+                            // second OK: signing in again means codes typed on a phone.
+                            val signingIn = signIn is dev.jbos.data.repo.TraktSignIn.Waiting || signIn is dev.jbos.data.repo.TraktSignIn.Starting
+                            var disconnectArmed by remember { mutableStateOf(false) }
+                            androidx.compose.runtime.LaunchedEffect(disconnectArmed) {
+                                if (disconnectArmed) { kotlinx.coroutines.delay(5_000); disconnectArmed = false }
+                            }
                             JbosButton(
                                 when {
-                                    signIn is dev.jbos.data.repo.TraktSignIn.Waiting || signIn is dev.jbos.data.repo.TraktSignIn.Starting -> "Cancel"
-                                    traktUser != null -> "Disconnect"
+                                    signingIn -> "Cancel"
+                                    traktUser != null -> if (disconnectArmed) "OK again to disconnect" else "Disconnect"
                                     else -> "Connect Trakt"
                                 },
-                                onClick = traktVm::onButton,
+                                onClick = {
+                                    if (!signingIn && traktUser != null && !disconnectArmed) {
+                                        disconnectArmed = true
+                                    } else {
+                                        disconnectArmed = false
+                                        traktVm.onButton()
+                                    }
+                                },
+                                selected = disconnectArmed,
                                 modifier = Modifier.entryFocus(pageStart),
                             )
                         }
@@ -599,7 +613,7 @@ fun SettingsScreen(
                                 val user = subtitlesUser
                                 if (user != null) {
                                     Text("Signed in to OpenSubtitles as $user", style = JbosType.Body, color = JbosPalette.Secondary)
-                                    JbosButton("Sign out of OpenSubtitles", onClick = subtitlesVm::signOut)
+                                    ConfirmButton("Sign out of OpenSubtitles", "OK again to sign out", onConfirm = subtitlesVm::signOut)
                                 } else {
                                     JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
                                 }
@@ -704,6 +718,25 @@ private fun TextDialog(
        }
       }
     }
+}
+
+/**
+ * A button for something that can't be undone (signing out, disconnecting): the first OK turns it
+ * into [confirmLabel] for a few seconds, and only a second OK then does it. Its label changes in
+ * place, so focus stays on it.
+ */
+@Composable
+private fun ConfirmButton(label: String, confirmLabel: String, onConfirm: () -> Unit, modifier: Modifier = Modifier) {
+    var armed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(armed) {
+        if (armed) { kotlinx.coroutines.delay(5_000); armed = false }
+    }
+    JbosButton(
+        if (armed) confirmLabel else label,
+        onClick = { if (armed) { armed = false; onConfirm() } else armed = true },
+        selected = armed,
+        modifier = modifier,
+    )
 }
 
 @Composable

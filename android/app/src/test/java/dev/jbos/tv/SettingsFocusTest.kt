@@ -89,6 +89,28 @@ class SettingsFocusTest {
         assertTrue("Focus left the page", compose.waitFor(3_000) { focused("Off") })
     }
 
+    /** Signing out wipes the login (hard to type again on a TV): it takes a second OK. */
+    @Test fun signOut_takesASecondOk() {
+        var signedOut = false
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { SettingsScreen(EntryFocus(), onChangeAccount = {}, onResync = {}, onManageCategories = {}, onSignedOut = { signedOut = true }) }
+            }
+        }
+        compose.awaitText("Login, status and servers")
+        compose.onNode(hasText("Login, status and servers")).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the page: Refresh
+        assertTrue(compose.waitFor(3_000) { focused("Refresh") })
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 2) // Change account, Sign out
+        assertTrue(compose.waitFor(3_000) { focused("Sign out") })
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(compose.waitFor(3_000) { focused("OK again to sign out") })
+        assertTrue("signed out on the first OK", !signedOut && runBlocking { container.accountRepository.credentials.first() } != null)
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(compose.waitFor(3_000) { signedOut })
+    }
+
     /** Deleting a profile removes the focused Delete: focus goes to "Add profile…" on the same page. */
     @Test fun deletingAProfile_focusesAddProfile() {
         runBlocking { container.profileRepository.add("Sam")!! }
