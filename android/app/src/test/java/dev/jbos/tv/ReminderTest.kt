@@ -241,6 +241,23 @@ class ReminderTest {
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
     }
 
+    @Test fun fixturesFailingOnce_areTriedAgainAtTheNextCheck() = runBlocking {
+        val now = System.currentTimeMillis()
+        val kickoff = now + 75 * MIN
+        var down = true
+        repo.fixtures = { team ->
+            if (down) error("no network")
+            if (team == "FOOTBALL:made-up united") listOf(Fixture("Made-up United", "Example City", kickoff)) else emptyList()
+        }
+        seedMatch(start1 = now + 30 * MIN, start2 = now + 45 * MIN, kickoff = kickoff, description = null)
+        assertTrue(repo.dueReminders(now = kickoff - 4 * MIN).isEmpty())
+        down = false
+        // Twenty seconds on, not five minutes: the match is found.
+        assertEquals(kickoff, repo.dueReminders(now = kickoff - 4 * MIN + 20_000).single().main.kickoffMs)
+        repo.fixtures = null
+        container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
+    }
+
     @Test fun kickoffFromFixtures_andAFavouriteChannelFirst() = runBlocking {
         val now = System.currentTimeMillis()
         val kickoff = now + 75 * MIN

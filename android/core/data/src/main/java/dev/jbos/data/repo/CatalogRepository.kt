@@ -422,7 +422,7 @@ class CatalogRepository(
         if (hits.isEmpty()) return hits
         val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
         val lookup = fixtures
-        val byTeam = if (lookup == null) emptyMap() else teams.associateWith { runCatching { lookup(it) }.getOrDefault(emptyList()) }
+        val byTeam = if (lookup == null) emptyMap() else teams.associateWith { runCatching { lookup(it) }.onFailure { fixtureFailures.incrementAndGet() }.getOrDefault(emptyList()) }
         return hits.map { hit ->
             val p = hit.programme
             val fromFixtures = byTeam.firstNotNullOfOrNull { (team, list) ->
@@ -467,15 +467,22 @@ class CatalogRepository(
     // at every check (several times a minute, even while something plays): each lookup searches
     // every programme in the guide by title. It looks [FOLLOWED_REFRESH_MS] further ahead to cover
     // the checks until the next one; [Reminder.isDueAt] picks out what's due at each.
-    private var followedCache: Triple<List<Any>, Long, List<Reminder>>? = null
+    private var followedCache: Triple<List<Any?>, Long, List<Reminder>>? = null
+    private val fixtureFailures = java.util.concurrent.atomic.AtomicInteger()
 
     private suspend fun followedReminders(now: Long): List<Reminder> {
         val follows = follows().first()
         val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
-        val key = listOf(accounts.currentCredentials().accountId, follows, teams)
+        val accountId = accounts.currentCredentials().accountId
+        // A new guide, or another profile (whose favourites pick the channel), looks again.
+        val guide = runCatching { settings.epgImportedAt(accountId).first() }.getOrNull()
+        val key = listOf(accountId, libraryId(), guide, follows, teams)
         followedCache?.takeIf { it.first == key && now - it.second in 0 until FOLLOWED_REFRESH_MS }?.let { return it.third }
-        return comingUp(follows, now, withinMs = Reminder.MATCH_EARLY_MS + FOLLOWED_REFRESH_MS, teams = true).map(Reminder::of)
-            .also { followedCache = Triple(key, now, it) }
+        val failuresBefore = fixtureFailures.get()
+        // A wide limit: a keyword on lots of channels now mustn't crowd out what starts next.
+        return comingUp(follows, now, withinMs = Reminder.MATCH_EARLY_MS + FOLLOWED_REFRESH_MS, limit = FOLLOWED_LIMIT, teams = true).map(Reminder::of)
+            // Kept for the next checks, unless the fixtures couldn't be had: then try again next time.
+            .also { if (fixtureFailures.get() == failuresBefore) followedCache = Triple(key, now, it) }
     }
 
     // ---------- Home page ----------
@@ -527,7 +534,7 @@ class CatalogRepository(
         val teams = runCatching { followedSportTeams().first() }.getOrDefault(emptySet())
         return teams.flatMap { team ->
             val sport = Sport.ofTeamKey(team) ?: return@flatMap emptyList()
-            val list = runCatching { lookup(team) }.getOrDefault(emptyList())
+            val list = runCatching { lookup(team) }.onFailure { fixtureFailures.incrementAndGet() }.getOrDefault(emptyList())
             if (list.isEmpty()) return@flatMap emptyList()
             Sport.searchNames(team)
                 .flatMap { searchProgrammes(it, limit = limit, withinMs = withinMs, now = now) }
@@ -1683,6 +1690,7 @@ class CatalogRepository(
         const val SPORT_TITLES_FORMAT = 1
         /** How often the followed keywords and teams are looked up in the guide for reminders. */
         const val FOLLOWED_REFRESH_MS = 5 * 60_000L
+        private const val FOLLOWED_LIMIT = 60
         const val POPULARITY_CACHE_MS = 5 * 60_000L
         /** Most sport replays read (the newest added). */
         const val SPORT_LIMIT = 20_000
