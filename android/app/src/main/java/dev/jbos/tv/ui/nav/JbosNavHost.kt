@@ -35,6 +35,7 @@ import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
 import dev.jbos.tv.ui.categories.CategoryManagerScreen
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.jbos.tv.ui.player.PlayerScreen
 import dev.jbos.tv.ui.series.SeriesDetailScreen
 import dev.jbos.tv.ui.sync.SyncScreen
@@ -92,7 +93,8 @@ data class PlayerRoute(
 fun JbosNavHost(container: AppContainer) {
     val online by container.networkMonitor.online.collectAsState()
     var inPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
+    // When a key was last pressed: someone browsing is awake (see [rememberSleepStop]).
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { container.lastKeyAtMs = System.currentTimeMillis(); false }) {
         JbosNavGraph(container, onInPlayer = { inPlayer = it })
         // Not over the player: it says so itself (and the strip would cover subtitles and controls).
         OfflineBanner(offline = !online && !inPlayer, modifier = Modifier.align(Alignment.BottomCenter))

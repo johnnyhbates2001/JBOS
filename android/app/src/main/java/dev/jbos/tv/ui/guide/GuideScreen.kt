@@ -95,6 +95,7 @@ import dev.jbos.tv.ui.components.focusProgress
 import dev.jbos.tv.ui.components.jbosFocus
 import dev.jbos.tv.ui.player.LivePreviewVideo
 import dev.jbos.tv.ui.player.PreviewWhenSettled
+import dev.jbos.tv.ui.player.rememberSleepStop
 import dev.jbos.tv.ui.player.rememberLivePreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -173,7 +174,7 @@ fun GuideScreen(
     LaunchedEffect(previewChannel?.id, previewsOn) {
         previewUrl = if (previewChannel != null && previewsOn) runCatching { vm.streamUrl(previewChannel) }.getOrNull() else null
     }
-    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = dev.jbos.tv.ui.common.LocalAppContainer.current.sleepTimer.timeUp)
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = rememberSleepStop())
     val play: (Channel, String) -> Unit = { channel, categoryId ->
         // The preview already playing this channel goes full screen as it is (TODO 38);
         // any other preview stops first, freeing the provider connection.

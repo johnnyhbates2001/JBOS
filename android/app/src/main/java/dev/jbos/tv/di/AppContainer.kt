@@ -195,6 +195,8 @@ class AppContainer(
     val previewHandoff = dev.jbos.tv.ui.player.PreviewHandoff()
     /** The sleep timer: one for the app, so it carries on from one player screen to the next. */
     val sleepTimer = dev.jbos.tv.ui.player.SleepTimer(appScope)
+    /** When a remote key was last pressed anywhere in the app. */
+    @Volatile var lastKeyAtMs: Long = 0L
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
             epgRepository.refresh()

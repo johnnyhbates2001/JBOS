@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
+import kotlinx.coroutines.flow.filter
 
 /**
  * A small, muted live picture for the guide and Home. One decoder at a time: the ExoPlayer is
@@ -158,6 +159,18 @@ fun LivePreviewVideo(state: LivePreviewState, modifier: Modifier = Modifier) {
         onRelease = { it.player = null },
         modifier = modifier.fillMaxSize(),
     )
+}
+
+/**
+ * The sleep timer running out, for a preview on Home or in the guide: unless a key was pressed
+ * lately, since someone still browsing is awake (they see no "Still watching?" here).
+ */
+@Composable
+fun rememberSleepStop(): kotlinx.coroutines.flow.Flow<Unit> {
+    val container = dev.jbos.tv.ui.common.LocalAppContainer.current
+    return androidx.compose.runtime.remember(container) {
+        container.sleepTimer.timeUp.filter { System.currentTimeMillis() - container.lastKeyAtMs > SleepTimer.WARNING_MS }
+    }
 }
 
 /**
