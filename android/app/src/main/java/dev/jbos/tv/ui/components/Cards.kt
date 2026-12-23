@@ -37,6 +37,9 @@ import androidx.compose.ui.input.key.NativeKeyEvent
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.focusable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -194,16 +197,21 @@ fun ArtFallback(title: String, modifier: Modifier = Modifier, year: Int? = null,
     val colors = remember(title) { fallbackColors(title) }
     Box(modifier.fillMaxSize().background(Brush.linearGradient(colors))) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
-        Column(Modifier.align(Alignment.BottomStart).padding(if (large) 14.dp else 10.dp)) {
+        // "Roma - Milan · 15 Apr 2026": the match large, the date under it (still one text for tests and TalkBack).
+        val cut = title.lastIndexOf(" · ").takeIf { it > 0 && it + 3 < title.length }
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(if (large) 14.dp else 10.dp)
+                .then(if (cut != null) Modifier.clearAndSetSemantics { text = AnnotatedString(title) } else Modifier),
+        ) {
             Text(
-                title,
+                if (cut != null) title.substring(0, cut) else title,
                 style = if (large) JbosType.Headline else JbosType.BodyStrong,
                 color = JbosPalette.Text,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Not when the title already says it ("Roma - Milan · 15 Apr 2026").
-            if (year != null && year.toString() !in title) Text(year.toString(), style = JbosType.Meta, color = JbosPalette.Secondary)
+            val under = if (cut != null) title.substring(cut + 3) else year?.toString()?.takeIf { it !in title }
+            under?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
