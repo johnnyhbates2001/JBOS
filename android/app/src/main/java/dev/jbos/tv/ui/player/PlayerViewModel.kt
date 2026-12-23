@@ -169,7 +169,12 @@ data class PlayerUiState(
     val asleep: Boolean = false,
     /** A film, the last episode or a catch-up programme played to its end: the player should close. */
     val finished: Boolean = false,
+    /** Shown as a toast: "Intro skipped". The id tells one notice from the next. */
+    val skipNotice: SkipNotice? = null,
 )
+
+/** A toast from the player itself, e.g. "Intro skipped"; [id] makes each one new. */
+data class SkipNotice(val id: Long, val text: String)
 
 /**
  * The "Next episode" pop-up: the episode's [code] ("S8 E5"), [title] and picture, and the seconds
@@ -302,6 +307,10 @@ class PlayerViewModel(
     private var nextUpDismissed = false
     /** Settings → Playback → Next episode: off, the pop-up waits for OK instead of counting down. */
     private var autoplayNext = true
+    /** Settings → Playback → Intros and recaps: skipped by themselves, each once an episode. */
+    private var autoSkip = false
+    private var autoSkippedIntro = false
+    private var autoSkippedRecap = false
 
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
@@ -559,6 +568,7 @@ class PlayerViewModel(
         }
         if (route.kind == PlayerKind.EPISODE) {
             viewModelScope.launch { settings.autoplayNext.collect { autoplayNext = it } }
+            viewModelScope.launch { settings.autoSkipIntros.collect { autoSkip = it } }
         }
         if (route.kind != PlayerKind.LIVE) {
             viewModelScope.launch {
@@ -873,10 +883,20 @@ class PlayerViewModel(
             else -> EpisodeMarkers.nextUpCountdown(markers, position, duration!!)
         }
         _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayNext) }) }
+        if (autoSkip && player.isPlaying) {
+            when {
+                skipIntro && !autoSkippedIntro -> { autoSkippedIntro = true; skipIntro(); notice("Intro skipped") }
+                skipRecap && !autoSkippedRecap -> { autoSkippedRecap = true; skipRecap(); notice("Recap skipped") }
+            }
+        }
         if (autoplayNext && countdown == 0L && player.isPlaying) {
             JbosLog.i(TAG, "Countdown finished: next episode")
             autoplayNextEpisode(fromCredits = true)
         }
+    }
+
+    private fun notice(text: String) {
+        _state.update { it.copy(skipNotice = SkipNotice((it.skipNotice?.id ?: 0) + 1, text)) }
     }
 
     /** Episodes: OK on "Skip intro". */
@@ -1185,6 +1205,8 @@ class PlayerViewModel(
         loggedVideoFormat = null
         resetScrub()
         nextUpDismissed = false
+        autoSkippedIntro = false
+        autoSkippedRecap = false
         reconnectJob?.cancel()
         stableJob?.cancel()
         reconnectAttempts = 0

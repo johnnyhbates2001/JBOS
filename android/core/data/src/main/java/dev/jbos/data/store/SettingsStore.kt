@@ -72,6 +72,7 @@ class SettingsStore private constructor(
     private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
     private val navigationSoundsKey = booleanPreferencesKey("navigation_sounds")
     private val autoplayNextKey = booleanPreferencesKey("autoplay_next_episode")
+    private val autoSkipIntrosKey = booleanPreferencesKey("auto_skip_intros")
     private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
@@ -118,6 +119,13 @@ class SettingsStore private constructor(
 
     /** Near an episode's end, the next one starts by itself after a countdown. On by default; off, it waits for OK. */
     val autoplayNext: Flow<Boolean> = dataStore.data.map { it[autoplayNextKey] ?: true }.distinctUntilChanged()
+
+    /** Intros and recaps skipped without asking, once an episode. Off by default: a learned intro can be wrong. */
+    val autoSkipIntros: Flow<Boolean> = dataStore.data.map { it[autoSkipIntrosKey] ?: false }.distinctUntilChanged()
+
+    suspend fun setAutoSkipIntros(enabled: Boolean) {
+        dataStore.safeEdit { it[autoSkipIntrosKey] = enabled }
+    }
 
     suspend fun setAutoplayNext(enabled: Boolean) {
         dataStore.safeEdit { it[autoplayNextKey] = enabled }

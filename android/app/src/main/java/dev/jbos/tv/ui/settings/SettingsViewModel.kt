@@ -115,6 +115,10 @@ class SettingsViewModel(
 
     val navigationSounds: StateFlow<Boolean> = settings.navigationSounds.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val autoplayNext: StateFlow<Boolean> = settings.autoplayNext.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val autoSkipIntros: StateFlow<Boolean> = settings.autoSkipIntros.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setAutoSkipIntros(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoSkipIntros(enabled) }
+    }
     fun setAutoplayNext(enabled: Boolean) {
         viewModelScope.launch { settings.setAutoplayNext(enabled) }
     }

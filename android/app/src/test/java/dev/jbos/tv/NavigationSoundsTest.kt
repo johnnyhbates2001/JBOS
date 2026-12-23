@@ -117,4 +117,15 @@ class NavigationSoundsTest {
         compose.onNode(hasText("Plays by itself")).performSemanticsAction(SemanticsActions.OnClick)
         check(compose.waitFor(3_000) { runBlocking { container.settingsStore.autoplayNext.first() } })
     }
+
+    @Test
+    fun settings_introsCanSkipThemselves() {
+        compose.showSection(container, Section.SETTINGS)
+        compose.awaitText("Playback", 5_000)
+        compose.onAllNodes(hasText("Playback"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitText("Intros and recaps", 5_000)
+        check(runBlocking { !container.settingsStore.autoSkipIntros.first() }) // off by default
+        compose.onNode(hasText("Skip by themselves")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { container.settingsStore.autoSkipIntros.first() } })
+    }
 }

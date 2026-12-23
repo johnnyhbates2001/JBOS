@@ -264,6 +264,8 @@ fun PlayerScreen(
     LaunchedEffect(state.asleep) { if (state.asleep) exitOnce() }
     // Played to the end with nothing next: back to where it was opened from.
     LaunchedEffect(state.finished) { if (state.finished) exitOnce() }
+    // Intros and recaps skipped by themselves (Settings) say so.
+    LaunchedEffect(state.skipNotice) { state.skipNotice?.let { toast.show(it.text) } }
     // "Still watching?" must hear the answer: a dialog would take the keys, so it closes.
     val sleepWarning = sleep?.warningSecs != null
     LaunchedEffect(sleepWarning) { if (sleepWarning) showTracks = null }

@@ -108,6 +108,7 @@ fun SettingsScreen(
     val homeRows by vm.homeRows.collectAsStateWithLifecycle()
     val navigationSounds by vm.navigationSounds.collectAsStateWithLifecycle()
     val autoplayNext by vm.autoplayNext.collectAsStateWithLifecycle()
+    val autoSkipIntros by vm.autoSkipIntros.collectAsStateWithLifecycle()
     var addingFollow by remember { mutableStateOf(false) }
     val nightlySync by vm.nightlySync.collectAsStateWithLifecycle()
     val lastBackgroundSync by vm.lastBackgroundSync.collectAsStateWithLifecycle()
@@ -550,6 +551,13 @@ fun SettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             JbosButton("Plays by itself", onClick = { vm.setAutoplayNext(true) }, selected = autoplayNext)
                             JbosButton("Waits for OK", onClick = { vm.setAutoplayNext(false) }, selected = !autoplayNext)
+                        }
+                    }
+                    SettingsPanel("Intros and recaps") {
+                        Hint("Where an episode's intro or recap is known, it can offer a Skip button, or skip it by itself once an episode.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            JbosButton("Skip button", onClick = { vm.setAutoSkipIntros(false) }, selected = !autoSkipIntros)
+                            JbosButton("Skip by themselves", onClick = { vm.setAutoSkipIntros(true) }, selected = autoSkipIntros)
                         }
                     }
                     if (subtitlesVm.available) {
