@@ -303,12 +303,12 @@ fun PosterBrowserScreen(
                                 onClick = { choosingSort = true },
                                 modifier = Modifier.width(IntrinsicSize.Max).focusRequester(headerFocus), // as wide as its words: the title gets the rest
                             ) {
-                                Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
+                                Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, maxLines = 1)
                             }
                             // Search this section without going back to the rail.
                             ListItem(onClick = onSearch, modifier = Modifier.width(IntrinsicSize.Max).then(if (sport) Modifier.focusRequester(headerFocus) else Modifier)) {
                                 Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
+                                Text("Search $noun", style = JbosType.BodyStrong, maxLines = 1)
                             }
                         }
                         }

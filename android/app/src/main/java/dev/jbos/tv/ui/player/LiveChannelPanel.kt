@@ -40,6 +40,8 @@ import dev.jbos.domain.Channel
 import dev.jbos.domain.EpgProgramme
 import dev.jbos.tv.ui.common.Format
 import dev.jbos.tv.ui.common.InitialFocus
+import dev.jbos.tv.ui.components.rowSecondary
+import dev.jbos.tv.ui.components.rowTrack
 import dev.jbos.tv.ui.components.ChannelLogo
 import dev.jbos.tv.ui.components.GlassPanel
 import dev.jbos.tv.ui.components.ListItem
@@ -148,12 +150,13 @@ internal fun LiveChannelPanel(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (now != null) {
-                                    Text(now.title, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(now.title, style = JbosType.Meta, color = rowSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val span = (now.stopMs - now.startMs).coerceAtLeast(1)
                                     ProgressLine(
                                         ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f),
                                         Modifier.fillMaxWidth().padding(top = 4.dp),
                                         color = JbosPalette.Live,
+                                        track = rowTrack,
                                     )
                                 }
                             }

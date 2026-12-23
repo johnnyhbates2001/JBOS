@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.window.DialogProperties
+import dev.jbos.tv.ui.components.rowSecondary
 import dev.jbos.tv.ui.components.EdgeMarginScroll
 import dev.jbos.tv.ui.components.KeyboardHost
 import dev.jbos.tv.ui.components.KeyboardKind
@@ -221,7 +222,7 @@ fun SettingsScreen(
                 ) {
                     Column {
                         Text(p.title, style = JbosType.BodyStrong, maxLines = 1)
-                        Text(p.blurb, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1)
+                        Text(p.blurb, style = JbosType.Meta, color = rowSecondary, maxLines = 1)
                     }
                 }
             }

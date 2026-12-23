@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Text
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.theme.JbosPalette
@@ -172,3 +174,16 @@ fun ListItem(
         )
     }
 }
+
+/**
+ * Second-line text in a [ListItem] (a blurb, what's on, a count): grey at rest, a softened dark on
+ * the white focused row. A fixed grey there would be light grey on white.
+ */
+val rowSecondary: Color
+    @Composable @ReadOnlyComposable get() =
+        if (LocalContentColor.current == JbosPalette.OnFocus) JbosPalette.OnFocus.copy(alpha = 0.7f) else JbosPalette.Secondary
+
+/** A progress track in a [ListItem]: the usual faint white, or a faint dark on the white focused row. */
+val rowTrack: Color
+    @Composable @ReadOnlyComposable get() =
+        if (LocalContentColor.current == JbosPalette.OnFocus) JbosPalette.OnFocus.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.25f)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import dev.jbos.tv.ui.components.rowSecondary
 import dev.jbos.tv.ui.components.KeyboardHost
 import dev.jbos.tv.ui.components.JbosInputField
 import androidx.compose.foundation.background
@@ -182,7 +183,7 @@ fun GuideDataDialog(
                         ListItem(onClick = { choose(feed.id, "${channel.name} now uses ${feed.displayName ?: feed.id}. Updating the guide…") }, selected = current) {
                             Text(if (current) "✓" else "", modifier = Modifier.width(24.dp))
                             Text(feed.displayName ?: feed.id, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text(feed.id, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+                            Text(feed.id, style = JbosType.Meta, color = rowSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
                         }
                     }
                 }
@@ -247,7 +248,7 @@ fun ListPickerDialog(
                         ) {
                             Text(if (member) "✓" else "", modifier = Modifier.width(24.dp))
                             Text(list.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("${list.channelCount}", style = JbosType.Meta, color = JbosPalette.Secondary)
+                            Text("${list.channelCount}", style = JbosType.Meta, color = rowSecondary)
                         }
                     }
                 }
