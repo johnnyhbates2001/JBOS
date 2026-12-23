@@ -140,7 +140,9 @@ class HomeViewModel(
             // Teams by their fixtures only: following England finds its matches, not every "England".
             try { repo.comingUp(keywords, teams = teams.isNotEmpty()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        // Only while the home page is on screen: no guide searches every few minutes under the player.
+        // Coming back keeps the last list and looks again straight away.
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** null while loading. */
     private val recentMoviesOrNull: StateFlow<List<Movie>?> = repo.recentMovies().stateIn(viewModelScope, SharingStarted.Eagerly, null)
