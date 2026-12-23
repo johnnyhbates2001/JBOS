@@ -138,11 +138,11 @@ class HomeViewModel(
         // or the row would blink out (taking focus with it) whenever a setting is saved.
         .mapLatest { (keywords, teams) ->
             // Teams by their fixtures only: following England finds its matches, not every "England".
-            try { repo.comingUp(keywords, teams = teams.isNotEmpty()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+            try { repo.comingUp(keywords, teams = teams.isNotEmpty()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { JbosLog.w(TAG, "Coming up: the guide search failed", e); emptyList() }
         }
-        // Only while the home page is on screen: no guide searches every few minutes under the player.
-        // Coming back keeps the last list and looks again straight away.
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        // Eagerly, not only while on screen: coming back to a list kept from before would show ended
+        // programmes (and another profile's) until a new search came back.
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** null while loading. */
     private val recentMoviesOrNull: StateFlow<List<Movie>?> = repo.recentMovies().stateIn(viewModelScope, SharingStarted.Eagerly, null)
