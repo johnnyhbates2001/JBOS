@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -259,7 +259,8 @@ fun CastRow(cast: List<CastMember>, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(horizontal = JbosSpacing.SafeHorizontal, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(cast, key = { it.name + "|" + it.role }) { person -> CastCard(person) }
+            // The same person twice (TMDB sometimes lists them so) would be a duplicate key: by place.
+            itemsIndexed(cast, key = { i, it -> "$i|${it.name}" }) { _, person -> CastCard(person) }
         }
     }
 }

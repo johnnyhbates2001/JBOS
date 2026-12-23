@@ -138,7 +138,8 @@ fun MovieDetailScreen(
                         listOfNotNull(
                             (details?.year ?: movie.year)?.toString(),
                             details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
-                            endsAt(details?.durationSecs, resumePoint?.let { it.durationMs - it.positionMs }, clock),
+                            // From the start; with a place to resume, the end time goes beside the time left.
+                            if (resumePoint == null) endsAt(details?.durationSecs, null, clock) else null,
                             (details?.rating ?: movie.rating)?.takeIf { it > 0 }?.let { "★ " + String.format(Locale.getDefault(), "%.1f", it) },
                             details?.genre,
                         ),
@@ -168,7 +169,7 @@ fun MovieDetailScreen(
                         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             ProgressLine(resume.fraction, Modifier.widthIn(max = 220.dp))
                             Text(
-                                Format.timeLeft(resume.positionMs, resume.durationMs),
+                                listOfNotNull(Format.timeLeft(resume.positionMs, resume.durationMs), endsAt(null, resume.durationMs - resume.positionMs, clock)).joinToString(" · "),
                                 style = JbosType.Meta,
                                 color = JbosPalette.Secondary,
                                 modifier = Modifier.padding(start = 12.dp),
