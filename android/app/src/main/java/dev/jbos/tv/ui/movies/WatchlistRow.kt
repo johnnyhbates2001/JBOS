@@ -1,7 +1,6 @@
 package dev.jbos.tv.ui.movies
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +21,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.layout
 import androidx.tv.material3.Text
 import dev.jbos.domain.PosterItem
@@ -44,7 +44,8 @@ import dev.jbos.tv.ui.theme.JbosType
 internal fun WatchlistRow(
     items: List<PosterItem>,
     noun: String,
-    columns: Int,
+    /** As wide as one of the grid's posters (the same in five columns and seven), so the row lines up with it. */
+    posterWidth: Dp,
     movingId: Long?,
     progress: Map<Long, Float>,
     newEpisodeIds: Set<Long>,
@@ -75,9 +76,7 @@ internal fun WatchlistRow(
             )
             return@Column
         }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // As wide as one of the grid's posters, so the row lines up with it.
-            val posterWidth = (maxWidth - JbosSpacing.CardGap * (columns - 1)) / columns
+        run {
             LazyRow(
                 state = rememberLazyListState(),
                 modifier = Modifier

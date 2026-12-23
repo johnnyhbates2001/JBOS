@@ -229,6 +229,7 @@ fun PosterBrowserScreen(
             // them as in seven without: the switch moves posters, it never resizes (and so never
             // reloads) one.
             val panelSpace = panelSpaceFor(maxWidth)
+            val posterWidth = gridPosterWidth(maxWidth)
             val besidePanel = Modifier.padding(start = if (inGrid) 0.dp else panelSpace)
             Box(Modifier.fillMaxSize()) {
                 val list = movieList
@@ -348,7 +349,7 @@ fun PosterBrowserScreen(
                                     WatchlistRow(
                                         items = watchlist,
                                         noun = noun,
-                                        columns = columns,
+                                        posterWidth = posterWidth,
                                         movingId = movingId,
                                         progress = progress,
                                         newEpisodeIds = newEpisodeIds,
@@ -601,6 +602,10 @@ private const val WIDE_COLUMNS = 7
 /** The gap between the categories and the posters, and how far down the categories start. */
 private val CategoryPanelGap = 16.dp
 
+/** A poster's width in a browser [width] wide: seven columns across it, or five beside the categories. */
+internal fun gridPosterWidth(width: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    (width - 16.dp - JbosSpacing.CardGap * (WIDE_COLUMNS - 1)) / WIDE_COLUMNS
+
 /**
  * Room for the categories (with the gap after them) in a browser [width] wide: whatever makes a
  * poster as wide in [COLUMNS] beside them as in [WIDE_COLUMNS] without (about 228 dp on a TV).
@@ -608,7 +613,7 @@ private val CategoryPanelGap = 16.dp
  */
 internal fun panelSpaceFor(width: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
     val gap = JbosSpacing.CardGap
-    val poster = (width - 16.dp - gap * (WIDE_COLUMNS - 1)) / WIDE_COLUMNS
+    val poster = gridPosterWidth(width)
     return (width - 16.dp - gap * (COLUMNS - 1) - poster * COLUMNS).coerceAtLeast(180.dp)
 }
 private val CategoryPanelTop = 64.dp

@@ -64,6 +64,11 @@ class WatchlistTest {
         compose.press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action Movie 3")
         compose.screenshot("60_for_you_watchlist")
+        // The row's posters are the grid's size (about 94 dp) in seven columns as in five, not a narrower
+        // one worked out from the old width and the new column count.
+        val node = compose.onNode(androidx.compose.ui.test.isFocused()).fetchSemanticsNode()
+        val widthDp = node.size.width / node.layoutInfo.density.density
+        assertTrue("watchlist poster $widthDp dp", widthDp > 88f)
     }
 
     @Test fun anEmptyForYou_isNotWhereMoviesOpens() {
