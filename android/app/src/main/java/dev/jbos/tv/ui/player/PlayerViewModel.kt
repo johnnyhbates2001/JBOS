@@ -934,7 +934,8 @@ class PlayerViewModel(
     fun dismissNextUp() {
         nextUpDismissed = true
         _state.update { it.copy(nextUp = null) }
-        if (player.playbackState == Player.STATE_ENDED) return // the episode is over: nothing to learn
+        // The episode is over: nothing to keep watching, so the player closes.
+        if (player.playbackState == Player.STATE_ENDED) { _state.update { it.copy(finished = true) }; return }
         val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
         if (episodeTimes?.creditsStartMs != null) return // the credits are timed: nothing to learn
         saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))

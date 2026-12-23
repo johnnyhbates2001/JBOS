@@ -39,7 +39,7 @@ class NextUpCardTest {
         show(NextUpUi(title = "What the Gulls Saw", secondsLeft = 0, code = "S1 E4", autoplay = false))
         compose.awaitText("NEXT EPISODE")
         compose.awaitText("Play now")
-        compose.awaitText("Not now")
+        compose.awaitText("Close")
         assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText("Starting…")).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText("NEXT EPISODE IN", substring = true)).fetchSemanticsNodes().isEmpty())
         compose.screenshot("63_next_up_waits")

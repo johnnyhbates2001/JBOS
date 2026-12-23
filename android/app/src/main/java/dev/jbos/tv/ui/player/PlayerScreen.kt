@@ -1341,7 +1341,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
                     key = "OK",
                     filled = true,
                 )
-                KeyHint(if (!nextUp.autoplay && nextUp.secondsLeft == 0L) "Not now" else "Keep watching", key = "Back", filled = false)
+                KeyHint(if (!nextUp.autoplay && nextUp.secondsLeft == 0L) "Close" else "Keep watching", key = "Back", filled = false)
             }
         }
     }
