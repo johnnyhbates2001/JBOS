@@ -690,7 +690,8 @@ private fun ChannelCard(
         number = channel.number,
         nowTitle = when {
             notWorking -> "✕ Didn't play last time"
-            programme != null -> "${Format.time(programme.startMs)}  ${programme.title}"
+            // Just what's on: the bar shows how far in (a start time read like one still to come).
+            programme != null -> programme.title
             channel.epgChannelId.isNullOrBlank() -> "No guide information"
             else -> "Nothing listed now"
         },
