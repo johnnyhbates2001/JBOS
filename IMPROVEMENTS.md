@@ -53,6 +53,7 @@ This setup fix is not counted as a cycle.
 | 12 | Bug | Reminders over live TV | The pop-up skips the channel on screen after zapping, not the one the player opened on | 8ac2818 | 460/0 | 0 errors | Pending: Stick asleep |
 | 13 | Performance | Reminder banner over video | Countdown bar drawn in the draw phase instead of resized by recomposition every frame | 518da70 | 461/0 | 0 errors | Pending: Stick asleep |
 | 14 | Feature | Channel list over live TV | A fixed "NEXT · 20:30 Weather Watch" line for the focused channel, under the list | 2e66548 | 461/0 | 0 errors | Pending: owner watching |
+| 15 | UI polish | List rows (Settings pages, channel list, channel menus, grid header) | Second lines readable on the white focused row: no more light grey on white | f5f8885 | 461/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -305,6 +306,23 @@ This setup fix is not counted as a cycle.
   JBOS Test mustn't play), and a button that stalls at the live point isn't clearly useful. Also the next
   programme inside every row (truncates in 420 dp) and only in the focused row (rows would jump).
 
+### 15. Readable second lines on focused rows (f5f8885)
+
+- **Review:** list rows (UI polish), from cycle 14's screenshot. `ListItem` switches its content colour to dark
+  on the white focused row, but six texts inside rows set `JbosPalette.Secondary` (light grey) explicitly: the
+  Settings page blurbs ("Login, status and servers" in `tour_6_settings`), what's on in the live channel list,
+  guide ids and list counts in the channel menus, and the Sort and Search items above the grid. Focused, each was
+  light grey on white. The channel list's progress track (white at 25 %) also vanished on the focused row.
+- **Change:** `rowSecondary` and `rowTrack` in `Rows.kt` follow the row's `LocalContentColor`: unchanged at rest,
+  `OnFocus` at 70 % (text) or 15 % (track) when focused. Sort and Search drop the explicit grey (the row's own
+  colour at rest is already that grey). No extra state or recomposition: the colour local already changes.
+- **Test:** screenshots `tour_6_settings` and `20b_live_channel_list_next` checked: dark grey second lines and a
+  visible track on the focused row; unfocused rows identical. UiTourTest 10/10, PlayerLiveTest 8/8.
+- **Build:** `assembleDebug` OK; suite 461/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Rejected:** making `ListItem` take a `subtitle` parameter (a wider API change across nine callers for the same
+  result); a grey focus fill instead of white (the white focus is the app's clear, consistent focus state).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -323,6 +341,7 @@ This setup fix is not counted as a cycle.
 - A subtitle timing control (cycle 14 review): already there for downloaded subtitles (`moveSubtitles`).
 - "Watch from the start" for the live programme on catch-up channels (cycle 14): can't verify the provider serves an airing programme.
 - The next programme inside every channel row, or only the focused one (cycle 14): truncation, or rows jumping.
+- A `subtitle` parameter on ListItem, or a grey focus fill, for focused-row contrast (cycle 15).
 
 ## Blocked / skipped
 
@@ -337,6 +356,7 @@ This setup fix is not counted as a cycle.
 - Cycle 12 TV step: Stick offline (asleep).
 - Cycle 13 TV step: Stick offline (asleep).
 - Cycle 14 TV step: owner watching.
+- Cycle 15 TV step: owner watching.
 
 ## Pending measurements
 
