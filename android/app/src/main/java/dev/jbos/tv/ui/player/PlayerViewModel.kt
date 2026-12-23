@@ -1234,14 +1234,13 @@ class PlayerViewModel(
         if (player.isPlaying) player.pause() else player.play()
     }
 
-    // A paused film keeps its connection to the provider open (the player only stops reading), and
+    // A paused stream (film or live) keeps its connection to the provider open (the player only stops reading), and
     // the account may allow just one: after a long pause the stream is closed, keeping the place,
     // and opened again on play.
     private var longPauseJob: Job? = null
     private var closedForPause = false
 
     private fun closeAfterLongPause() {
-        if (_state.value.isLive) return
         longPauseJob?.cancel()
         longPauseJob = viewModelScope.launch {
             delay(LONG_PAUSE_MS)
@@ -1259,6 +1258,8 @@ class PlayerViewModel(
         closedForPause = false
         if (player.playbackState == Player.STATE_IDLE) {
             JbosLog.i(TAG, "Playing again after a long pause: opening the stream")
+            // Live picks up at the live edge, as after any long break; films where they stopped.
+            if (_state.value.isLive) player.seekToDefaultPosition()
             player.prepare()
         }
     }
@@ -1648,7 +1649,7 @@ class PlayerViewModel(
         /** Live TV with no key pressed for this long asks "Still watching?"; checked this often. */
         const val LIVE_IDLE_MS = 4 * 3_600_000L
         const val LIVE_IDLE_CHECK_MS = 60_000L
-        /** Films and episodes paused this long close their stream (see closeAfterLongPause). */
+        /** Paused this long, a stream is closed (see closeAfterLongPause). */
         const val LONG_PAUSE_MS = 10 * 60_000L
         const val ZAP_DEBOUNCE_MS = 350L
         /** How often downloaded subtitles check the position: well under a frame of reading time. */
