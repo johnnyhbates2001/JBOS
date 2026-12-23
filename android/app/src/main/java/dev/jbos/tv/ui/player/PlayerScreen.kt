@@ -580,8 +580,18 @@ fun PlayerScreen(
                 sleep = sleep,
                 onSleep = {
                     lastInteraction = System.currentTimeMillis()
-                    val minutes = vm.cycleSleepTimer()
-                    toast.show(minutes?.let { "Sleep timer: playback stops in $it min" } ?: "Sleep timer off")
+                    val set = vm.cycleSleepTimer()
+                    toast.show(
+                        when {
+                            set == null -> "Sleep timer off"
+                            set.atEnd -> "Sleep timer: playback stops at the end of this " + when (route.kind) {
+                                dev.jbos.tv.ui.nav.PlayerKind.EPISODE -> "episode"
+                                dev.jbos.tv.ui.nav.PlayerKind.MOVIE -> "film"
+                                else -> "programme"
+                            }
+                            else -> "Sleep timer: playback stops in ${set.minutes} min"
+                        },
+                    )
                 },
             )
         }
@@ -910,7 +920,11 @@ private fun Controls(
     sleep: SleepTimer.State? = null,
     onSleep: () -> Unit = {},
 ) {
-    val sleepLabel = sleep?.let { "Sleep: ${it.minutesLeft(System.currentTimeMillis())} min" } ?: "Sleep: off"
+    val sleepLabel = when {
+        sleep == null -> "Sleep: off"
+        sleep.atEnd -> "Sleep: at the end"
+        else -> "Sleep: ${sleep.minutesLeft(System.currentTimeMillis())} min"
+    }
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")

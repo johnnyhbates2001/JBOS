@@ -33,7 +33,14 @@ class SleepTimer(
      * [reason]: not a timer the user set, but [warnNow], saying why ("3 episodes have played in a
      * row."; minutes is then 0).
      */
-    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null, val reason: String? = null) {
+    data class State(
+        val minutes: Int,
+        val endsAtMs: Long,
+        val warningSecs: Int? = null,
+        val reason: String? = null,
+        /** Stops when the film, episode or programme playing ends, not at a time ([minutes] 0). */
+        val atEnd: Boolean = false,
+    ) {
         /** Whole minutes left, rounded up: "Sleep: 23 min". */
         fun minutesLeft(now: Long): Int = (((endsAtMs - now).coerceAtLeast(0) + 59_999) / 60_000).toInt()
     }
@@ -42,11 +49,32 @@ class SleepTimer(
     val state: StateFlow<State?> = _state.asStateFlow()
     private var job: Job? = null
 
-    /** Off, 30, 60, 90, 120 minutes, then off again. Returns the new choice, null for off. */
-    fun cycle(): Int? {
-        val next = STEPS_MIN.firstOrNull { it > (_state.value?.minutes ?: 0) }
-        set(next)
-        return next
+    /**
+     * Off, 30, 60, 90, 120 minutes, then off again; with [canEnd] (something that ends by itself
+     * plays), "at the end of this one" comes first. Returns the new state, null for off.
+     */
+    fun cycle(canEnd: Boolean = false): State? {
+        val current = _state.value
+        when {
+            current == null && canEnd -> setAtEnd()
+            else -> set(STEPS_MIN.firstOrNull { it > (current?.minutes ?: 0) })
+        }
+        return _state.value
+    }
+
+    /** Stops when what plays ends: the player calls [endReached] then. */
+    fun setAtEnd() {
+        job?.cancel()
+        _state.value = State(0, 0L, atEnd = true)
+    }
+
+    /** What played has ended: with the timer set for that ([State.atEnd]), it stops now. Returns whether it did. */
+    fun endReached(): Boolean {
+        if (_state.value?.atEnd != true) return false
+        _state.value = null
+        _timeUp.tryEmit(Unit)
+        onTimeUp()
+        return true
     }
 
     /** Starts afresh for [minutes], or turns the timer off (null). */

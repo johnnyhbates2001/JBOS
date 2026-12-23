@@ -17,7 +17,7 @@ class SleepTimerTest {
 
     @Test fun cycles_off_30_60_90_120_off() = runTest {
         val t = timer()
-        assertEquals(listOf(30, 60, 90, 120, null), List(5) { t.cycle() })
+        assertEquals(listOf(30, 60, 90, 120, null), List(5) { t.cycle()?.minutes })
         assertNull(t.state.value)
     }
 
@@ -87,5 +87,25 @@ class SleepTimerTest {
         advanceTimeBy(30 * 60_000L)
         runCurrent()
         assertEquals(1, stopped)
+    }
+
+    @Test fun somethingThatEnds_offersAtTheEndFirst() = runTest {
+        val t = timer()
+        assertEquals(true, t.cycle(canEnd = true)?.atEnd)
+        assertEquals(30, t.cycle(canEnd = true)?.minutes)
+        assertEquals(false, t.state.value?.atEnd)
+    }
+
+    @Test fun atTheEnd_stopsOnlyWhenTheEndComes() = runTest {
+        var stopped = 0
+        val t = timer { stopped++ }
+        assertEquals(false, t.endReached()) // no timer: nothing to stop
+        t.setAtEnd()
+        advanceTimeBy(5 * 60 * 60_000L) // no time limit: hours go by
+        runCurrent()
+        assertEquals(0, stopped)
+        assertEquals(true, t.endReached())
+        assertEquals(1, stopped)
+        assertNull(t.state.value)
     }
 }

@@ -1208,9 +1208,8 @@ one says nothing. Tests with a stored TVmaze response.
 From the December 2026 reviews. Agreed items were moved above, so the gaps in the numbering
 are intentional.
 
-- **6. Sleep timer:** stop playback after 30/60/90 minutes or at the end of the episode.
-- **7. Programme reminders:** hold OK on a future programme in the guide to get a reminder
-  when it starts, with an option to switch to it.
+- ~~**6. Sleep timer**~~ `[x]`: done. In the player: 30 to 120 minutes, or at the end of the film, episode or programme.
+- ~~**7. Programme reminders**~~ `[x]`: done. A reminder when a chosen programme starts, with an option to switch to it.
 - ~~**9. PIN lock**~~ `[-]`: dropped. The owner doesn't want PINs.
 - **11. Self-update for the release app:** check a download location the owner controls and
   offer "Update available" using Android's install prompt, so updates don't need adb.

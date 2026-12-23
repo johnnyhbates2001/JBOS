@@ -382,6 +382,7 @@ class PlayerViewModel(
                         PlayerKind.MOVIE -> {
                             appScope.launch { library.clearPosition(route.streamId) }
                             finished()
+                            endSleepTimer()
                         }
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
@@ -389,12 +390,14 @@ class PlayerViewModel(
                             // The last one, or the series never loaded: nothing can play next, so close.
                             val last = seriesDetails?.nextAfter(ep) == null
                             when {
-                                last -> finished()
+                                last -> { finished(); endSleepTimer() }
+                                // The sleep timer was set for this episode: stop here.
+                                sleepTimer.endReached() -> JbosLog.i(TAG, "Sleep timer: the episode ended, stopping")
                                 autoplayNext -> autoplayNextEpisode(fromCredits = false)
                                 else -> updateEpisodeMarkers()
                             }
                         }
-                        PlayerKind.CATCHUP -> finished()
+                        PlayerKind.CATCHUP -> { finished(); endSleepTimer() }
                         // A live channel never ends: the provider dropped it. Tune it again, as after an error.
                         PlayerKind.LIVE -> reconnectAfterLiveEnded()
                     }
@@ -658,8 +661,14 @@ class PlayerViewModel(
     /** The sleep timer, while one is set. */
     val sleep: StateFlow<SleepTimer.State?> = sleepTimer.state
 
-    /** Off, 30, 60, 90, 120 minutes, off: returns the new choice (null: off). */
-    fun cycleSleepTimer(): Int? = sleepTimer.cycle()
+    /** Off, (at the end of this one,) 30, 60, 90, 120 minutes, off: returns the new choice (null: off). */
+    fun cycleSleepTimer(): SleepTimer.State? = sleepTimer.cycle(canEnd = route.kind != PlayerKind.LIVE)
+
+    /** The sleep timer is set to stop at the end of this film, episode or programme: nothing plays on. */
+    private val sleepAtEnd get() = sleepTimer.state.value?.atEnd == true
+
+    /** Plays the next episode by itself: on in Settings, and no sleep timer stopping at the end. */
+    private val autoplayOn get() = autoplayNext && !sleepAtEnd
 
     /** Still watching: turns the sleep timer off. */
     fun cancelSleepTimer() = sleepTimer.cancel()
@@ -873,7 +882,7 @@ class PlayerViewModel(
         val ended = player.playbackState == Player.STATE_ENDED
         // With autoplay off, the pop-up stays up after the episode ends, waiting for OK.
         val usable = duration != null && player.currentMediaItem != null && _state.value.error == null &&
-            (!ended || !autoplayNext) && !scrubber.isActive
+            (!ended || !autoplayOn) && !scrubber.isActive
         val position = player.currentPosition
         val skipIntro = usable && !ended && EpisodeMarkers.showSkipIntro(markers, position)
         val skipRecap = usable && !ended && EpisodeMarkers.showSkipRecap(markers, position)
@@ -885,14 +894,14 @@ class PlayerViewModel(
             nextUpDismissed -> null
             else -> EpisodeMarkers.nextUpCountdown(markers, position, duration!!)
         }
-        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayNext) }) }
+        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayOn) }) }
         if (autoSkip && player.isPlaying) {
             when {
                 skipIntro && !autoSkippedIntro -> { autoSkippedIntro = true; skipIntro(); notice("Intro skipped") }
                 skipRecap && !autoSkippedRecap -> { autoSkippedRecap = true; skipRecap(); notice("Recap skipped") }
             }
         }
-        if (autoplayNext && countdown == 0L && player.isPlaying) {
+        if (autoplayOn && countdown == 0L && player.isPlaying) {
             JbosLog.i(TAG, "Countdown finished: next episode")
             autoplayNextEpisode(fromCredits = true)
         }
@@ -1717,6 +1726,11 @@ class PlayerViewModel(
         }
     }
 
+    /** Closing at the end anyway: a sleep timer set for the end of it is done (only if it really ended). */
+    private fun endSleepTimer() {
+        if (_state.value.finished && sleepAtEnd) sleepTimer.cancel()
+    }
+
     /** Played to the end with nothing after it: rather than sit on the last frame, the player closes. */
     private fun finished() {
         val duration = durationOrNull()
@@ -1730,6 +1744,8 @@ class PlayerViewModel(
 
     override fun onCleared() {
         JbosLog.i(TAG, "Player closed")
+        // "At the end of this one" means this player's: it doesn't carry on to what plays next.
+        if (sleepAtEnd) sleepTimer.cancel()
         // viewModelScope is already cancelled here, so the last save runs in the app scope.
         saveResumePoint(appScope)
         if (traktOpen) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP)
