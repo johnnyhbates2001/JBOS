@@ -17,6 +17,8 @@ import dev.jbos.tv.ui.search.SearchScreen
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -132,6 +134,26 @@ class BrowseFeaturesTest {
         runBlocking { container.catalogRepository.setCategoryHidden(ContentType.SERIES, "20", true) }
         compose.onNode(hasSetTextAction()).performTextReplacement("drama s")
         compose.awaitText("Nothing found", 5_000, substring = true)
+    }
+
+    @Test
+    fun search_pickingARecentSearch_focusesItsTopResult() {
+        runBlocking { container.catalogRepository.addRecentSearch("news 1") }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme {
+                    SearchScreen(entry = dev.jbos.tv.ui.common.rememberEntryFocus(), onPlayChannel = {}, onOpenMovie = {}, onOpenSeries = {})
+                }
+            }
+        }
+        compose.awaitText("Recent searches", 5_000)
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("news 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        // The button pressed is gone; focus lands on the top result, not nowhere.
+        compose.awaitText("TOP RESULT", 5_000)
+        compose.awaitFocusOn("News 1", 5_000)
     }
 
     @Test

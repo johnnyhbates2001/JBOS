@@ -56,8 +56,8 @@ val KeypadWidth: Dp = PadKey * PAD_COLUMNS + PadGap * (PAD_COLUMNS - 1)
  */
 @Composable
 fun SearchKeypad(
-    value: String,
-    onChange: (String) -> Unit,
+    /** Changes the text: each key edits what is there by then, so quick presses all count. */
+    onEdit: ((String) -> String) -> Unit,
     first: FocusRequester,
     results: FocusRequester,
     modifier: Modifier = Modifier,
@@ -69,7 +69,7 @@ fun SearchKeypad(
                 row.forEachIndexed { c, key ->
                     PadKey(
                         key.uppercase(),
-                        onClick = { onChange(value + key) },
+                        onClick = { onEdit { it + key } },
                         modifier = Modifier
                             .then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier)
                             .then(if (c == PAD_COLUMNS - 1) Modifier.focusProperties { right = results } else Modifier),
@@ -79,9 +79,9 @@ fun SearchKeypad(
         }
         val third = PadKey * 2 + PadGap
         Row(horizontalArrangement = Arrangement.spacedBy(PadGap)) {
-            PadKey("␣", onClick = { if (value.isNotEmpty() && !value.endsWith(" ")) onChange("$value ") }, width = third)
-            PadKey("⌫", onClick = { onChange(value.dropLast(1)) }, width = third)
-            PadKey("Clear", onClick = { onChange("") }, width = third, modifier = Modifier.focusProperties { right = results })
+            PadKey("␣", onClick = { onEdit { v -> if (v.isNotEmpty() && !v.endsWith(" ")) "$v " else v } }, width = third)
+            PadKey("⌫", onClick = { onEdit { it.dropLast(1) } }, width = third)
+            PadKey("Clear", onClick = { onEdit { "" } }, width = third, modifier = Modifier.focusProperties { right = results })
         }
     }
 }

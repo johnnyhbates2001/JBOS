@@ -3,6 +3,13 @@ package dev.jbos.tv.ui.search
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import dev.jbos.tv.ui.components.JbosInputField
 import dev.jbos.tv.ui.common.ResultsSkeleton
 import dev.jbos.tv.ui.common.restoreFocus
@@ -123,6 +130,19 @@ fun SearchScreen(
     /** On a result card: where focus goes back to after its page. */
     @Composable fun Modifier.reopenTarget(key: String): Modifier = entryFocus(reopened, active = opened == key)
 
+    // A recent search picked, or the list cleared: the button pressed is gone, so focus the
+    // first result once there is one (or the box).
+    var refocus by remember { mutableIntStateOf(0) }
+    var awaitResults by remember { mutableStateOf(false) }
+    LaunchedEffect(refocus) {
+        if (refocus == 0) return@LaunchedEffect
+        if (awaitResults) withTimeoutOrNull(5_000) { snapshotFlow { ui }.first { it is SearchUi.Results || it is SearchUi.Sport } }
+        repeat(10) { withFrameNanos { }; if (firstResult.tryFocus()) return@LaunchedEffect }
+        entry.tryFocus()
+    }
+    // Teams followed or not, as pressed, until saved: a quick second OK undoes the first.
+    var followPending by remember { mutableStateOf(mapOf<String, Boolean>()) }
+    LaunchedEffect(followedTeams) { followPending = followPending.filter { (k, on) -> (k in followedTeams) != on } }
     val toast = rememberToastState()
     Box(Modifier.fillMaxSize().then(if (onBack != null) Modifier.background(JbosPalette.Base) else Modifier)) {
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = if (onBack != null) 27.dp else 12.dp)) {
@@ -148,8 +168,7 @@ fun SearchScreen(
                     .entryFocus(entry),
             )
             SearchKeypad(
-                value = query,
-                onChange = { vm.query.value = it },
+                onEdit = { edit -> vm.query.update(edit) },
                 first = keypad,
                 results = firstResult.orDefault(),
                 modifier = Modifier.padding(top = 18.dp),
@@ -160,7 +179,7 @@ fun SearchScreen(
         Box(Modifier.weight(1f).fillMaxHeight()) {
         when (val state = ui) {
             SearchUi.Idle -> EmptySearch(
-                recent, suggestions, firstResult, onPick = { vm.query.value = it }, onClear = vm::clearRecent,
+                recent, suggestions, firstResult, onPick = { vm.query.value = it; awaitResults = true; refocus++ }, onClear = { vm.clearRecent(); awaitResults = false; refocus++ },
                 onOpen = { item -> leaveFor(resultKey(item)) { if (item is Series) onOpenSeries(item) else if (item is Movie) onOpenMovie(item) } },
                 reopen = reopened, opened = opened,
                 hint = if (sport) "Type a team, like Arsenal or Lakers. OK on a team follows it: its matches go in My teams."
@@ -184,11 +203,12 @@ fun SearchScreen(
                         if (r.teams.isNotEmpty()) {
                             item(key = "teams") {
                                 ResultRow("Teams: OK to follow", r.teams.labelled(), firstResult, key = { it.first.key }) { (team, label) ->
-                                    val following = team.key in followedTeams
+                                    val following = followPending[team.key] ?: (team.key in followedTeams)
                                     JbosButton(
                                         (if (following) "★ " else "☆ ") + label,
                                         selected = following,
                                         onClick = {
+                                            followPending = followPending + (team.key to !following)
                                             vm.setTeamFollowed(team.key, !following)
                                             toast.show(if (following) "Stopped following $label" else "★ Following $label: its matches are in My teams")
                                         },
@@ -266,7 +286,9 @@ fun SearchScreen(
                                     Box(Modifier.reopenTarget(pKey)) { ProgrammeCard(hit, onClick = {
                                         vm.remember()
                                         // On now: watch it. Later: a reminder as it starts (OK again clears it).
-                                        if (hit.programme.isOnAt(System.currentTimeMillis())) leaveFor(pKey) { onPlayChannel(hit.channel) }
+                                        val now = System.currentTimeMillis()
+                                        if (hit.programme.isOnAt(now)) leaveFor(pKey) { onPlayChannel(hit.channel) }
+                                        else if (hit.programme.stopMs <= now) toast.show("“${hit.programme.title}” has finished")
                                         else reminders.toggle(hit)
                                     }, reminded = reminders.isSet(hit)) }
                                 }
