@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -181,7 +182,7 @@ private fun ReminderCard(alert: ReminderAlert, now: Long, watch: FocusRequester,
 
 /** One line over the picture: logo, when and what, Watch. A bar along the bottom runs down to when it goes. */
 @Composable
-private fun ReminderBanner(alert: ReminderAlert, now: Long, watch: FocusRequester, onWatch: (Reminder) -> Unit) {
+internal fun ReminderBanner(alert: ReminderAlert, now: Long, watch: FocusRequester, onWatch: (Reminder) -> Unit) {
     val reminder = alert.main
     val left = remember { Animatable(1f) }
     LaunchedEffect(Unit) { left.animateTo(0f, tween(BANNER_FOR_MS.toInt(), easing = LinearEasing)) }
@@ -206,7 +207,9 @@ private fun ReminderBanner(alert: ReminderAlert, now: Long, watch: FocusRequeste
             }
             JbosButton("Watch", onClick = { onWatch(reminder) }, icon = JbosIcons.Play, primary = true, modifier = Modifier.focusRequester(watch))
         }
-        Box(Modifier.fillMaxWidth(left.value).height(3.dp).background(JbosPalette.Accent))
+        // Drawn, not sized: the bar shrinks every frame for [BANNER_FOR_MS] over the playing video, and
+        // reading [left] only while drawing spares a recomposition and relayout of the banner each frame.
+        Spacer(Modifier.fillMaxWidth().height(3.dp).drawBehind { drawRect(JbosPalette.Accent, size = size.copy(width = size.width * left.value)) })
     }
 }
 
