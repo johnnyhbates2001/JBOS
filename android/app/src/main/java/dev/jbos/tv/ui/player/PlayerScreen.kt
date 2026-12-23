@@ -262,6 +262,8 @@ fun PlayerScreen(
     }
     // The sleep timer ran out with nobody watching: leave, which saves the place and frees the connection.
     LaunchedEffect(state.asleep) { if (state.asleep) exitOnce() }
+    // Played to the end with nothing next: back to where it was opened from.
+    LaunchedEffect(state.finished) { if (state.finished) exitOnce() }
     // "Still watching?" must hear the answer: a dialog would take the keys, so it closes.
     val sleepWarning = sleep?.warningSecs != null
     LaunchedEffect(sleepWarning) { if (sleepWarning) showTracks = null }

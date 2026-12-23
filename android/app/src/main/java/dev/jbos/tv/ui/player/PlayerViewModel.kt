@@ -167,6 +167,8 @@ data class PlayerUiState(
     val streamInfo: StreamInfo? = null,
     /** The sleep timer ran out: playback stopped and the player should close. */
     val asleep: Boolean = false,
+    /** A film, the last episode or a catch-up programme played to its end: the player should close. */
+    val finished: Boolean = false,
 )
 
 /**
@@ -366,17 +368,26 @@ class PlayerViewModel(
                     JbosLog.i(TAG, "Playback ended")
                     tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP, finished = true)
                     // Watched to the end: nothing left to resume.
+                    // The saves run in the app scope: the player may close straight after.
                     when (route.kind) {
-                        PlayerKind.MOVIE -> viewModelScope.launch { library.clearPosition(route.streamId) }
+                        PlayerKind.MOVIE -> {
+                            appScope.launch { library.clearPosition(route.streamId) }
+                            finished()
+                        }
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
-                            viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
-                            if (autoplayNext) autoplayNextEpisode(fromCredits = false) else updateEpisodeMarkers()
+                            appScope.launch { library.markEpisodeWatched(ep, duration) }
+                            // The series not loaded yet: unknown whether this was the last, so stay.
+                            val last = seriesDetails != null && seriesDetails?.nextAfter(ep) == null
+                            when {
+                                last -> finished()
+                                autoplayNext -> autoplayNextEpisode(fromCredits = false)
+                                else -> updateEpisodeMarkers()
+                            }
                         }
-                        PlayerKind.LIVE, PlayerKind.CATCHUP -> {
-                            // A live channel never ends: the provider dropped it. Tune it again, as after an error.
-                            if (route.kind == PlayerKind.LIVE) reconnectAfterLiveEnded()
-                        }
+                        PlayerKind.CATCHUP -> finished()
+                        // A live channel never ends: the provider dropped it. Tune it again, as after an error.
+                        PlayerKind.LIVE -> reconnectAfterLiveEnded()
                     }
                 }
                 else -> Unit
@@ -1644,6 +1655,17 @@ class PlayerViewModel(
             loggedVideoFormat = description
             JbosLog.i(TAG, "Video $description")
         }
+    }
+
+    /** Played to the end with nothing after it: rather than sit on the last frame, the player closes. */
+    private fun finished() {
+        val duration = durationOrNull()
+        if (duration != null && !nearlyDone(player.currentPosition, duration)) {
+            JbosLog.w(TAG, "Ended at ${Format.clock(player.currentPosition)} of ${Format.clock(duration)}: staying")
+            return
+        }
+        JbosLog.i(TAG, "Nothing more to play: closing")
+        _state.update { it.copy(finished = true) }
     }
 
     override fun onCleared() {
