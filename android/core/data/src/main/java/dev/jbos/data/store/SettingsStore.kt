@@ -47,9 +47,24 @@ data class SubtitlePrefs(
 /** One run of the nightly background sync. */
 data class BackgroundSyncRun(val atEpochMs: Long, val ok: Boolean)
 
-/** Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor). */
-class SettingsStore(context: Context) {
-    private val dataStore = context.applicationContext.settingsDataStore
+/**
+ * Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor).
+ * [dataStore]: the app's one settings file; tests give each run its own (the shared one stays
+ * pointed at the first test's folder, which later runs can no longer write to).
+ */
+class SettingsStore private constructor(
+    private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.settingsDataStore)
+
+    companion object {
+        private val ownFiles = HashMap<String, androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>()
+
+        /** Tests: settings kept in [file]. One DataStore per file, as DataStore refuses a second on an open file. */
+        fun ofOwnFile(file: java.io.File): SettingsStore = SettingsStore(
+            synchronized(ownFiles) { ownFiles.getOrPut(file.absolutePath) { androidx.datastore.preferences.core.PreferenceDataStoreFactory.create { file } } },
+        )
+    }
 
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")

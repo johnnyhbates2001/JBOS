@@ -35,6 +35,8 @@ class AppContainer(
     val app: Application,
     /** Tests pass a fake; production uses the Android Keystore. */
     private val credentialCipher: StringCipher? = null,
+    /** Tests: settings in a file of this run's own, not the process-wide one (see SettingsStore). */
+    private val ownSettingsFile: Boolean = false,
 ) {
 
     /** Lives as long as the process; used for work that must outlive a screen (sync). */
@@ -66,7 +68,10 @@ class AppContainer(
     val credentialStore: CredentialStore by lazy {
         credentialCipher?.let { CredentialStore(app, it) } ?: CredentialStore(app)
     }
-    val settingsStore: SettingsStore by lazy { SettingsStore(app) }
+    val settingsStore: SettingsStore by lazy {
+        if (ownSettingsFile) SettingsStore.ofOwnFile(java.io.File(app.filesDir, "datastore/settings-run.preferences_pb"))
+        else SettingsStore(app)
+    }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy {
         dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore, onDeleted = { traktStore.clear(it) })
