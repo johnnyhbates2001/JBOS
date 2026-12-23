@@ -2,7 +2,7 @@
 
 JBOS is a Fire TV IPTV app (Xtream provider). The Android project is in `android/`.
 
-## Auto-improve run (started 2026-12-23)
+## Auto-improve run (started 2026-12-23; stopped by the owner after cycle 20. Do not resume unless asked)
 
 Goal: `IMPROVEMENTS.md` logs 50 completed improvement cycles, each with its own commit hash and a
 passing build.

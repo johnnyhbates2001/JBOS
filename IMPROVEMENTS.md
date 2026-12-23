@@ -60,6 +60,8 @@ This setup fix is not counted as a cycle.
 | 19 | UI polish | Next episode card | Both key hints fit: "Keep watching  Back" was cut to "Bac" | e27f83b | 463/0 | 0 errors | Skipped: owner using the real JBOS |
 | 20 | Bug | Trakt import (films) | A film finished in another app gets its watched tick, as episodes already did | ffb8dab | 463/0 | 0 errors | Pending: owner watching |
 
+**Run stopped by the owner on 2026-12-23 after cycle 20**, before cycle 21 changed anything (its performance review of Search debounce, Coil, the backdrop, card PhotoOver, Home and start-up found nothing to act on without TV measurements). Merged to main and installed on the real JBOS at the owner's request.
+
 ## Cycle details
 
 ### 1. Search posters: badges and a hold-OK menu (178c81a)
