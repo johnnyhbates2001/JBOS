@@ -17,10 +17,12 @@ import dev.jbos.domain.Episode
 import dev.jbos.domain.ResumePoint
 import dev.jbos.domain.SeriesProgress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -77,7 +79,13 @@ class LibraryRepository(
         dao.delete(id, type.name, contentId)
         JbosLog.i(TAG, "Removed favourite ${type.name.lowercase()} $contentId")
         return {
-            if (!dao.exists(row.accountId, row.contentType, row.contentId)) dao.insert(row)
+            db.withTransaction {
+                if (!dao.exists(row.accountId, row.contentType, row.contentId)) {
+                    // Back in its place, ahead of anything that has taken that place since.
+                    dao.makeRoomAt(row.accountId, row.contentType, row.sortIndex)
+                    dao.insert(row)
+                }
+            }
             JbosLog.i(TAG, "Put back favourite ${type.name.lowercase()} $contentId")
         }
     }
@@ -94,7 +102,9 @@ class LibraryRepository(
         val updated = order.toMutableList().apply { add(to, removeAt(from)) }
         val id = libraryId()
         db.withTransaction {
-            updated.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
+            // Renumber them all: favourites the catalogue no longer shows keep their places.
+            val all = reorderWithin(db.favoriteDao().idsInOrder(id, type.name), updated)
+            all.forEachIndexed { index, item -> db.favoriteDao().setSortIndex(id, type.name, item, index) }
         }
         return true
     }
@@ -158,7 +168,10 @@ class LibraryRepository(
         val to = (from + delta).coerceIn(0, order.lastIndex)
         if (to == from) return false
         val updated = order.toMutableList().apply { add(to, removeAt(from)) }
-        db.withTransaction { updated.forEachIndexed { index, item -> db.channelListDao().setItemSortIndex(listId, item, index) } }
+        db.withTransaction {
+            val all = reorderWithin(db.channelListDao().itemIdsInOrder(listId), updated)
+            all.forEachIndexed { index, item -> db.channelListDao().setItemSortIndex(listId, item, index) }
+        }
         return true
     }
 
@@ -182,12 +195,9 @@ class LibraryRepository(
         val id = libraryId()
         val dao = db.playbackPositionDao()
         if (!isResumable(positionMs, durationMs)) {
-            dao.delete(id, ContentType.MOVIE.name, movieId)
             // Watched to the end: off the Watchlist (films only; a show stays until taken off).
-            if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION && db.favoriteDao().exists(id, ContentType.MOVIE.name, movieId)) {
-                db.favoriteDao().delete(id, ContentType.MOVIE.name, movieId)
-                JbosLog.i(TAG, "Watched film $movieId: off the Watchlist")
-            }
+            if (durationMs > 0 && positionMs >= durationMs * WATCHED_FRACTION) markMovieWatched(movieId)
+            else dao.delete(id, ContentType.MOVIE.name, movieId)
             return
         }
         dao.upsert(PlaybackPositionEntity(id, ContentType.MOVIE.name, movieId, positionMs, durationMs, atMs))
@@ -205,6 +215,13 @@ class LibraryRepository(
 
     suspend fun clearPosition(movieId: Long) {
         db.playbackPositionDao().delete(libraryId(), ContentType.MOVIE.name, movieId)
+    }
+
+    /** [movieId] was watched to the end: nothing left to resume, and it comes off the Watchlist. */
+    suspend fun markMovieWatched(movieId: Long) {
+        val id = libraryId()
+        db.playbackPositionDao().delete(id, ContentType.MOVIE.name, movieId)
+        if (db.favoriteDao().delete(id, ContentType.MOVIE.name, movieId) > 0) JbosLog.i(TAG, "Watched film $movieId: off the Watchlist")
     }
 
     // ---- Series: per-episode resume points, and where the user is in each series ----
@@ -264,7 +281,11 @@ class LibraryRepository(
 
     /** Live channels that failed to play in the last week (and haven't played since). */
     fun failedChannelIds(): Flow<Set<Long>> = perAccount(emptySet()) { id ->
-        db.channelFailureDao().observeIdsSince(id, System.currentTimeMillis() - DEAD_CHANNEL_MS).map { it.toSet() }
+        // The week moves on: look again every hour, so old failures drop off while the app stays open.
+        flow { while (true) { emit(System.currentTimeMillis()); delay(HOURLY_MS) } }
+            .flatMapLatest { now -> db.channelFailureDao().observeIdsSince(id, now - DEAD_CHANNEL_MS) }
+            .map { it.toSet() }
+            .distinctUntilChanged()
     }
 
     /** [streamId] failed to play, even after the player's retries. */
@@ -321,8 +342,17 @@ class LibraryRepository(
 
         /** How long a channel that failed stays greyed out, unless it plays again. */
         const val DEAD_CHANNEL_MS = 7 * 24 * 60 * 60 * 1000L
+        private const val HOURLY_MS = 3_600_000L
 
         fun isResumable(positionMs: Long, durationMs: Long): Boolean =
             durationMs > 0 && positionMs >= MIN_RESUME_MS && positionMs < durationMs * WATCHED_FRACTION
+
+        /** [all] with the ids also in [shown] put in [shown]'s order; the others keep their places. */
+        internal fun reorderWithin(all: List<Long>, shown: List<Long>): List<Long> {
+            val allSet = all.toHashSet()
+            val shownSet = shown.toHashSet()
+            val queue = ArrayDeque(shown.filter { it in allSet })
+            return all.map { if (it in shownSet) queue.removeFirst() else it }
+        }
     }
 }

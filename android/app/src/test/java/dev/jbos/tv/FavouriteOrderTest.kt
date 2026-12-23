@@ -48,6 +48,39 @@ class FavouriteOrderTest {
         assertEquals(listOf(1001L, 1004L, 1002L, 1003L), container.catalogRepository.channelsInCategory(Category.FAVORITES_ID).map { it.id })
     }
 
+    @Test fun aFavouriteTheCatalogueNoLongerHas_keepsItsPlace_throughMoves() = runBlocking {
+        val lib = container.libraryRepository
+        // 999 isn't in the catalogue, so it isn't shown; it sits between 1002 and 1003.
+        lib.setFavorite(ContentType.LIVE, 999, true)
+        lib.setFavorite(ContentType.LIVE, 1003, false)
+        lib.setFavorite(ContentType.LIVE, 1003, true)
+        assertEquals(listOf(1001L, 1002L, 1003L), favouriteIds())
+
+        lib.moveFavorite(ContentType.LIVE, favouriteIds(), 1003, -1)
+        assertEquals(listOf(1001L, 1003L, 1002L), favouriteIds())
+        val db = container.database.favoriteDao()
+        val all = db.idsInOrder(TEST_CREDS.accountId, ContentType.LIVE.name)
+        // No ties: every favourite has its own place.
+        assertEquals(listOf(1001L, 1003L, 999L, 1002L), all)
+    }
+
+    @Test fun undo_putsAFavouriteBackAheadOfOneAddedSince() = runBlocking {
+        val lib = container.libraryRepository
+        val putBack = lib.removeFavorite(ContentType.LIVE, 1003)!!
+        lib.setFavorite(ContentType.LIVE, 1004, true) // takes 1003's old place at the end
+        putBack()
+        assertEquals(listOf(1001L, 1002L, 1003L, 1004L), favouriteIds())
+    }
+
+    @Test fun aFilmWatchedToTheEnd_comesOffTheWatchlist() = runBlocking {
+        val lib = container.libraryRepository
+        lib.setFavorite(ContentType.MOVIE, 2001, true)
+        lib.savePosition(2001, 600_000, 6_000_000)
+        lib.markMovieWatched(2001)
+        assertEquals(null, lib.resumePoint(2001))
+        assertEquals(false, container.database.favoriteDao().exists(TEST_CREDS.accountId, ContentType.MOVIE.name, 2001))
+    }
+
     @Test fun guide_holdOnAFavourite_movesIt() {
         compose.showSection(container, Section.LIVE)
         compose.awaitFocusOn("UK | News", 5_000)

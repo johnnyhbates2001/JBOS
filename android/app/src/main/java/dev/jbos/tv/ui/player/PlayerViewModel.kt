@@ -382,7 +382,17 @@ class PlayerViewModel(
                     // The saves run in the app scope: the player may close straight after.
                     when (route.kind) {
                         PlayerKind.MOVIE -> {
-                            appScope.launch { library.clearPosition(route.streamId) }
+                            // Really over: off the Watchlist too. A stream that stopped early keeps
+                            // its place to resume from.
+                            val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+                            val position = player.currentPosition
+                            appScope.launch {
+                                when {
+                                    duration == 0L -> library.clearPosition(route.streamId)
+                                    nearlyDone(position, duration) -> library.markMovieWatched(route.streamId)
+                                    else -> library.savePosition(route.streamId, position, duration)
+                                }
+                            }
                             finished()
                             endSleepTimer()
                         }
