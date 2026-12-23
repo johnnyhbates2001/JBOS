@@ -11,6 +11,7 @@ import dev.jbos.tv.ui.common.rememberFocusMemory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -292,14 +293,13 @@ fun PosterBrowserScreen(
                                     val next = vm.cycleSort()
                                     toast.show("Sorted by ${next.label}")
                                 },
-                                modifier = Modifier.width(220.dp).focusRequester(headerFocus),
+                                modifier = Modifier.width(IntrinsicSize.Max).focusRequester(headerFocus), // as wide as its words: the title gets the rest
                             ) {
                                 Text("⇅  Sort: ${sortOrder.label}", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
                             // Search this section without going back to the rail.
-                            ListItem(onClick = onSearch, modifier = Modifier.width(200.dp).then(if (sport) Modifier.focusRequester(headerFocus) else Modifier)) {
+                            ListItem(onClick = onSearch, modifier = Modifier.width(IntrinsicSize.Max).then(if (sport) Modifier.focusRequester(headerFocus) else Modifier)) {
                                 Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(10.dp))
                                 Text("Search $noun", style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1)
                             }
                         }

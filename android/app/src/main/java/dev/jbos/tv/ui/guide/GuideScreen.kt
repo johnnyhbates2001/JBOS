@@ -209,7 +209,6 @@ fun GuideScreen(
             item(key = "search") {
                 ListItem(onClick = onSearch, modifier = Modifier.padding(bottom = 8.dp)) {
                     Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
                     Text("Search", style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
