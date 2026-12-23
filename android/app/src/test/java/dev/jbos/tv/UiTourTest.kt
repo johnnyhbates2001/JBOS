@@ -92,7 +92,8 @@ class UiTourTest {
         compose.showSection(container, Section.MOVIES)
         compose.awaitText("Action", 10_000)
         settle(1_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2) // Continue watching → Favourites → Action
+        repeat(4) { if ("Action" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Action")
         settle()
         compose.screenshot("tour_2_movies")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the posters: the categories fold away
