@@ -599,6 +599,8 @@ fun PlayerScreen(
                         JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
                         if (canSwitchServer) JbosButton("Try another server", onClick = vm::tryAnotherServer)
                         detailsLabel?.let { JbosButton(it, onClick = ::openDetails, icon = JbosIcons.Info) }
+                        // An episode that won't play: carry on with the next one.
+                        if (state.nextEpisodeTitle != null && err != PlaybackErrors.OFFLINE) JbosButton("Next episode", onClick = { vm.playNextEpisode() }, icon = JbosIcons.SkipNext)
                         JbosButton("Back", onClick = ::exitOnce)
                     }
                 }

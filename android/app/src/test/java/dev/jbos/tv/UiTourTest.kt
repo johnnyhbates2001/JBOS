@@ -141,6 +141,27 @@ class UiTourTest {
         compose.screenshot("tour_4b_series_resume")
     }
 
+    @Test fun episodeThatWontPlay_offersTheNextEpisode() {
+        val details = runBlocking { container.catalogRepository.seriesDetails(7101) }
+        val first = details.firstEpisode!!
+        val route = dev.jbos.tv.ui.nav.PlayerRoute(
+            dev.jbos.tv.ui.nav.PlayerKind.EPISODE, streamId = first.id, title = first.title, containerExtension = "mkv",
+            seriesId = 7101, season = first.season, episodeNumber = first.number ?: -1, seriesName = details.series.name,
+        )
+        container.networkMonitor.forceForTest(true) // online: the stream itself is missing
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { dev.jbos.tv.ui.player.PlayerScreen(route = route, onExit = {}) }
+            }
+        }
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the fake host has no streams
+        compose.awaitText("Next episode", 10_000)
+        compose.screenshot("tour_8_episode_error_next")
+        compose.onNode(androidx.compose.ui.test.hasText("Next episode")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the next one can't play either, but it was tried
+        container.networkMonitor.forceForTest(null)
+    }
+
     @Test fun search() {
         compose.showSection(container, Section.SEARCH)
         settle(1_000)
