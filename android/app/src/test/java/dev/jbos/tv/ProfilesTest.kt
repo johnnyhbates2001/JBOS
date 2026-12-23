@@ -11,6 +11,7 @@ import dev.jbos.tv.ui.shell.Section
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -93,6 +94,17 @@ class ProfilesTest {
         container.libraryRepository.setFavorite(ContentType.LIVE, 1001, true)
         val ids = container.database.favoriteDao().epgIdsOfAnyProfile(TEST_CREDS.accountId)
         assertEquals(listOf("news1.uk"), ids)
+    }
+
+    @Test fun colour_twoQuickPresses_moveOnTwice() = runBlocking {
+        val repo = container.profileRepository
+        val sam = repo.add("Sam")!!
+        val start = sam.colorIndex
+        kotlinx.coroutines.coroutineScope {
+            launch { repo.nextColor(sam.id) }
+            launch { repo.nextColor(sam.id) }
+        }
+        assertEquals((start + 2).mod(dev.jbos.domain.rules.Profiles.COLORS), repo.profiles.first().single { it.id == sam.id }.colorIndex)
     }
 
     @Test fun picker_isAFullPage() {

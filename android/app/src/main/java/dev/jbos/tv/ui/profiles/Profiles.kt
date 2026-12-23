@@ -77,7 +77,7 @@ class ProfilesViewModel(private val repo: ProfileRepository) : ViewModel() {
     fun switchTo(profile: Profile) = save("switch profile") { repo.switchTo(profile.id) }
     fun add(name: String, thenUse: Boolean = false) = save("add a profile") { repo.add(name)?.let { if (thenUse) repo.switchTo(it.id) } }
     fun rename(profile: Profile, name: String) = save("rename the profile") { repo.rename(profile.id, name) }
-    fun nextColor(profile: Profile) = save("change the colour") { repo.setColor(profile.id, profile.colorIndex + 1) }
+    fun nextColor(profile: Profile) = save("change the colour") { repo.nextColor(profile.id) }
     fun delete(profile: Profile) = save("delete the profile") { repo.delete(profile.id) }
 
     /** From a key press: a failure (no account any more, a database error) is logged, not thrown, which would crash the app. */
@@ -166,12 +166,14 @@ fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) ->
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
+                    // The one in use is focused; the first, if the lists disagree for a moment.
+                    val focusId = active.id.takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id
                     profiles.forEach { profile ->
                         ProfileTile(
                             profile,
                             inUse = profile.id == active.id,
                             onClick = { onPick(profile) },
-                            modifier = if (profile.id == active.id) Modifier.focusRequester(first) else Modifier,
+                            modifier = if (profile.id == focusId) Modifier.focusRequester(first) else Modifier,
                         )
                     }
                 }

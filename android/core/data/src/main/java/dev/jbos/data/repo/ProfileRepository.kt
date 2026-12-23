@@ -81,6 +81,13 @@ class ProfileRepository(
         }
     }
 
+    /** Moves [profileId] on to the next colour, from the one saved (two quick presses: two steps). */
+    suspend fun nextColor(profileId: Long) {
+        settings.updateProfiles(accounts.currentCredentials().accountId) { list ->
+            list.map { if (it.id == profileId) it.copy(colorIndex = (it.colorIndex + 1).mod(Profiles.COLORS)) else it }
+        }
+    }
+
     suspend fun setColor(profileId: Long, colorIndex: Int) {
         settings.updateProfiles(accounts.currentCredentials().accountId) { list ->
             list.map { if (it.id == profileId) it.copy(colorIndex = colorIndex.mod(Profiles.COLORS)) else it }
