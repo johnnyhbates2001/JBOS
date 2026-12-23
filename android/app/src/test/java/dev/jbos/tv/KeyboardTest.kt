@@ -51,6 +51,18 @@ class KeyboardTest {
     private fun keyboardShown() = compose.onAllNodes(hasText("qwerty".take(1))).fetchSemanticsNodes().isNotEmpty() &&
         compose.onAllNodes(hasText("Space")).fetchSemanticsNodes().isNotEmpty()
 
+    @Test fun aPassword_isMaskedForAccessibility() {
+        compose.setContent {
+            JbosTheme {
+                dev.jbos.tv.ui.components.JbosInputField(value = "hunter22", onValueChange = {}, label = "Password", isPassword = true)
+            }
+        }
+        val node = compose.onNode(hasSetTextAction()).fetchSemanticsNode()
+        val text = node.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        org.junit.Assert.assertEquals("••••••••", text)
+        org.junit.Assert.assertTrue(androidx.compose.ui.semantics.SemanticsProperties.Password in node.config)
+    }
+
     @Test fun focusDoesNotOpenIt_okDoes_andKeysType() {
         showSearch()
         // Resting on the box opens nothing.

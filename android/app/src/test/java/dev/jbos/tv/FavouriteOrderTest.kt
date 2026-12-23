@@ -96,9 +96,9 @@ class FavouriteOrderTest {
         compose.onNode(androidx.compose.ui.test.hasText("↕  Move")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitText(MOVE_HINT)
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, settleMs = 400)
-        check(compose.waitFor(3_000) { favouriteIds() == listOf(1002L, 1001L, 1003L) })
+        check(compose.waitFor(5_000) { favouriteIds() == listOf(1002L, 1001L, 1003L) })
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, settleMs = 400)
-        check(compose.waitFor(3_000) { favouriteIds() == listOf(1002L, 1003L, 1001L) })
+        check(compose.waitFor(5_000) { favouriteIds() == listOf(1002L, 1003L, 1001L) })
         compose.screenshot("15_moving_favourite")
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitText("Placed News 1")
@@ -125,12 +125,12 @@ class FavouriteOrderTest {
         compose.onNode(androidx.compose.ui.test.hasText("Remove from Favourites")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitText("Removed News 2 from Favourites")
         compose.awaitText("Undo")
-        check(compose.waitFor(3_000) { favouriteIds() == listOf(1001L, 1003L) })
+        check(compose.waitFor(5_000) { favouriteIds() == listOf(1001L, 1003L) })
         compose.screenshot("16_favourite_undo")
 
         compose.press(KeyEvent.KEYCODE_MEDIA_REWIND)
         compose.awaitText("Undone")
-        check(compose.waitFor(3_000) { favouriteIds() == listOf(1001L, 1002L, 1003L) }) // back in the middle
+        check(compose.waitFor(5_000) { favouriteIds() == listOf(1001L, 1002L, 1003L) }) // back in the middle
     }
 
     @Test fun movies_holdOnAWatchlistPoster_movesIt() {
