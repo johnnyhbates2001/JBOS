@@ -76,6 +76,7 @@ import dev.jbos.tv.ui.guide.ChannelMenu
 import dev.jbos.tv.ui.guide.ChannelMenuAction
 import dev.jbos.domain.ContentType
 import dev.jbos.domain.Category
+import dev.jbos.domain.rules.Genre
 import dev.jbos.domain.PosterItem
 import dev.jbos.tv.ui.components.rememberMinuteClock
 import dev.jbos.tv.ui.components.ChannelTile
@@ -143,6 +144,7 @@ fun HomeScreen(
     val nowNext by vm.nowNext.collectAsStateWithLifecycle()
     val recentMovies by vm.recentMovies.collectAsStateWithLifecycle()
     val recentSeries by vm.recentSeries.collectAsStateWithLifecycle()
+    val recentSeeAll by vm.recentSeeAll.collectAsStateWithLifecycle()
     val forYouMovies by vm.forYouMovies.collectAsStateWithLifecycle()
     val forYouSeries by vm.forYouSeries.collectAsStateWithLifecycle()
     val newEpisodes by vm.newEpisodes.collectAsStateWithLifecycle()
@@ -192,8 +194,8 @@ fun HomeScreen(
             HomeRow.FOR_YOU_MOVIES -> forYouMovies.items.map { "foryou-movies:${it.id}" }.let { if (it.isEmpty()) it else it + "foryou-movies:all" }
             HomeRow.FOR_YOU_SERIES -> forYouSeries.items.map { "foryou-series:${it.id}" }.let { if (it.isEmpty()) it else it + "foryou-series:all" }
             HomeRow.RECENT_CHANNELS -> recentChannels.map { "recent:${it.id}" }
-            HomeRow.RECENT_MOVIES -> recentMovies.map { "movie:${it.id}" }
-            HomeRow.RECENT_SERIES -> recentSeries.map { "series:${it.id}" }
+            HomeRow.RECENT_MOVIES -> recentMovies.map { "movie:${it.id}" }.let { if (it.isEmpty() || !recentSeeAll) it else it + "movie:all" }
+            HomeRow.RECENT_SERIES -> recentSeries.map { "series:${it.id}" }.let { if (it.isEmpty() || !recentSeeAll) it else it + "series:all" }
             HomeRow.APPS -> apps.map { "app:${it.packageName}" }
         }
     }
@@ -702,6 +704,14 @@ fun HomeScreen(
                                                             .homeItem("movie:${movie.id}", first.takeIf { i == 0 }) { setBackdrop(movie.posterUrl) },
                                                     )
                                                 }
+                                                if (recentSeeAll) item(key = "all") {
+                                                    SeeAllCard(
+                                                        onClick = { leave(); onOpenCategory(ContentType.MOVIE, Genre.recentId(ContentType.MOVIE)) },
+                                                        modifier = Modifier
+                                                            .rememberedFocus(memory, "all")
+                                                            .homeItem("movie:all") { setBackdrop(null) },
+                                                    )
+                                                }
                                             }
                                         }
                                 }
@@ -721,6 +731,14 @@ fun HomeScreen(
                                                             .onMenuKey { posterMenu(series) }
                                                             .rememberedFocus(memory, series.id)
                                                             .homeItem("series:${series.id}", first.takeIf { i == 0 }) { setBackdrop(series.posterUrl) },
+                                                    )
+                                                }
+                                                if (recentSeeAll) item(key = "all") {
+                                                    SeeAllCard(
+                                                        onClick = { leave(); onOpenCategory(ContentType.SERIES, Genre.recentId(ContentType.SERIES)) },
+                                                        modifier = Modifier
+                                                            .rememberedFocus(memory, "all")
+                                                            .homeItem("series:all") { setBackdrop(null) },
                                                     )
                                                 }
                                             }

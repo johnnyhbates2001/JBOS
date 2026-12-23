@@ -134,6 +134,9 @@ class CatalogRepository(
         }
     }
 
+    /** Whether Movies and TV Shows list "Recently added": they do unless the user picked the provider's own categories. */
+    fun hasRecentlyAdded(): Flow<Boolean> = perAccount(false) { id -> settings.providerCategories(id).map { !it } }
+
     /**
      * The provider's categories of [type] the user shows (hide rules and renames applied), whether
      * or not the lists show them: they decide what search, genres and Home may include.

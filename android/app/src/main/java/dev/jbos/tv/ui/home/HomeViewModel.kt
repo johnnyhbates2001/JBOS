@@ -204,6 +204,9 @@ class HomeViewModel(
     val newEpisodes: StateFlow<List<Series>> = repo.seriesWithNewEpisodes().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val recentSeries: StateFlow<List<Series>> = repo.recentSeries().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** The Recently added rows end in See all, which opens that category: only when it is listed. */
+    val recentSeeAll: StateFlow<Boolean> = repo.hasRecentlyAdded().stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /**
      * Home's rotating banner: the newest film first (it's there as soon as the page is), then
      * a film and a show from For you, the newest show, and the next newest films. Each title once.

@@ -40,6 +40,7 @@ This setup fix is not counted as a cycle.
 | # | Kind | Area | Change | Commit | Tests | Lint | TV |
 |---|---|---|---|---|---|---|---|
 | 1 | UI polish | Search | Film and show results show Watchlist and watched badges; hold OK opens Watchlist / Mark as watched | 178c81a | 445/0 | 0 errors | Skipped: owner watching on real JBOS |
+| 2 | Bug | Series / Trakt | Bulk "mark watched" sends one Trakt request instead of one per episode | 1dc34b8 | 446/0 | 0 errors | Skipped: owner watching |
 
 ## Cycle details
 
@@ -62,10 +63,30 @@ This setup fix is not counted as a cycle.
 - **Rejected:** a "Hold OK for options" hint on each search row header. The row headers already carry
   counts, and the grid shows the hint, so this is clutter for a small gain.
 
+### 2. Bulk episode ticks: one Trakt request (1dc34b8)
+
+- **Review:** the series page and its view model (bugs). `setWatched` covers "mark season" and "everything up to
+  here". It called `TraktRepository.setEpisodeWatched` once per episode. Each call queues an event on the
+  single serial Trakt queue that does a show lookup and a POST, at least 1.1 s apart (`POST_GAP_MS`). Marking
+  up to S10 of a long show queued hundreds of posts over several minutes. Scrobbles queued behind them were
+  delayed just as long, and the pace risked Trakt's rate limit.
+- **Change:** new `TraktRepository.setEpisodesWatched(items, watched)` groups the episodes by show and finds each
+  show once. It sends one `/sync/history` POST per profile, and Trakt's endpoint accepts lists. The
+  single-episode call now goes through the list version. The series page uses the list version.
+- **Test:** new `TraktTest.tickingASeason_isOneRequest`. Nine episodes over two seasons give exactly one post
+  with both seasons and nine `watched_at` entries. On the old code the first post holds one.
+- **Build:** `assembleDebug` OK; suite 446/0; lint 0 errors.
+- **TV:** skipped (owner still watching). The change isn't visible on screen. It would only show on Trakt, and
+  JBOS Test mustn't write to the owner's Trakt history.
+- **Rejected:** wrapping `toggleWatched` in try/catch as well. The Trakt call never throws, and the Room
+  write is the same one used everywhere else. It isn't worth a cycle.
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
+- A try/catch around the series page's single-episode tick (cycle 2): no realistic failure.
 
 ## Blocked / skipped
 
 - Cycle 1 TV step: the owner was watching on the real JBOS.
+- Cycle 2 TV step: owner watching; and the change only affects Trakt traffic.

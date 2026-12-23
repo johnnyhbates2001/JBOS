@@ -108,6 +108,32 @@ class HomeFocusTest {
     }
 
     @Test
+    fun home_recentlyAddedSeeAll_opensTheCategory() {
+        // Recently added is a genre category: with the provider's own categories there is no See all.
+        runBlocking { container.settingsStore.setProviderCategories(TEST_CREDS.accountId, false) }
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Action Movie 12")
+        // Past the films: See all, which opens Movies on Recently added, at its newest film.
+        repeat(20) { if ("See all" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, settleMs = 300) }
+        compose.awaitFocusOn("See all")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("Recently added", 5_000)
+        check(compose.waitFor(8_000) { compose.focusedTexts().any { it.contains("Action Movie 12") } }) { "focus: ${compose.focusedTexts()}" }
+    }
+
+    @Test
+    fun home_recentlyAdded_hasNoSeeAll_withTheProvidersCategories() {
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("Action Movie 12")
+        repeat(16) { compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, settleMs = 300) }
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("See all")).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun home_continueWatchingIsInitialFocus_andResumes() {
         runBlocking {
             container.libraryRepository.savePosition(5003, positionMs = 20 * 60_000L, durationMs = 100 * 60_000L)
