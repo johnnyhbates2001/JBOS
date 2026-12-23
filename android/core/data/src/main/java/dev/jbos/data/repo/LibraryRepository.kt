@@ -325,6 +325,24 @@ class LibraryRepository(
         db.playbackPositionDao().delete(id, EPISODE, episode.id)
         if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
         else db.watchedEpisodeDao().delete(id, episode.id)
+        if (watched) finishPlaceOn(id, listOf(episode))
+    }
+
+    /**
+     * Ticked by hand while a series' "Continue" was part-way into one of [episodes]: that place now
+     * counts as finished, so Continue offers the next episode instead of resuming one marked
+     * watched. Its time is kept, so it doesn't jump to the front of Continue watching.
+     */
+    private suspend fun finishPlaceOn(libraryId: String, episodes: List<Episode>) {
+        val dao = db.seriesProgressDao()
+        val ids = episodes.mapTo(HashSet()) { it.id }
+        for (seriesId in episodes.mapTo(LinkedHashSet()) { it.seriesId }) {
+            val place = dao.observe(libraryId, seriesId).first() ?: continue
+            if (place.episodeId !in ids) continue
+            val length = place.durationMs.takeIf { it > 0 } ?: 1L
+            if (place.positionMs >= length * WATCHED_FRACTION) continue
+            dao.upsert(place.copy(positionMs = length, durationMs = length))
+        }
     }
 
     /** Ticks or unticks several episodes at once (a season, or everything up to one), in one transaction. */
@@ -339,6 +357,7 @@ class LibraryRepository(
                 else db.watchedEpisodeDao().delete(id, e.id)
             }
         }
+        if (watched) finishPlaceOn(id, episodes)
     }
 
     /**

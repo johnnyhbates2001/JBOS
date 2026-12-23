@@ -55,4 +55,28 @@ class WatchedEpisodesTest {
         // Kept in the database, so it survives a restart.
         assertEquals(2, container.database.watchedEpisodeDao().observeIds(TEST_CREDS.accountId).first().size)
     }
+
+    @Test fun tickingTheEpisodeContinueIsPartWay_makesContinueOfferTheNextOne() = runBlocking {
+        val library = container.libraryRepository
+        val duration = 50 * 60_000L
+        val e3 = episode(9003, 3)
+        library.saveEpisodePosition(e3, 20 * 60_000L, duration)
+        val before = library.seriesProgress(7001).first()!!
+        val savedAt = library.seriesSavedAt(7001)
+        assertTrue("resuming E3 part-way", before.resumePoint.fraction < 0.95f)
+
+        // Ticked by hand (alone, or with its season): Continue now counts E3 as finished.
+        library.setEpisodesWatched(listOf(episode(9002, 2), e3), true)
+        val after = library.seriesProgress(7001).first()!!
+        assertEquals(9003L, after.episodeId)
+        assertTrue("finished, so Continue offers E4", after.resumePoint.fraction >= 0.95f)
+        assertEquals("not moved to the front of Continue watching", savedAt, library.seriesSavedAt(7001))
+
+        // Ticking an episode that isn't Continue's place leaves the place alone.
+        library.saveEpisodePosition(episode(9005, 5), 20 * 60_000L, duration)
+        library.setEpisodeWatched(episode(9001, 1), true)
+        val other = library.seriesProgress(7001).first()!!
+        assertEquals(9005L, other.episodeId)
+        assertTrue(other.resumePoint.fraction < 0.95f)
+    }
 }
