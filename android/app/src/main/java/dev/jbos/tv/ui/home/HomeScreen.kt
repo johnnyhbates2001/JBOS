@@ -1,7 +1,6 @@
 package dev.jbos.tv.ui.home
 
 import kotlinx.coroutines.delay
-import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -820,9 +819,7 @@ private fun ChannelCard(
 ) {
     val programme = nowNext?.now
     // The bar moves on while Home stays open (each minute).
-    val now by produceState(System.currentTimeMillis(), programme) {
-        while (true) { delay(60_000 - value % 60_000); value = System.currentTimeMillis() }
-    }
+    val now by rememberMinuteClock()
     ChannelTile(
         name = channel.name,
         logoUrl = channel.logoUrl,
