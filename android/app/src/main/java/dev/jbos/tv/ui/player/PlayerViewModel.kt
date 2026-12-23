@@ -703,7 +703,8 @@ class PlayerViewModel(
         playNextEpisode(fromCredits)
         if (episode === before) return // the last one: nothing played
         autoplayedInARow++
-        if (autoplayedInARow >= AUTOPLAY_CHECK_AFTER) {
+        // Not over a sleep timer the user set: that already stops it, and asking would replace it.
+        if (autoplayedInARow >= AUTOPLAY_CHECK_AFTER && sleepTimer.state.value == null) {
             JbosLog.i(TAG, "$autoplayedInARow episodes in a row with no key pressed: asking if still watching")
             sleepTimer.warnNow("$autoplayedInARow episodes have played in a row.")
             autoplayedInARow = 0
@@ -878,8 +879,10 @@ class PlayerViewModel(
         val skipRecap = usable && !ended && EpisodeMarkers.showSkipRecap(markers, position)
         val nextTitle = _state.value.nextEpisodeTitle
         val countdown = when {
-            !usable || nextTitle == null || nextUpDismissed -> null
+            !usable || nextTitle == null -> null
+            // Over (autoplay off): it asks again even if dismissed in the credits, or nothing would.
             ended -> 0L
+            nextUpDismissed -> null
             else -> EpisodeMarkers.nextUpCountdown(markers, position, duration!!)
         }
         _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayNext) }) }

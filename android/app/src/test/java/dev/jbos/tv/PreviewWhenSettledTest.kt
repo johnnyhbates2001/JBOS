@@ -36,4 +36,17 @@ class PreviewWhenSettledTest {
         check(compose.waitFor(8_000) { !playing() }) { "stops when left on one channel" }
         state.player?.release()
     }
+
+    @Test fun sleepTimerRunningOut_stopsThePreview() {
+        val state = LivePreviewState { ExoPlayer.Builder(ApplicationProvider.getApplicationContext()).build() }
+        fun playing() = state.player?.currentMediaItem != null
+        val timeUp = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        compose.setContent {
+            PreviewWhenSettled(state, "http://preview.invalid/2.ts", enabled = true, delayMs = 0, maxMs = 60_000, stopOn = timeUp)
+        }
+        check(compose.waitFor(3_000) { playing() }) { "plays once settled" }
+        timeUp.tryEmit(Unit)
+        check(compose.waitFor(3_000) { !playing() }) { "stops when the sleep timer runs out" }
+        state.player?.release()
+    }
 }

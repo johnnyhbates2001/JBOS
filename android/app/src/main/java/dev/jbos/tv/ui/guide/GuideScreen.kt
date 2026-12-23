@@ -173,7 +173,7 @@ fun GuideScreen(
     LaunchedEffect(previewChannel?.id, previewsOn) {
         previewUrl = if (previewChannel != null && previewsOn) runCatching { vm.streamUrl(previewChannel) }.getOrNull() else null
     }
-    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = dev.jbos.tv.ui.common.LocalAppContainer.current.sleepTimer.timeUp)
     val play: (Channel, String) -> Unit = { channel, categoryId ->
         // The preview already playing this channel goes full screen as it is (TODO 38);
         // any other preview stops first, freeing the provider connection.

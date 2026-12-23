@@ -169,7 +169,7 @@ fun HomeScreen(
             runCatching { vm.streamUrl(lastChannel) }.getOrNull()
         } else null
     }
-    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = dev.jbos.tv.ui.common.LocalAppContainer.current.sleepTimer.timeUp)
 
     // Every focusable item's key, row by row.
     fun rowKeys(slot: HomeSlot): List<String> = when (slot) {

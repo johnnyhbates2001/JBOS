@@ -167,27 +167,47 @@ fun LivePreviewVideo(state: LivePreviewState, modifier: Modifier = Modifier) {
  * night would hold it, and the bandwidth, for nobody. Moving focus, or coming back, starts it again.
  */
 @Composable
-fun PreviewWhenSettled(state: LivePreviewState, url: String?, enabled: Boolean, delayMs: Long = 800, maxMs: Long = PREVIEW_MAX_MS) {
+fun PreviewWhenSettled(
+    state: LivePreviewState,
+    url: String?,
+    enabled: Boolean,
+    delayMs: Long = 800,
+    maxMs: Long = PREVIEW_MAX_MS,
+    /** The sleep timer running out (set in a player, then Back to here): the preview stops too. */
+    stopOn: kotlinx.coroutines.flow.Flow<Unit>? = null,
+) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var onScreen by remember { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    // Counts returns to the screen. Nothing recomposes while the app is out of sight, so an on/off
+    // flag would go false and back to true unseen, and the preview stay stopped; a count changes.
+    var starts by remember { mutableStateOf(0) }
     DisposableEffect(lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
-                // Stopped here, not by recomposing: nothing recomposes while the app is out of sight.
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { onScreen = false; state.stop() }
-                androidx.lifecycle.Lifecycle.Event.ON_START -> onScreen = true
+                // Stopped here, not by recomposing (see above).
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> state.stop()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> starts++
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(url, enabled, onScreen) {
-        if (!enabled || url == null || !onScreen) {
+    if (stopOn != null) {
+        LaunchedEffect(stopOn) {
+            stopOn.collect {
+                dev.jbos.data.log.JbosLog.i("LivePreview", "Sleep timer ran out: stopping the preview")
+                state.stop()
+            }
+        }
+    }
+    LaunchedEffect(url, enabled, starts) {
+        val onScreen = { lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        if (!enabled || url == null || !onScreen()) {
             state.stop()
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(delayMs)
+        if (!onScreen()) return@LaunchedEffect // Home pressed while settling: ON_START starts it again
         state.play(url)
         kotlinx.coroutines.delay(maxMs)
         dev.jbos.data.log.JbosLog.i("LivePreview", "Preview on for ${maxMs / 60_000} min with focus on the same channel: stopping it")
