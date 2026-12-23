@@ -50,6 +50,7 @@ This setup fix is not counted as a cycle.
 | 9 | Bug (regression from 7) | For you Watchlist row | Row posters were ~61 dp (width and column count from different passes); now the grid's width, passed in | ed6fb21 | 455/0 | 0 errors | Pending: owner watching |
 | 10 | Performance | Player | Time bar and skip bar drawn with drawBehind instead of a BoxWithConstraints of boxes (no subcomposition or relayout per tick) | 92d349d | 456/0 | 0 errors | Pending: owner watching |
 | 11 | UI polish | Settings (all choice pills) | The chosen option of a choice shows a tick, so On and Off no longer look alike unless focused | 25e8c6d | 456/0 | 0 errors | Pending: owner watching |
+| 12 | Bug | Reminders over live TV | The pop-up skips the channel on screen after zapping, not the one the player opened on | 8ac2818 | 460/0 | 0 errors | Pending: Stick asleep |
 
 ## Cycle details
 
@@ -245,6 +246,23 @@ This setup fix is not counted as a cycle.
   and colour alone is weaker than a tick); reserving tick space on every pill so widths never change (wider pills
   everywhere for a small shift only when the choice changes).
 
+### 12. Reminders know the channel you zapped to (8ac2818)
+
+- **Review:** programme reminders (`ReminderPopup.kt`, `dueReminders`), bugs. The pop-up never shows for the
+  live channel being watched, but it took that channel from the player's route. Up/Down, the channel list and
+  Left (previous channel) tune inside the player without changing the route. So after a zap, a reminder for the
+  channel now on screen popped up over it (Watch restarted it), and one for the channel left was held back.
+- **Change:** `PlayerScreen(onLiveChannel)` reports the channel it shows; the nav graph keeps it by player
+  entry, and `liveChannelOnScreen(route, entryId, zapped)` picks it (the route's channel until a zap in that
+  entry). `ReminderHost` takes the channel as a lambda read at each check, so a zap recomposes nothing: the
+  first version read it in the graph's body, which recomposed the NavHost on every zap.
+- **Test:** new `LiveChannelOnScreenTest` (4 cases); `ReminderTest` 13/13. `HomeLayoutTest`'s pin waits went
+  from 3 s to 10 s: it failed once under a loaded full suite and passes alone (unrelated to this change).
+- **Build:** `assembleDebug` OK; suite 460/0; lint 0 errors (the clean run after both fixes).
+- **TV:** pending (Stick asleep; not woken).
+- **Rejected:** a shared "now watching" flow in `AppContainer` (global state for one reader); also marking a
+  reminder used up when its channel is on screen (switching away within five minutes still deserves it).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -258,6 +276,7 @@ This setup fix is not counted as a cycle.
 - The category overlay over a 7-column grid, and a fixed panel with 5 columns (cycle 7): the owner prefers the 5/7 swap.
 - A 1 s position poll in the player (cycle 10): the clock would skip seconds; the bar is cheap now.
 - An amber fill, or fixed tick space, for set choice pills (cycle 11): a tick alone is clearer and lighter.
+- A global "now watching" flow, or using up a reminder whose channel is on screen (cycle 12).
 
 ## Blocked / skipped
 
@@ -269,6 +288,7 @@ This setup fix is not counted as a cycle.
 - Cycle 6 TV step: Stick offline.
 - Cycle 7 TV step: owner watching.
 - Cycles 8 to 11 TV step: owner watching.
+- Cycle 12 TV step: Stick offline (asleep).
 
 ## Pending measurements
 
