@@ -51,6 +51,33 @@ class PivotBringIntoViewSpec(private val pivotPx: Float, private val fraction: F
     }
 }
 
+/**
+ * The default minimal scroll, but stopping [marginPx] short of the edges: a focused button grows,
+ * and flush with the edge its outline is cut off. Taller than the window: left alone.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+class EdgeMarginBringIntoViewSpec(private val marginPx: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val m = marginPx.coerceAtMost(((containerSize - size) / 2).coerceAtLeast(0f))
+        val beforeStart = offset - m // < 0: above the top margin
+        val pastEnd = offset + size + m - containerSize // > 0: below the bottom margin
+        return when {
+            beforeStart < 0 && pastEnd <= 0 -> beforeStart
+            pastEnd > 0 && beforeStart >= 0 -> minOf(pastEnd, beforeStart)
+            else -> 0f
+        }
+    }
+}
+
+/** Scrolls focused things into view with a [margin] from the edges (see [EdgeMarginBringIntoViewSpec]). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EdgeMarginScroll(margin: Dp, content: @Composable () -> Unit) {
+    val px = with(LocalDensity.current) { margin.toPx() }
+    val spec = remember(px) { EdgeMarginBringIntoViewSpec(px) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
 /** Keeps focused cards at the row's start padding while scrolling horizontally. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -173,6 +173,22 @@ class UiTourTest {
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Live TV")
     }
+
+    @Test fun settingsPlayback() {
+        compose.showSection(container, Section.SETTINGS)
+        settle(2_000)
+        repeat(10) { if ("Playback" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Playback")
+        compose.awaitText("Next episode")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(1_000)
+        compose.screenshot("tour_6c_settings_playback")
+        // Down to the new panels: each row of buttons is reachable.
+        repeat(8) { if ("Skip button" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Skip button")
+        settle(1_000)
+        compose.screenshot("tour_6d_settings_playback_lower")
+    }
 }
 
 /** Made-up films and a made-up show, as a provider would list them (tags and all). */

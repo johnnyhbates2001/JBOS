@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.window.DialogProperties
+import dev.jbos.tv.ui.components.EdgeMarginScroll
 import dev.jbos.tv.ui.components.KeyboardHost
 import dev.jbos.tv.ui.components.KeyboardKind
 import dev.jbos.tv.ui.components.JbosInputField
@@ -220,378 +221,381 @@ fun SettingsScreen(
         // Left from anywhere on the page goes back to its own entry on the left, not the one level with it.
         val scroll = rememberScrollState()
         LaunchedEffect(page) { scroll.scrollTo(0) }
-        Column(
-            Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .focusProperties {
-                    enter = { if (restoring[0] || direct[0]) FocusRequester.Default else pageStart.orDefault() }
-                    // Up or Down past the page's first or last button stays put: the nearest thing on screen
-                    // there is another entry in the list on the left, which would switch pages.
-                    exit = { direction ->
-                        when (direction) {
-                            FocusDirection.Left -> pageFocus.getValue(page)
-                            FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
-                            else -> FocusRequester.Default
-                        }
-                    }
-                }
-                .focusGroup()
-                .verticalScroll(scroll)
-                .padding(bottom = JbosSpacing.SafeVertical),
-            verticalArrangement = Arrangement.spacedBy(JbosSpacing.L),
-        ) {
-            when (page) {
-                SettingsPage.ACCOUNT -> {
-                    SettingsPanel("Account") {
-                        Text(
-                            listOfNotNull(creds?.username, creds?.serverUrl).joinToString("  ·  "),
-                            style = JbosType.Body,
-                            color = JbosPalette.Secondary,
-                        )
-                        when {
-                            status.status != null -> AccountStatusPanel(status.status!!)
-                            status.loading -> Text("Checking account…", style = JbosType.Body, color = JbosPalette.Secondary)
-                            status.error != null -> Text(status.error!!, style = JbosType.Body, color = JbosPalette.Error)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Refresh", onClick = vm::refreshStatus, icon = JbosIcons.Refresh, modifier = Modifier.entryFocus(pageStart))
-                            LeavingButton("Change account", onChangeAccount)
-                            JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
-                        }
-                    }
-                    SettingsPanel("Servers") {
-                        Hint("Other addresses for the same login: switch when one is slow or down.")
-                        for (url in servers) {
-                            val active = url == creds?.serverUrl
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val time = when {
-                                    url !in serverTimes -> ""
-                                    serverTimes[url] == null -> "  ·  not answering"
-                                    else -> "  ·  ${serverTimes[url]} ms"
-                                }
-                                Text(
-                                    url + (if (active) "  ·  in use" else "") + time,
-                                    style = JbosType.Body,
-                                    color = if (active) JbosPalette.Text else JbosPalette.Secondary,
-                                    modifier = Modifier.width(560.dp),
-                                )
-                                if (!active) {
-                                    JbosButton("Use this one", onClick = { vm.useServer(url) })
-                                    JbosButton("Remove", onClick = { vm.removeServer(url) })
-                                }
+        // Moving through the page keeps a margin above and below the focused button (it grows when focused).
+        EdgeMarginScroll(48.dp) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .focusProperties {
+                        enter = { if (restoring[0] || direct[0]) FocusRequester.Default else pageStart.orDefault() }
+                        // Up or Down past the page's first or last button stays put: the nearest thing on screen
+                        // there is another entry in the list on the left, which would switch pages.
+                        exit = { direction ->
+                            when (direction) {
+                                FocusDirection.Left -> pageFocus.getValue(page)
+                                FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
+                                else -> FocusRequester.Default
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Add server…", onClick = { addingServer = true })
-                            if (servers.size > 1) JbosButton("Test all", onClick = vm::testServers)
-                        }
-                        serverMessage?.let { Hint(it) }
                     }
-                }
-                SettingsPage.PROFILES -> {
-                    SettingsPanel("Profiles") {
-                        Hint(
-                            "Everyone gets their own favourite channels, lists, Watchlist and Continue watching. Switch from the top of the side menu.",
-                        )
-                        profiles.forEach { profile ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                ProfileAvatar(profile)
-                                Text(profile.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                // Stays put when pressed (only its label changes), so focus isn't lost.
-                                val inUse = profile.id == activeProfile.id
-                                JbosButton(if (inUse) "In use" else "Use", onClick = { profilesVm.switchTo(profile) }, selected = inUse, modifier = Modifier.entryFocus(pageStart, active = profile == profiles.first()))
-                            }
-                            // On a line of their own: beside the name they'd squeeze it (and each other) in the panel.
-                            if (!profile.isHousehold) {
-                                Row(Modifier.padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    JbosButton("Rename", onClick = { renamingProfile = profile })
-                                    JbosButton("Colour", onClick = { profilesVm.nextColor(profile) })
-                                    JbosButton("Delete", onClick = { refocusAfterDelete = true; profilesVm.delete(profile) })
-                                }
-                            }
-                        }
-                        if (profiles.size < Profiles.MAX_PROFILES) {
-                            JbosButton("Add profile…", onClick = { addingProfile = true }, modifier = Modifier.focusRequester(addProfileFocus))
-                        }
-                    }
-                }
-                SettingsPage.TRAKT -> {
-                    if (traktVm.available) SettingsPanel("Trakt") {
-                        val signIn = traktSignIn
-                        when {
-                            signIn is dev.jbos.data.repo.TraktSignIn.Waiting -> {
-                                Hint("On your phone or computer, go to ${signIn.url.removePrefix("https://")} and enter this code:")
-                                Text(signIn.code, style = JbosType.Headline.copy(fontSize = JbosType.Headline.fontSize * 1.6f, letterSpacing = 6.sp))
-                                Hint("Waiting for it to be entered… The code works for ${((signIn.expiresAtMs - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)} minutes.")
-                            }
-                            signIn is dev.jbos.data.repo.TraktSignIn.Starting -> Hint("Getting a code from Trakt…")
-                            traktUser != null -> Hint(
-                                "${activeProfile.name} is connected" + (traktUser?.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") +
-                                    ". What ${activeProfile.name} watches in JBOS is recorded on Trakt.",
+                    .focusGroup()
+                    .verticalScroll(scroll)
+                    .padding(bottom = JbosSpacing.SafeVertical),
+                verticalArrangement = Arrangement.spacedBy(JbosSpacing.L),
+            ) {
+                when (page) {
+                    SettingsPage.ACCOUNT -> {
+                        SettingsPanel("Account") {
+                            Text(
+                                listOfNotNull(creds?.username, creds?.serverUrl).joinToString("  ·  "),
+                                style = JbosType.Body,
+                                color = JbosPalette.Secondary,
                             )
-                            else -> Hint(
-                                "Connect ${activeProfile.name}'s Trakt account to record what you watch and pick up where you left off in other apps. " +
-                                    "JBOS sends Trakt the titles and how far through you are, never your IPTV account or channels.",
-                            )
-                        }
-                        if (signIn is dev.jbos.data.repo.TraktSignIn.Failed) Text(signIn.message, style = JbosType.Body, color = JbosPalette.Error)
-                        // One button whose label changes, so focus stays on it.
-                        JbosButton(
                             when {
-                                signIn is dev.jbos.data.repo.TraktSignIn.Waiting || signIn is dev.jbos.data.repo.TraktSignIn.Starting -> "Cancel"
-                                traktUser != null -> "Disconnect"
-                                else -> "Connect Trakt"
-                            },
-                            onClick = traktVm::onButton,
-                            modifier = Modifier.entryFocus(pageStart),
-                        )
-                    }
-                }
-                SettingsPage.HOME -> {
-                    SettingsPanel("Home page") {
-                        Hint("Rows on Home and their order. Hold OK on a category in Movies or Series to add it.")
-                        homeRows.forEachIndexed { i, row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    row.title,
-                                    style = JbosType.BodyStrong,
-                                    color = if (row.visible) JbosPalette.Text else JbosPalette.Tertiary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                JbosButton("▲", onClick = { vm.moveHomeRow(row.key, -1) }, enabled = i > 0)
-                                JbosButton("▼", onClick = { vm.moveHomeRow(row.key, +1) }, enabled = i < homeRows.lastIndex)
-                                when {
-                                    row.pinned -> JbosButton("Remove", onClick = { leaveUp(); vm.unpinHomeRow(row.key) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
-                                    row.visible -> JbosButton("Hide", onClick = { vm.setHomeRowVisible(row.key, false) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
-                                    else -> JbosButton("Show", onClick = { vm.setHomeRowVisible(row.key, true) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
-                                }
+                                status.status != null -> AccountStatusPanel(status.status!!)
+                                status.loading -> Text("Checking account…", style = JbosType.Body, color = JbosPalette.Secondary)
+                                status.error != null -> Text(status.error!!, style = JbosType.Body, color = JbosPalette.Error)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Refresh", onClick = vm::refreshStatus, icon = JbosIcons.Refresh, modifier = Modifier.entryFocus(pageStart))
+                                LeavingButton("Change account", onChangeAccount)
+                                JbosButton("Sign out", onClick = { vm.signOut(onSignedOut) })
                             }
                         }
-                    }
-                    SettingsPanel("Things I follow") {
-                        Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport add their matches (only their fixtures, not anything naming them).")
-                        follows.forEach { keyword ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(keyword, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                JbosButton("Remove", onClick = { leaveUp(); vm.setFollowing(keyword, false) })
-                            }
-                        }
-                        JbosButton("Add…", onClick = { addingFollow = true })
-                    }
-                    SettingsPanel("Reminders") {
-                        Hint("When something you follow starts on live TV, a pop-up offers to watch it, wherever you are in the app. Programmes you pick in the guide (hold OK or press ☰), on Home or in Search remind you either way; they're listed here.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Pop up for things I follow", onClick = { vm.setRemindFollows(true) }, selected = remindFollows)
-                            JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows, modifier = Modifier.focusRequester(remindersTop))
-                        }
-                        // A reminder leaves the list when it fires; if its Cancel had focus, keep
-                        // focus on this page instead of letting it fall to the side menu.
-                        LaunchedEffect(lostReminderFocus) {
-                            if (lostReminderFocus) { focusDirectly(remindersTop); lostReminderFocus = false }
-                        }
-                        // The ones set by hand: what's coming, and a way to cancel each.
-                        if (reminders.isNotEmpty()) {
-                            Text("Set", style = JbosType.Meta, color = JbosPalette.Tertiary, modifier = Modifier.padding(top = 8.dp))
-                        }
-                        reminders.forEach { r -> key(r.key) {
-                            var hasFocus by remember { mutableStateOf(false) }
-                            val focusedNow by rememberUpdatedState(hasFocus)
-                            DisposableEffect(Unit) { onDispose { if (focusedNow) lostReminderFocus = true } }
-                            Row(Modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.title, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(reminderLine(r), style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                JbosButton("Cancel", onClick = { leaveUp(); vm.cancelReminder(r) })
-                            }
-                        } }
-                    }
-                }
-                SettingsPage.LIVE -> {
-                    SettingsPanel("TV guide") {
-                        Text(
-                            when (val s = guideState) {
-                                is GuideState.Updating -> "Updating the guide…"
-                                is GuideState.Failed -> "The last update failed: " + Format.error(s.error)
-                                is GuideState.Ready -> "Updated " + (s.updatedAtMs ?: guideUpdatedAt)?.let(Format::dateTime).orEmpty() +
-                                    " · ${s.programmes} programmes"
-                                GuideState.Idle -> "Last updated: " + (guideUpdatedAt?.let(Format::dateTime) ?: "never")
-                            },
-                            style = JbosType.Body,
-                            color = JbosPalette.Secondary,
-                        )
-                        Hint("Updates after each sync and every 12 hours.")
-                        Row { JbosButton("Update guide now", onClick = vm::updateGuide, enabled = guideState !is GuideState.Updating, modifier = Modifier.entryFocus(pageStart)) }
-                    }
-                    SettingsPanel("Your channel lists") {
-                        if (channelLists.isEmpty()) {
-                            Hint("Make your own lists, such as Football or Kids: in the guide, hold OK (or press ☰) on a channel, then Add to list…")
-                        } else {
-                            Hint("Your lists show under ★ Favourites in the guide, and Up / Down in the player stay within them.")
-                            channelLists.forEachIndexed { i, list ->
-                                // The name on its own line: with four buttons beside it, the last ones were squeezed out of sight.
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsPanel("Servers") {
+                            Hint("Other addresses for the same login: switch when one is slow or down.")
+                            for (url in servers) {
+                                val active = url == creds?.serverUrl
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val time = when {
+                                        url !in serverTimes -> ""
+                                        serverTimes[url] == null -> "  ·  not answering"
+                                        else -> "  ·  ${serverTimes[url]} ms"
+                                    }
                                     Text(
-                                        "${list.name}  ·  ${list.channelCount} ${if (list.channelCount == 1) "channel" else "channels"}",
+                                        url + (if (active) "  ·  in use" else "") + time,
+                                        style = JbosType.Body,
+                                        color = if (active) JbosPalette.Text else JbosPalette.Secondary,
+                                        modifier = Modifier.width(560.dp),
+                                    )
+                                    if (!active) {
+                                        JbosButton("Use this one", onClick = { vm.useServer(url) })
+                                        JbosButton("Remove", onClick = { vm.removeServer(url) })
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Add server…", onClick = { addingServer = true })
+                                if (servers.size > 1) JbosButton("Test all", onClick = vm::testServers)
+                            }
+                            serverMessage?.let { Hint(it) }
+                        }
+                    }
+                    SettingsPage.PROFILES -> {
+                        SettingsPanel("Profiles") {
+                            Hint(
+                                "Everyone gets their own favourite channels, lists, Watchlist and Continue watching. Switch from the top of the side menu.",
+                            )
+                            profiles.forEach { profile ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ProfileAvatar(profile)
+                                    Text(profile.name, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    // Stays put when pressed (only its label changes), so focus isn't lost.
+                                    val inUse = profile.id == activeProfile.id
+                                    JbosButton(if (inUse) "In use" else "Use", onClick = { profilesVm.switchTo(profile) }, selected = inUse, modifier = Modifier.entryFocus(pageStart, active = profile == profiles.first()))
+                                }
+                                // On a line of their own: beside the name they'd squeeze it (and each other) in the panel.
+                                if (!profile.isHousehold) {
+                                    Row(Modifier.padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        JbosButton("Rename", onClick = { renamingProfile = profile })
+                                        JbosButton("Colour", onClick = { profilesVm.nextColor(profile) })
+                                        JbosButton("Delete", onClick = { refocusAfterDelete = true; profilesVm.delete(profile) })
+                                    }
+                                }
+                            }
+                            if (profiles.size < Profiles.MAX_PROFILES) {
+                                JbosButton("Add profile…", onClick = { addingProfile = true }, modifier = Modifier.focusRequester(addProfileFocus))
+                            }
+                        }
+                    }
+                    SettingsPage.TRAKT -> {
+                        if (traktVm.available) SettingsPanel("Trakt") {
+                            val signIn = traktSignIn
+                            when {
+                                signIn is dev.jbos.data.repo.TraktSignIn.Waiting -> {
+                                    Hint("On your phone or computer, go to ${signIn.url.removePrefix("https://")} and enter this code:")
+                                    Text(signIn.code, style = JbosType.Headline.copy(fontSize = JbosType.Headline.fontSize * 1.6f, letterSpacing = 6.sp))
+                                    Hint("Waiting for it to be entered… The code works for ${((signIn.expiresAtMs - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)} minutes.")
+                                }
+                                signIn is dev.jbos.data.repo.TraktSignIn.Starting -> Hint("Getting a code from Trakt…")
+                                traktUser != null -> Hint(
+                                    "${activeProfile.name} is connected" + (traktUser?.takeIf { it.isNotBlank() }?.let { " as $it" } ?: "") +
+                                        ". What ${activeProfile.name} watches in JBOS is recorded on Trakt.",
+                                )
+                                else -> Hint(
+                                    "Connect ${activeProfile.name}'s Trakt account to record what you watch and pick up where you left off in other apps. " +
+                                        "JBOS sends Trakt the titles and how far through you are, never your IPTV account or channels.",
+                                )
+                            }
+                            if (signIn is dev.jbos.data.repo.TraktSignIn.Failed) Text(signIn.message, style = JbosType.Body, color = JbosPalette.Error)
+                            // One button whose label changes, so focus stays on it.
+                            JbosButton(
+                                when {
+                                    signIn is dev.jbos.data.repo.TraktSignIn.Waiting || signIn is dev.jbos.data.repo.TraktSignIn.Starting -> "Cancel"
+                                    traktUser != null -> "Disconnect"
+                                    else -> "Connect Trakt"
+                                },
+                                onClick = traktVm::onButton,
+                                modifier = Modifier.entryFocus(pageStart),
+                            )
+                        }
+                    }
+                    SettingsPage.HOME -> {
+                        SettingsPanel("Home page") {
+                            Hint("Rows on Home and their order. Hold OK on a category in Movies or Series to add it.")
+                            homeRows.forEachIndexed { i, row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        row.title,
                                         style = JbosType.BodyStrong,
+                                        color = if (row.visible) JbosPalette.Text else JbosPalette.Tertiary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        JbosButton("▲", onClick = { vm.moveList(list, -1) }, enabled = i > 0)
-                                        JbosButton("▼", onClick = { vm.moveList(list, +1) }, enabled = i < channelLists.lastIndex)
-                                        JbosButton("Rename", onClick = { renaming = list })
-                                        JbosButton("Delete", onClick = { leaveUp(); vm.deleteList(list) })
+                                    JbosButton("▲", onClick = { vm.moveHomeRow(row.key, -1) }, enabled = i > 0)
+                                    JbosButton("▼", onClick = { vm.moveHomeRow(row.key, +1) }, enabled = i < homeRows.lastIndex)
+                                    when {
+                                        row.pinned -> JbosButton("Remove", onClick = { leaveUp(); vm.unpinHomeRow(row.key) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
+                                        row.visible -> JbosButton("Hide", onClick = { vm.setHomeRowVisible(row.key, false) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
+                                        else -> JbosButton("Show", onClick = { vm.setHomeRowVisible(row.key, true) }, modifier = Modifier.entryFocus(pageStart, active = i == 0))
+                                    }
+                                }
+                            }
+                        }
+                        SettingsPanel("Things I follow") {
+                            Hint("Teams, shows or words: matching programmes show on Home under Coming up. Teams you follow in Sport add their matches (only their fixtures, not anything naming them).")
+                            follows.forEach { keyword ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(keyword, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    JbosButton("Remove", onClick = { leaveUp(); vm.setFollowing(keyword, false) })
+                                }
+                            }
+                            JbosButton("Add…", onClick = { addingFollow = true })
+                        }
+                        SettingsPanel("Reminders") {
+                            Hint("When something you follow starts on live TV, a pop-up offers to watch it, wherever you are in the app. Programmes you pick in the guide (hold OK or press ☰), on Home or in Search remind you either way; they're listed here.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Pop up for things I follow", onClick = { vm.setRemindFollows(true) }, selected = remindFollows)
+                                JbosButton("Off", onClick = { vm.setRemindFollows(false) }, selected = !remindFollows, modifier = Modifier.focusRequester(remindersTop))
+                            }
+                            // A reminder leaves the list when it fires; if its Cancel had focus, keep
+                            // focus on this page instead of letting it fall to the side menu.
+                            LaunchedEffect(lostReminderFocus) {
+                                if (lostReminderFocus) { focusDirectly(remindersTop); lostReminderFocus = false }
+                            }
+                            // The ones set by hand: what's coming, and a way to cancel each.
+                            if (reminders.isNotEmpty()) {
+                                Text("Set", style = JbosType.Meta, color = JbosPalette.Tertiary, modifier = Modifier.padding(top = 8.dp))
+                            }
+                            reminders.forEach { r -> key(r.key) {
+                                var hasFocus by remember { mutableStateOf(false) }
+                                val focusedNow by rememberUpdatedState(hasFocus)
+                                DisposableEffect(Unit) { onDispose { if (focusedNow) lostReminderFocus = true } }
+                                Row(Modifier.fillMaxWidth().onFocusChanged { hasFocus = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(r.title, style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(reminderLine(r), style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    JbosButton("Cancel", onClick = { leaveUp(); vm.cancelReminder(r) })
+                                }
+                            } }
+                        }
+                    }
+                    SettingsPage.LIVE -> {
+                        SettingsPanel("TV guide") {
+                            Text(
+                                when (val s = guideState) {
+                                    is GuideState.Updating -> "Updating the guide…"
+                                    is GuideState.Failed -> "The last update failed: " + Format.error(s.error)
+                                    is GuideState.Ready -> "Updated " + (s.updatedAtMs ?: guideUpdatedAt)?.let(Format::dateTime).orEmpty() +
+                                        " · ${s.programmes} programmes"
+                                    GuideState.Idle -> "Last updated: " + (guideUpdatedAt?.let(Format::dateTime) ?: "never")
+                                },
+                                style = JbosType.Body,
+                                color = JbosPalette.Secondary,
+                            )
+                            Hint("Updates after each sync and every 12 hours.")
+                            Row { JbosButton("Update guide now", onClick = vm::updateGuide, enabled = guideState !is GuideState.Updating, modifier = Modifier.entryFocus(pageStart)) }
+                        }
+                        SettingsPanel("Your channel lists") {
+                            if (channelLists.isEmpty()) {
+                                Hint("Make your own lists, such as Football or Kids: in the guide, hold OK (or press ☰) on a channel, then Add to list…")
+                            } else {
+                                Hint("Your lists show under ★ Favourites in the guide, and Up / Down in the player stay within them.")
+                                channelLists.forEachIndexed { i, list ->
+                                    // The name on its own line: with four buttons beside it, the last ones were squeezed out of sight.
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "${list.name}  ·  ${list.channelCount} ${if (list.channelCount == 1) "channel" else "channels"}",
+                                            style = JbosType.BodyStrong,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            JbosButton("▲", onClick = { vm.moveList(list, -1) }, enabled = i > 0)
+                                            JbosButton("▼", onClick = { vm.moveList(list, +1) }, enabled = i < channelLists.lastIndex)
+                                            JbosButton("Rename", onClick = { renaming = list })
+                                            JbosButton("Delete", onClick = { leaveUp(); vm.deleteList(list) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SettingsPanel("Live stream format") {
+                            Hint("Try HLS if channels fail to start or keep buffering.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("MPEG-TS (.ts)", onClick = { vm.setLiveFormat(LiveFormat.TS) }, selected = liveFormat == LiveFormat.TS)
+                                JbosButton("HLS (.m3u8)", onClick = { vm.setLiveFormat(LiveFormat.HLS) }, selected = liveFormat == LiveFormat.HLS)
+                            }
+                        }
+                        SettingsPanel("Live previews") {
+                            Hint(
+                                "A small muted picture of the focused channel. Off if your provider allows one connection.",
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
+                                JbosButton("Off", onClick = { vm.setLivePreviews(false) }, selected = !livePreviews)
+                            }
+                        }
+                    }
+                    SettingsPage.CATALOG -> {
+                        SettingsPanel("Catalog") {
+                            Text(
+                                "Last synced: " + (lastSync?.let(Format::dateTime) ?: "never"),
+                                style = JbosType.Body,
+                                color = JbosPalette.Secondary,
+                            )
+                            Row { JbosButton("Sync now", onClick = onResync, modifier = Modifier.entryFocus(pageStart)) }
+                            Hint("Nightly sync: around ${NightlySync.HOUR} am, while the TV is idle, new movies, shows and the guide are fetched by themselves.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Nightly sync on", onClick = { vm.setNightlySync(true) }, selected = nightlySync)
+                                JbosButton("Off", onClick = { vm.setNightlySync(false) }, selected = !nightlySync)
+                            }
+                            Text(
+                                "Last nightly sync: " + (lastBackgroundSync?.let { Format.dateTime(it.atEpochMs) + if (it.ok) "" else " (failed; the previous catalog was kept)" } ?: "not yet"),
+                                style = JbosType.Body,
+                                color = if (lastBackgroundSync?.ok == false) JbosPalette.Error else JbosPalette.Secondary,
+                            )
+                        }
+                        SettingsPanel("Categories") {
+                            Hint("Hide the countries and categories you never watch.")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LeavingButton("Live categories") { onManageCategories(ContentType.LIVE) }
+                                LeavingButton("Movie categories") { onManageCategories(ContentType.MOVIE) }
+                                LeavingButton("Series categories") { onManageCategories(ContentType.SERIES) }
+                            }
+                            Hint("Many providers repeat categories in other formats. Hide the copies you don't need:")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (format in CategoryFormat.entries) {
+                                    val hidden = format in hiddenFormats
+                                    JbosButton(
+                                        (if (hidden) "✓ " else "") + "Hide ${format.label} copies",
+                                        onClick = { vm.setFormatHidden(format, !hidden) },
+                                        selected = hidden,
+                                    )
+                                }
+                                JbosButton(
+                                    (if (hideSeparators) "✓ " else "") + "Hide heading rows",
+                                    onClick = { vm.setHideSeparators(!hideSeparators) },
+                                    selected = hideSeparators,
+                                )
+                            }
+                            Hint("Live TV, Movies and TV Shows list genres (Sport, News, Comedy…). Or list the provider's own categories:")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Genres", onClick = { vm.setProviderCategories(false) }, selected = !providerCategories)
+                                JbosButton("Provider's categories", onClick = { vm.setProviderCategories(true) }, selected = providerCategories)
+                            }
+                            Hint("Channels that didn't play are greyed out in the guide for a week, or until they play again:")
+                            Row {
+                                JbosButton(
+                                    (if (hideDeadChannels) "✓ " else "") + "Hide channels that don't work",
+                                    onClick = { vm.setHideDeadChannels(!hideDeadChannels) },
+                                    selected = hideDeadChannels,
+                                )
+                            }
+                            Hint("Country tags at the start of names, such as \"UK| NEWS\", \"UK: BBC ONE\" or \"EN - Film (2020)\":")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Show them", onClick = { vm.setStripPrefixes(false) }, selected = !stripPrefixes)
+                                JbosButton("Remove them", onClick = { vm.setStripPrefixes(true) }, selected = stripPrefixes)
+                            }
+                        }
+                    }
+                    SettingsPage.PLAYBACK -> {
+                        SettingsPanel("Match frame rate") {
+                            Hint(
+                                "50 Hz for UK channels, 24 Hz for films: no judder. The screen blinks when it switches.",
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("On", onClick = { vm.setMatchFrameRate(true) }, selected = matchFrameRate, modifier = Modifier.entryFocus(pageStart))
+                                JbosButton("Off", onClick = { vm.setMatchFrameRate(false) }, selected = !matchFrameRate)
+                            }
+                        }
+                        SettingsPanel("Navigation sounds") {
+                            Hint("Soft clicks in the menus, never in the player.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("On", onClick = { vm.setNavigationSounds(true) }, selected = navigationSounds)
+                                JbosButton("Off", onClick = { vm.setNavigationSounds(false) }, selected = !navigationSounds)
+                            }
+                        }
+                        SettingsPanel("Next episode") {
+                            Hint("Near the end of an episode, the next one can start by itself after a short countdown, or wait for you to press OK.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Plays by itself", onClick = { vm.setAutoplayNext(true) }, selected = autoplayNext)
+                                JbosButton("Waits for OK", onClick = { vm.setAutoplayNext(false) }, selected = !autoplayNext)
+                            }
+                        }
+                        SettingsPanel("Intros and recaps") {
+                            Hint("Where an episode's intro or recap is known, it can offer a Skip button, or skip it by itself once an episode.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                JbosButton("Skip button", onClick = { vm.setAutoSkipIntros(false) }, selected = !autoSkipIntros)
+                                JbosButton("Skip by themselves", onClick = { vm.setAutoSkipIntros(true) }, selected = autoSkipIntros)
+                            }
+                        }
+                        if (subtitlesVm.available) {
+                            SettingsPanel("Subtitles") {
+                                Hint(
+                                    "Films and episodes without subtitles of their own get some from OpenSubtitles, in the language below. " +
+                                        "Signing in to a free OpenSubtitles account allows more downloads a day.",
+                                )
+                                val user = subtitlesUser
+                                if (user != null) {
+                                    Text("Signed in to OpenSubtitles as $user", style = JbosType.Body, color = JbosPalette.Secondary)
+                                    JbosButton("Sign out of OpenSubtitles", onClick = subtitlesVm::signOut)
+                                } else {
+                                    JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
+                                }
+                                subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
+                                Text("Language", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    for (lang in SubtitleLanguage.entries) {
+                                        JbosButton(lang.label, onClick = { subtitlesVm.setLanguage(lang.code) }, selected = lang.code == subtitlesLanguage)
                                     }
                                 }
                             }
                         }
                     }
-                    SettingsPanel("Live stream format") {
-                        Hint("Try HLS if channels fail to start or keep buffering.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("MPEG-TS (.ts)", onClick = { vm.setLiveFormat(LiveFormat.TS) }, selected = liveFormat == LiveFormat.TS)
-                            JbosButton("HLS (.m3u8)", onClick = { vm.setLiveFormat(LiveFormat.HLS) }, selected = liveFormat == LiveFormat.HLS)
-                        }
-                    }
-                    SettingsPanel("Live previews") {
-                        Hint(
-                            "A small muted picture of the focused channel. Off if your provider allows one connection.",
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("On", onClick = { vm.setLivePreviews(true) }, selected = livePreviews)
-                            JbosButton("Off", onClick = { vm.setLivePreviews(false) }, selected = !livePreviews)
-                        }
-                    }
-                }
-                SettingsPage.CATALOG -> {
-                    SettingsPanel("Catalog") {
-                        Text(
-                            "Last synced: " + (lastSync?.let(Format::dateTime) ?: "never"),
-                            style = JbosType.Body,
-                            color = JbosPalette.Secondary,
-                        )
-                        Row { JbosButton("Sync now", onClick = onResync, modifier = Modifier.entryFocus(pageStart)) }
-                        Hint("Nightly sync: around ${NightlySync.HOUR} am, while the TV is idle, new movies, shows and the guide are fetched by themselves.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Nightly sync on", onClick = { vm.setNightlySync(true) }, selected = nightlySync)
-                            JbosButton("Off", onClick = { vm.setNightlySync(false) }, selected = !nightlySync)
-                        }
-                        Text(
-                            "Last nightly sync: " + (lastBackgroundSync?.let { Format.dateTime(it.atEpochMs) + if (it.ok) "" else " (failed; the previous catalog was kept)" } ?: "not yet"),
-                            style = JbosType.Body,
-                            color = if (lastBackgroundSync?.ok == false) JbosPalette.Error else JbosPalette.Secondary,
-                        )
-                    }
-                    SettingsPanel("Categories") {
-                        Hint("Hide the countries and categories you never watch.")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            LeavingButton("Live categories") { onManageCategories(ContentType.LIVE) }
-                            LeavingButton("Movie categories") { onManageCategories(ContentType.MOVIE) }
-                            LeavingButton("Series categories") { onManageCategories(ContentType.SERIES) }
-                        }
-                        Hint("Many providers repeat categories in other formats. Hide the copies you don't need:")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            for (format in CategoryFormat.entries) {
-                                val hidden = format in hiddenFormats
-                                JbosButton(
-                                    (if (hidden) "✓ " else "") + "Hide ${format.label} copies",
-                                    onClick = { vm.setFormatHidden(format, !hidden) },
-                                    selected = hidden,
-                                )
-                            }
-                            JbosButton(
-                                (if (hideSeparators) "✓ " else "") + "Hide heading rows",
-                                onClick = { vm.setHideSeparators(!hideSeparators) },
-                                selected = hideSeparators,
+                    SettingsPage.ABOUT -> {
+                        SettingsPanel("About") {
+                            Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
+                            Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
+                            Text(
+                                "Skip intro, Skip recap and Next episode times contain data from IntroDB (introdb.app), available under the ODbL.",
+                                style = JbosType.Meta, color = JbosPalette.Tertiary,
                             )
+                            Text("Subtitles a stream lacks come from OpenSubtitles.com.", style = JbosType.Meta, color = JbosPalette.Tertiary)
                         }
-                        Hint("Live TV, Movies and TV Shows list genres (Sport, News, Comedy…). Or list the provider's own categories:")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Genres", onClick = { vm.setProviderCategories(false) }, selected = !providerCategories)
-                            JbosButton("Provider's categories", onClick = { vm.setProviderCategories(true) }, selected = providerCategories)
-                        }
-                        Hint("Channels that didn't play are greyed out in the guide for a week, or until they play again:")
-                        Row {
-                            JbosButton(
-                                (if (hideDeadChannels) "✓ " else "") + "Hide channels that don't work",
-                                onClick = { vm.setHideDeadChannels(!hideDeadChannels) },
-                                selected = hideDeadChannels,
-                            )
-                        }
-                        Hint("Country tags at the start of names, such as \"UK| NEWS\", \"UK: BBC ONE\" or \"EN - Film (2020)\":")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Show them", onClick = { vm.setStripPrefixes(false) }, selected = !stripPrefixes)
-                            JbosButton("Remove them", onClick = { vm.setStripPrefixes(true) }, selected = stripPrefixes)
-                        }
-                    }
-                }
-                SettingsPage.PLAYBACK -> {
-                    SettingsPanel("Match frame rate") {
-                        Hint(
-                            "50 Hz for UK channels, 24 Hz for films: no judder. The screen blinks when it switches.",
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("On", onClick = { vm.setMatchFrameRate(true) }, selected = matchFrameRate, modifier = Modifier.entryFocus(pageStart))
-                            JbosButton("Off", onClick = { vm.setMatchFrameRate(false) }, selected = !matchFrameRate)
-                        }
-                    }
-                    SettingsPanel("Navigation sounds") {
-                        Hint("Soft clicks in the menus, never in the player.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("On", onClick = { vm.setNavigationSounds(true) }, selected = navigationSounds)
-                            JbosButton("Off", onClick = { vm.setNavigationSounds(false) }, selected = !navigationSounds)
-                        }
-                    }
-                    SettingsPanel("Next episode") {
-                        Hint("Near the end of an episode, the next one can start by itself after a short countdown, or wait for you to press OK.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Plays by itself", onClick = { vm.setAutoplayNext(true) }, selected = autoplayNext)
-                            JbosButton("Waits for OK", onClick = { vm.setAutoplayNext(false) }, selected = !autoplayNext)
-                        }
-                    }
-                    SettingsPanel("Intros and recaps") {
-                        Hint("Where an episode's intro or recap is known, it can offer a Skip button, or skip it by itself once an episode.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            JbosButton("Skip button", onClick = { vm.setAutoSkipIntros(false) }, selected = !autoSkipIntros)
-                            JbosButton("Skip by themselves", onClick = { vm.setAutoSkipIntros(true) }, selected = autoSkipIntros)
-                        }
-                    }
-                    if (subtitlesVm.available) {
-                        SettingsPanel("Subtitles") {
-                            Hint(
-                                "Films and episodes without subtitles of their own get some from OpenSubtitles, in the language below. " +
-                                    "Signing in to a free OpenSubtitles account allows more downloads a day.",
-                            )
-                            val user = subtitlesUser
-                            if (user != null) {
-                                Text("Signed in to OpenSubtitles as $user", style = JbosType.Body, color = JbosPalette.Secondary)
-                                JbosButton("Sign out of OpenSubtitles", onClick = subtitlesVm::signOut)
-                            } else {
-                                JbosButton("Sign in to OpenSubtitles", onClick = { askingSubtitlesUser = true })
-                            }
-                            subtitlesMessage?.let { Text(it, style = JbosType.Body, color = JbosPalette.Secondary) }
-                            Text("Language", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                for (lang in SubtitleLanguage.entries) {
-                                    JbosButton(lang.label, onClick = { subtitlesVm.setLanguage(lang.code) }, selected = lang.code == subtitlesLanguage)
-                                }
-                            }
-                        }
-                    }
-                }
-                SettingsPage.ABOUT -> {
-                    SettingsPanel("About") {
-                        Text("JBOS ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = JbosType.Body, color = JbosPalette.Secondary)
-                        Text("Set in Inter, SIL Open Font License 1.1.", style = JbosType.Meta, color = JbosPalette.Tertiary)
-                        Text(
-                            "Skip intro, Skip recap and Next episode times contain data from IntroDB (introdb.app), available under the ODbL.",
-                            style = JbosType.Meta, color = JbosPalette.Tertiary,
-                        )
-                        Text("Subtitles a stream lacks come from OpenSubtitles.com.", style = JbosType.Meta, color = JbosPalette.Tertiary)
                     }
                 }
             }
@@ -719,7 +723,7 @@ enum class SettingsPage(val title: String, val blurb: String) {
     HOME("Home page", "Rows and things you follow"),
     LIVE("Live TV", "Guide, lists and streams"),
     CATALOG("Catalog", "Sync and categories"),
-    PLAYBACK("Playback", "Frame rate, sounds and subtitles"),
+    PLAYBACK("Playback", "Episodes, subtitles and more"),
     ABOUT("About", "Version"),
 }
 
