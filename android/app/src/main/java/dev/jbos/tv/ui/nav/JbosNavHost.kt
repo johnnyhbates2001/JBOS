@@ -129,6 +129,8 @@ private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit 
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val inPlayer = entry?.destination?.hasRoute<PlayerRoute>() == true
+    // The live channel on screen, by player entry: Up/Down and the channel list change it in place.
+    var zapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<String, Long>?>(null) }
     androidx.compose.runtime.LaunchedEffect(inPlayer) { onInPlayer(inPlayer) }
     val soundsOn by container.settingsStore.navigationSounds.collectAsState(initial = false)
     val view = LocalView.current
@@ -239,6 +241,7 @@ private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit 
             PlayerScreen(
                 route = route,
                 onExit = { nav.popFrom(entry) },
+                onLiveChannel = { id -> zapped = entry.id to id },
                 onOpenDetails = details?.let { target ->
                     {
                         // Only from the player on top: a quick second press mustn't pop the page below too.
@@ -258,7 +261,8 @@ private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit 
         }
     }
     // Programmes starting that you asked about, or that match what you follow.
-    val watching = if (inPlayer) entry?.toRoute<PlayerRoute>()?.takeIf { it.kind == PlayerKind.LIVE }?.streamId else null
+    // A lambda: [zapped] is read when the reminders check, so a zap doesn't recompose this graph.
+    val watching = { if (inPlayer) entry?.let { e -> liveChannelOnScreen(e.toRoute<PlayerRoute>(), e.id, zapped) } else null }
     val held = entry?.destination?.let { it.hasRoute<SyncRoute>() || it.hasRoute<OnboardingRoute>() } ?: true
     ReminderHost(container, watching, playing = inPlayer, held = held) { r ->
         val route = PlayerRoute(PlayerKind.LIVE, r.streamId, r.categoryId, r.channelName)
@@ -284,4 +288,14 @@ private fun NavHostController.resetTo(route: Any) {
  */
 private fun NavHostController.popFrom(entry: androidx.navigation.NavBackStackEntry) {
     if (currentBackStackEntry?.id == entry.id) popBackStack()
+}
+
+/**
+ * The live channel the player [entryId] is showing: the one it was opened on, until Up/Down, the
+ * channel list or the previous channel ([zapped], with the entry it happened in) changed it.
+ * Null for films and episodes.
+ */
+internal fun liveChannelOnScreen(route: PlayerRoute, entryId: String, zapped: Pair<String, Long>?): Long? {
+    if (route.kind != PlayerKind.LIVE) return null
+    return zapped?.takeIf { it.first == entryId }?.second ?: route.streamId
 }

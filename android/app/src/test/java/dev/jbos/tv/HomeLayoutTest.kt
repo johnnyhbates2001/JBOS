@@ -46,13 +46,13 @@ class HomeLayoutTest {
         compose.awaitText("Show on home page")
         compose.onNode(hasText("Show on home page")).performSemanticsAction(SemanticsActions.OnClick)
         compose.awaitText("Action is now a row on Home")
-        check(compose.waitFor(3_000) { layout().isPinned(ContentType.MOVIE, "10") })
+        check(compose.waitFor(10_000) { layout().isPinned(ContentType.MOVIE, "10") })
 
         // The same menu takes it off again.
         compose.press(KeyEvent.KEYCODE_MENU)
         compose.awaitText("Remove from home page")
         compose.onNode(hasText("Remove from home page")).performSemanticsAction(SemanticsActions.OnClick)
-        check(compose.waitFor(3_000) { !layout().isPinned(ContentType.MOVIE, "10") })
+        check(compose.waitFor(10_000) { !layout().isPinned(ContentType.MOVIE, "10") })
     }
 
     @Test

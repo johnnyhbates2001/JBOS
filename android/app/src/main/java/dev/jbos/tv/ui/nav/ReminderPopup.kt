@@ -58,13 +58,14 @@ import kotlinx.coroutines.delay
  * Pops up programmes as they start, and matches a few minutes before kick-off: reminders set by
  * hand, and (Settings → Home page) ones matching what you follow. One pop-up an event, however
  * many channels show it. Watch tunes the channel; Back or Not now closes it. Each shows once.
- * [watching]: the live channel playing now, which never pops up for itself. [playing]: something
- * is on full screen, so it is a small banner that soon goes, not a card.
+ * [watching]: the live channel on screen now, which never pops up for itself; read at each check,
+ * so zapping recomposes nothing. [playing]: something is on full screen, so it is a small banner
+ * that soon goes, not a card.
  */
 @Composable
 fun ReminderHost(
     container: AppContainer,
-    watching: Long?,
+    watching: () -> Long?,
     playing: Boolean,
     /** Signing in or syncing: nothing pops up (reminders wait). */
     held: Boolean = false,
@@ -82,9 +83,10 @@ fun ReminderHost(
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 if (showing == null && !isHeld) {
+                    val onScreen = currentlyWatching()
                     val due = runCatching { container.catalogRepository.dueReminders() }.getOrElse { emptyList() }
                     val next = due.firstOrNull { alert ->
-                        alert.keys.none { it in shown } && (listOf(alert.main) + alert.others).none { it.streamId == currentlyWatching }
+                        alert.keys.none { it in shown } && (listOf(alert.main) + alert.others).none { it.streamId == onScreen }
                     }
                     if (next != null) {
                         shown += next.keys

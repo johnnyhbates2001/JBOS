@@ -132,6 +132,8 @@ fun PlayerScreen(
     onOpenDetails: (() -> Unit)? = null,
     /** How long paused before the pause screen shows; tests shorten it. */
     pauseScreenAfterMs: Long = PAUSE_SCREEN_AFTER_MS,
+    /** Live: the channel on screen, which zapping changes without changing [route]. */
+    onLiveChannel: (Long) -> Unit = {},
 ) {
     val vm = jbosViewModel(key = "player-${route.kind}-${route.streamId}") {
         PlayerViewModel(
@@ -147,6 +149,8 @@ fun PlayerScreen(
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val liveChannelId = state.channel?.id
+    LaunchedEffect(liveChannelId) { if (liveChannelId != null) onLiveChannel(liveChannelId) }
     val canSwitchServer by vm.canSwitchServer.collectAsStateWithLifecycle()
     val sleep by vm.sleep.collectAsStateWithLifecycle()
     val frameRate by vm.frameRate.collectAsStateWithLifecycle()
