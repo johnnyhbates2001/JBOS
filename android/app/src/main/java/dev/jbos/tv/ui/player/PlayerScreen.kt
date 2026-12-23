@@ -1071,8 +1071,8 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
 
 enum class TrackSection { AUDIO, SUBTITLES }
 
-/** Subtitle text height as a fraction of the video height. */
 /** Readable from the sofa: white text with a black outline, whatever the file says. */
+@OptIn(UnstableApi::class)
 private fun styleSubtitles(view: SubtitleView) {
     view.setStyle(
         CaptionStyleCompat(

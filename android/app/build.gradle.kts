@@ -28,6 +28,9 @@ android {
         // AndroidX's LiveData check crashes lint on this Kotlin version (IncompatibleClassChangeError
         // in NonNullableMutableLiveDataDetector). JBOS has no LiveData, so the check has nothing to do.
         disable += "NullSafeMutableLiveData"
+        // Compose's newer checks crash this lint version the same way (FrequentlyChangingValueDetector,
+        // RememberInCompositionDetector): off until AGP moves up.
+        disable += listOf("FrequentlyChangingValue", "RememberInComposition", "AutoboxingStateCreation", "AutoboxingStateValueProperty")
     }
     namespace = "dev.jbos.tv"
     compileSdk = 35

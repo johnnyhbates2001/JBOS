@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -171,7 +170,7 @@ fun SeriesDetailScreen(
     val title = DisplayTitle.of(series.name)
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize().trackMoves(moved)) {
+    Box(Modifier.fillMaxSize().trackMoves(moved)) {
         DetailArt(
             backdropUrl = extras.backdropUrl ?: details?.backdropUrl,
             posterUrl = series.posterUrl,
