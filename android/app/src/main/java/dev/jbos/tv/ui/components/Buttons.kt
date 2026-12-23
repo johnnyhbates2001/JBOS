@@ -76,7 +76,9 @@ fun JbosButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            // The set option of a choice carries a tick, so it reads without colour or focus.
+            val shown = icon ?: if (selected) JbosIcons.Check else null
+            if (shown != null) Icon(shown, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(text, style = JbosType.BodyStrong)
         }
     }
