@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -155,6 +154,9 @@ fun SeriesDetailScreen(
     }
 
     val target = details?.let { vm.playTarget(it, progress) }
+    // The clock, for "ends at": it moves on while the page is open.
+    var clock by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock = System.currentTimeMillis() } }
     InitialFocus(playFocus, key = target?.label, enabled = !moved.value && !returningToEpisode)
     if (returningToEpisode) {
         LaunchedEffect(Unit) {
@@ -168,13 +170,14 @@ fun SeriesDetailScreen(
     val title = DisplayTitle.of(series.name)
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxSize().trackMoves(moved)) {
+    Box(Modifier.fillMaxSize().trackMoves(moved)) {
         DetailArt(
             backdropUrl = extras.backdropUrl ?: details?.backdropUrl,
             posterUrl = series.posterUrl,
             dim = with(density) { scroll.value.toDp().value } / 400f,
         )
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        // Room below the focused card for its title and lines.
+        dev.jbos.tv.ui.components.EdgeMarginColumn(112.dp, scroll, Modifier.fillMaxSize()) {
             // About the show.
             Column(
                 Modifier.padding(start = JbosSpacing.SafeHorizontal, top = 36.dp, end = JbosSpacing.SafeHorizontal).widthIn(max = 640.dp),
@@ -201,8 +204,11 @@ fun SeriesDetailScreen(
                         else -> (details?.plot ?: series.plot)?.let { ExpandablePlot(it, title, maxLines = 2, credits = credits) }
                     }
                 }
+                // Wider than the text above, but never past the screen's safe edge: the progress on the
+                // right gives way when the rating buttons are there too.
                 Row(
-                    Modifier.padding(top = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true),
+                    Modifier.padding(top = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true)
+                        .widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - JbosSpacing.SafeHorizontal * 2)),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -214,6 +220,14 @@ fun SeriesDetailScreen(
                             onClick = { playedFromList = false; onPlay(target.episode, target.startPositionMs, series) },
                             modifier = Modifier.focusRequester(playFocus),
                         )
+                        // As on a film's page: the episode in progress, from its beginning.
+                        if (target.startPositionMs > 0) {
+                            JbosButton(
+                                "Play from start",
+                                icon = JbosIcons.Rewind,
+                                onClick = { playedFromList = false; onPlay(target.episode, 0L, series) },
+                            )
+                        }
                     } else if (state.error != null) {
                         JbosButton("Retry", icon = JbosIcons.Refresh, onClick = vm::load, modifier = Modifier.focusRequester(playFocus))
                     }
@@ -229,10 +243,12 @@ fun SeriesDetailScreen(
                     )
                     dev.jbos.tv.ui.common.RatingButtons(vm.rating) { toast.show(it) }
                     // Where the user is in the show, beside the button that carries on.
-                    if (target?.progress != null) {
-                        Column(Modifier.width(150.dp).padding(start = 4.dp)) {
-                            ProgressLine(target.progress)
-                            target.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 4.dp)) }
+                    val endsAt = target?.let { dev.jbos.tv.ui.movies.endsAt(it.episode.durationSecs, it.remainingMs, clock) }
+                    if (target?.progress != null || endsAt != null) {
+                        Column(Modifier.weight(1f, fill = false).widthIn(max = 150.dp).padding(start = 4.dp)) {
+                            target?.progress?.let { ProgressLine(it) }
+                            target?.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+                            endsAt?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
                         }
                     }
                 }

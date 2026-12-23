@@ -50,6 +50,8 @@ data class PlayTarget(
     val label: String,
     val progress: Float? = null,
     val timeLeft: String? = null,
+    /** What is left of the episode when resuming, for "ends at". */
+    val remainingMs: Long? = null,
 )
 
 class SeriesDetailViewModel(
@@ -139,7 +141,7 @@ class SeriesDetailViewModel(
                 runCatching { repo.markSeriesSeen(details) }.onFailure { JbosLog.w(TAG, "Couldn't record series $seriesId as seen", it) }
                 if (selectedSeason.value == null) {
                     selectedSeason.value = progress.value?.season?.takeIf { s -> details.seasons.any { it.number == s } }
-                        ?: details.seasons.firstOrNull()?.number
+                        ?: details.firstSeason
                 }
             } catch (e: Exception) {
                 JbosLog.w(TAG, "Couldn't load series $seriesId", e)
@@ -153,14 +155,23 @@ class SeriesDetailViewModel(
      * the first episode.
      */
     fun playTarget(details: SeriesDetails, progress: SeriesProgress?): PlayTarget? {
-        val first = details.episodes.firstOrNull() ?: return null
+        val first = details.firstEpisode ?: return null
         if (progress == null) return PlayTarget(first, 0, "Play ${first.code}")
         val current = details.episodes.firstOrNull { it.id == progress.episodeId }
             ?: return PlayTarget(first, 0, "Play ${first.code}")
-        val finished = progress.resumePoint.fraction >= 0.95f
+        // The length saved with the place, else the provider's: with neither, no bar or time left
+        // (from a length of 0 they'd read "Less than a minute left").
+        val point = progress.resumePoint.let { p ->
+            if (p.durationMs > 0) p else current.durationSecs?.takeIf { it > 0 }?.let { p.copy(durationMs = it * 1000L) }
+        }
+        val finished = (point?.fraction ?: 0f) >= 0.95f
         if (!finished) {
-            val point = progress.resumePoint
-            return PlayTarget(current, progress.positionMs, "Resume ${current.code}", point.fraction, dev.jbos.tv.ui.common.Format.timeLeft(point.positionMs, point.durationMs))
+            return PlayTarget(
+                current, progress.positionMs, "Resume ${current.code}",
+                point?.fraction,
+                point?.let { dev.jbos.tv.ui.common.Format.timeLeft(it.positionMs, it.durationMs) },
+                point?.let { (it.durationMs - it.positionMs).coerceAtLeast(0) },
+            )
         }
         val next = details.nextAfter(current) ?: return PlayTarget(current, 0, "Watch ${current.code} again")
         return PlayTarget(next, 0, "Play ${next.code}")
@@ -193,7 +204,10 @@ class SeriesDetailViewModel(
 
     fun toggleFavorite(): Boolean {
         val now = !isFavorite.value
-        viewModelScope.launch { library.setFavorite(ContentType.SERIES, seriesId, now) }
+        viewModelScope.launch {
+            runCatching { library.setFavorite(ContentType.SERIES, seriesId, now) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; JbosLog.w(TAG, "Couldn't save the favourite", it) }
+        }
         return now
     }
 

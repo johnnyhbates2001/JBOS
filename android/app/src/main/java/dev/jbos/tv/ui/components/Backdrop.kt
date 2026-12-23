@@ -130,6 +130,7 @@ object Blur {
  * fades. On the Stick's GPU every full-screen layer costs, and it is redrawn on every frame of
  * any animation. The window's own background paints the base colour underneath.
  */
+@android.annotation.SuppressLint("ProduceStateDoesNotAssignValue") // lint misses the assignment inside an if-expression
 @Composable
 fun BlurredBackdrop(url: String?, modifier: Modifier = Modifier, dim: Float = 0.55f, tint: Color? = null) {
     val context = LocalContext.current

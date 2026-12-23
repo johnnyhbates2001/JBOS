@@ -205,7 +205,7 @@ interface GuideMatchDao {
     suspend fun insertFeedChannels(items: List<GuideFeedChannelEntity>)
 
     @Query(
-        "SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND (displayName LIKE :pattern OR guideId LIKE :pattern) " +
+        "SELECT * FROM guide_feed_channels WHERE accountId = :accountId AND (displayName LIKE :pattern ESCAPE '\\' OR guideId LIKE :pattern ESCAPE '\\') " +
             "ORDER BY displayName COLLATE NOCASE LIMIT :limit",
     )
     suspend fun searchFeedChannels(accountId: String, pattern: String, limit: Int): List<GuideFeedChannelEntity>
@@ -284,6 +284,10 @@ interface FavoriteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: FavoriteEntity)
 
+    /** Every favourite of one type in the user's order, including ones the catalogue no longer has. */
+    @Query("SELECT contentId FROM favorites WHERE accountId = :accountId AND contentType = :contentType ORDER BY sortIndex, addedAtEpochMs DESC")
+    suspend fun idsInOrder(accountId: String, contentType: String): List<Long>
+
     /** The next free place at the end of one type's favourites. */
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType")
     suspend fun nextSortIndex(accountId: String, contentType: String): Int
@@ -293,6 +297,10 @@ interface FavoriteDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId)")
     suspend fun exists(accountId: String, contentType: String, contentId: Long): Boolean
+
+    /** Moves every favourite from place [from] on one place later, to make room. */
+    @Query("UPDATE favorites SET sortIndex = sortIndex + 1 WHERE accountId = :accountId AND contentType = :contentType AND sortIndex >= :from")
+    suspend fun makeRoomAt(accountId: String, contentType: String, from: Int)
 
     @Query("UPDATE favorites SET sortIndex = :sortIndex WHERE accountId = :accountId AND contentType = :contentType AND contentId = :contentId")
     suspend fun setSortIndex(accountId: String, contentType: String, contentId: Long, sortIndex: Int)
@@ -512,6 +520,10 @@ interface ChannelListDao {
 
     @Query("SELECT listId FROM channel_list_items WHERE accountId = :accountId AND streamId = :streamId")
     suspend fun listsContaining(accountId: String, streamId: Long): List<Long>
+
+    /** Every channel in list [listId] in order, including ones the catalogue no longer has. */
+    @Query("SELECT streamId FROM channel_list_items WHERE listId = :listId ORDER BY sortIndex")
+    suspend fun itemIdsInOrder(listId: Long): List<Long>
 
     @Query("SELECT COALESCE(MAX(sortIndex), -1) + 1 FROM channel_list_items WHERE listId = :listId")
     suspend fun nextItemIndex(listId: Long): Int

@@ -108,7 +108,8 @@ class EpgRepository(
         return _state.value
     }
 
-    /** Downloads the guide now, unless a download is already running. */
+    /** Downloads the guide now, unless a download is already running (asked from any thread). */
+    @Synchronized
     fun refresh() {
         if (job?.isActive == true) return
         job = appScope.launch {
@@ -244,7 +245,8 @@ class EpgRepository(
 
     /** Feed channels whose name or id contains [query] (ignoring ASCII case), by name. */
     suspend fun searchFeedChannels(query: String, limit: Int = 50): List<GuideMatcher.FeedChannel> = withContext(Dispatchers.IO) {
-        val words = query.trim()
+        // Typed % and _ are themselves, not wildcards.
+        val words = query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         db.guideMatchDao().searchFeedChannels(accounts.currentCredentials().accountId, "%$words%", limit)
             .map { GuideMatcher.FeedChannel(it.guideId, it.displayName) }
     }
@@ -304,11 +306,11 @@ class EpgRepository(
 
     /** Now/next per guide id, refreshed every minute. Channels with no data are left out. */
     fun nowNext(epgIds: Collection<String>): Flow<Map<String, NowNext>> {
-        val ids = epgIds.distinct().take(SQL_CHUNK)
+        val ids = epgIds.distinct()
         if (ids.isEmpty()) return flowOf(emptyMap())
         return perAccount(emptyMap()) { accountId ->
             minuteTicker().flatMapLatest { now ->
-                db.epgDao().observeForChannels(accountId, ids, now, now + NOW_NEXT_AHEAD_MS).map { rows ->
+                observeForChannels(accountId, ids, now, now + NOW_NEXT_AHEAD_MS).map { rows ->
                     rows.groupBy { it.channelId }.mapValues { (_, list) -> NowNext.from(list.map { it.toDomain() }, now) }
                 }
             }
@@ -317,13 +319,23 @@ class EpgRepository(
 
     /** Programmes per guide id overlapping [fromMs, toMs), sorted by start time. */
     fun programmes(epgIds: Collection<String>, fromMs: Long, toMs: Long): Flow<Map<String, List<EpgProgramme>>> {
-        val ids = epgIds.distinct().take(SQL_CHUNK)
+        val ids = epgIds.distinct()
         if (ids.isEmpty()) return flowOf(emptyMap())
         return perAccount(emptyMap()) { accountId ->
-            db.epgDao().observeForChannels(accountId, ids, fromMs, toMs).map { rows ->
+            observeForChannels(accountId, ids, fromMs, toMs).map { rows ->
                 rows.groupBy({ it.channelId }, { it.toDomain() })
             }
         }.flowOn(Dispatchers.Default)
+    }
+
+    /**
+     * Programmes of [ids] overlapping [fromMs, toMs), however many: SQLite takes at most 999
+     * values in one query, so a big category is asked for in parts and put back together.
+     */
+    private fun observeForChannels(accountId: String, ids: List<String>, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>> {
+        val dao = db.epgDao()
+        if (ids.size <= SQL_CHUNK) return dao.observeForChannels(accountId, ids, fromMs, toMs)
+        return combine(ids.chunked(SQL_CHUNK).map { dao.observeForChannels(accountId, it, fromMs, toMs) }) { parts -> parts.flatMap { it } }
     }
 
     /** Emits the current time now and then at the start of every minute. */
@@ -348,7 +360,8 @@ class EpgRepository(
         /** Past days kept for a catch-up channel, at most: the guide stays small on a Stick. */
         const val CATCHUP_MAX_DAYS = 7
         private const val DAY_MS = 24 * 60 * 60 * 1000L
-        private const val NOW_NEXT_AHEAD_MS = 12 * 60 * 60 * 1000L
+        // Long enough for what comes next almost everywhere; less to load for a big list of channels.
+        private const val NOW_NEXT_AHEAD_MS = 6 * 60 * 60 * 1000L
     }
 }
 

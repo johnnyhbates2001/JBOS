@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -91,7 +92,8 @@ class UiTourTest {
         compose.showSection(container, Section.MOVIES)
         compose.awaitText("Action", 10_000)
         settle(1_000)
-        compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2) // Continue watching → Favourites → Action
+        repeat(4) { if ("Action" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Action")
         settle()
         compose.screenshot("tour_2_movies")
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT) // into the posters: the categories fold away
@@ -120,6 +122,51 @@ class UiTourTest {
         compose.awaitText("Season 2", 10_000, substring = true)
         settle(3_500)
         compose.screenshot("tour_4_series")
+        // Down to the episodes: the focused card shows whole.
+        repeat(2) { compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(1_500)
+        compose.screenshot("tour_4c_series_episodes")
+    }
+
+    @Test fun seriesDetail_inProgress_offersPlayFromStart() {
+        val details = runBlocking { container.catalogRepository.seriesDetails(7101) }
+        val episode = details.firstEpisode!!
+        var played: Long? = null
+        runBlocking { container.libraryRepository.saveEpisodePosition(episode, 10 * 60_000L, 45 * 60_000L) }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { SeriesDetailScreen(seriesId = 7101, onPlay = { _, start, _ -> played = start }, onBack = {}) }
+            }
+        }
+        compose.awaitText("Resume ${episode.code}", 10_000)
+        compose.awaitText("Play from start")
+        compose.onNode(androidx.compose.ui.test.hasText("Play from start")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        check(played == 0L) { "played from $played" }
+        settle(2_000)
+        compose.screenshot("tour_4b_series_resume")
+    }
+
+    @Test fun episodeThatWontPlay_offersTheNextEpisode() {
+        val details = runBlocking { container.catalogRepository.seriesDetails(7101) }
+        val first = details.firstEpisode!!
+        val route = dev.jbos.tv.ui.nav.PlayerRoute(
+            dev.jbos.tv.ui.nav.PlayerKind.EPISODE, streamId = first.id, title = first.title, containerExtension = "mkv",
+            seriesId = 7101, season = first.season, episodeNumber = first.number ?: -1, seriesName = details.series.name,
+        )
+        container.networkMonitor.forceForTest(true) // online: the stream itself is missing
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme { dev.jbos.tv.ui.player.PlayerScreen(route = route, onExit = {}) }
+            }
+        }
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the fake host has no streams
+        compose.awaitText("Next episode", 10_000)
+        compose.awaitText(first.code!!, 3_000, substring = true) // which episode it is
+        compose.screenshot("tour_8_episode_error_next")
+        compose.onNode(androidx.compose.ui.test.hasText("Next episode")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the next one can't play either, but it was tried
+        compose.awaitText(details.nextAfter(first)!!.code!!, 5_000, substring = true)
+        container.networkMonitor.forceForTest(null)
     }
 
     @Test fun search() {
@@ -172,6 +219,22 @@ class UiTourTest {
         compose.screenshot("tour_6b_settings_live")
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Live TV")
+    }
+
+    @Test fun settingsPlayback() {
+        compose.showSection(container, Section.SETTINGS)
+        settle(2_000)
+        repeat(10) { if ("Playback" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Playback")
+        compose.awaitText("Next episode")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        settle(1_000)
+        compose.screenshot("tour_6c_settings_playback")
+        // Down to the new panels: each row of buttons is reachable.
+        repeat(8) { if ("Skip button" !in compose.focusedTexts()) compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        compose.awaitFocusOn("Skip button")
+        settle(1_000)
+        compose.screenshot("tour_6d_settings_playback_lower")
     }
 }
 

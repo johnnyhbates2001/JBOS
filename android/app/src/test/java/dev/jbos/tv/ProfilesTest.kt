@@ -11,6 +11,7 @@ import dev.jbos.tv.ui.shell.Section
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -95,6 +96,17 @@ class ProfilesTest {
         assertEquals(listOf("news1.uk"), ids)
     }
 
+    @Test fun colour_twoQuickPresses_moveOnTwice() = runBlocking {
+        val repo = container.profileRepository
+        val sam = repo.add("Sam")!!
+        val start = sam.colorIndex
+        kotlinx.coroutines.coroutineScope {
+            launch { repo.nextColor(sam.id) }
+            launch { repo.nextColor(sam.id) }
+        }
+        assertEquals((start + 2).mod(dev.jbos.domain.rules.Profiles.COLORS), repo.profiles.first().single { it.id == sam.id }.colorIndex)
+    }
+
     @Test fun picker_isAFullPage() {
         val sam = Profile(id = 2, name = "Sam", colorIndex = 1)
         compose.setContent {
@@ -105,6 +117,22 @@ class ProfilesTest {
         compose.awaitFocusOn("Household")
         compose.awaitText("Watching now")
         compose.screenshot("profile_picker")
+    }
+
+    @Test fun picker_reachesTheLastOfEightPeople() {
+        val people = listOf(Profile.HOUSEHOLD) + (2L..8L).map { Profile(id = it, name = "Person $it", colorIndex = it.toInt()) }
+        var picked: Profile? = null
+        compose.setContent {
+            dev.jbos.tv.ui.theme.JbosTheme {
+                dev.jbos.tv.ui.profiles.ProfilePicker(people, Profile.HOUSEHOLD, onPick = { picked = it })
+            }
+        }
+        compose.awaitFocusOn("Household")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 7)
+        compose.awaitFocusOn("Person 8")
+        compose.screenshot("profile_picker_eight")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(compose.waitFor(2_000) { picked?.name == "Person 8" })
     }
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)

@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.jbos.tv.ui.common.OfflineBanner
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -34,6 +35,7 @@ import dev.jbos.tv.ui.shell.AppShell
 import dev.jbos.tv.ui.movies.MovieDetailScreen
 import dev.jbos.tv.ui.onboarding.OnboardingScreen
 import dev.jbos.tv.ui.categories.CategoryManagerScreen
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import dev.jbos.tv.ui.player.PlayerScreen
 import dev.jbos.tv.ui.series.SeriesDetailScreen
 import dev.jbos.tv.ui.sync.SyncScreen
@@ -90,14 +92,17 @@ data class PlayerRoute(
 @Composable
 fun JbosNavHost(container: AppContainer) {
     val online by container.networkMonitor.online.collectAsState()
-    Box(Modifier.fillMaxSize()) {
-        JbosNavGraph(container)
-        OfflineBanner(offline = !online, modifier = Modifier.align(Alignment.BottomCenter))
+    var inPlayer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // When a key was last pressed: someone browsing is awake (see [rememberSleepStop]).
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { container.lastKeyAtMs = System.currentTimeMillis(); false }) {
+        JbosNavGraph(container, onInPlayer = { inPlayer = it })
+        // Not over the player: it says so itself (and the strip would cover subtitles and controls).
+        OfflineBanner(offline = !online && !inPlayer, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun JbosNavGraph(container: AppContainer) {
+private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit = {}) {
     // Pick the first screen: no account -> onboarding; account but empty cache -> sync; else home.
     val start by produceState<Any?>(initialValue = null) {
         val creds = container.accountRepository.credentials.first()
@@ -109,9 +114,22 @@ private fun JbosNavGraph(container: AppContainer) {
     }
     val startDestination = start ?: return LoadingState()
 
+    // Leaving the app (Home pressed) turns the sleep timer off: nothing plays out of sight. The app's
+    // own lifecycle, here outside the screens: a screen's stops each time another opens, and the
+    // timer must carry on from one player to the next.
+    val appLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(appLifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) container.sleepTimer.cancel()
+        }
+        appLifecycle.addObserver(observer)
+        onDispose { appLifecycle.removeObserver(observer) }
+    }
+
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val inPlayer = entry?.destination?.hasRoute<PlayerRoute>() == true
+    androidx.compose.runtime.LaunchedEffect(inPlayer) { onInPlayer(inPlayer) }
     val soundsOn by container.settingsStore.navigationSounds.collectAsState(initial = false)
     val view = LocalView.current
     NavHost(
@@ -130,7 +148,7 @@ private fun JbosNavGraph(container: AppContainer) {
             OnboardingScreen(
                 editing = route.editing,
                 onSaved = { nav.resetTo(SyncRoute) },
-                onCancel = if (route.editing) ({ nav.popBackStack() }) else null,
+                onCancel = if (route.editing) ({ nav.popFrom(entry) }) else null,
             )
         }
         composable<SyncRoute> {
@@ -164,7 +182,7 @@ private fun JbosNavGraph(container: AppContainer) {
                 onPlayChannel = { channel -> nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
                 onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
             )
         }
         composable<MovieDetailRoute> { entry ->
@@ -175,7 +193,7 @@ private fun JbosNavGraph(container: AppContainer) {
                         PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startPositionMs),
                     )
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
                 onOpenVersion = { id -> nav.navigate(MovieDetailRoute(id)) { popUpTo<MovieDetailRoute> { inclusive = true } } },
                 onOpenMovie = { id -> nav.navigate(MovieDetailRoute(id)) },
             )
@@ -198,7 +216,7 @@ private fun JbosNavGraph(container: AppContainer) {
                         ),
                     )
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
                 onOpenVersion = { id -> nav.navigate(SeriesDetailRoute(id)) { popUpTo<SeriesDetailRoute> { inclusive = true } } },
                 onOpenSeries = { id -> nav.navigate(SeriesDetailRoute(id)) },
             )
@@ -206,7 +224,7 @@ private fun JbosNavGraph(container: AppContainer) {
         composable<CategoryManagerRoute> { entry ->
             CategoryManagerScreen(
                 type = ContentType.valueOf(entry.toRoute<CategoryManagerRoute>().type),
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
             )
         }
         composable<PlayerRoute> { entry ->
@@ -220,17 +238,20 @@ private fun JbosNavGraph(container: AppContainer) {
             }
             PlayerScreen(
                 route = route,
-                onExit = { nav.popBackStack() },
+                onExit = { nav.popFrom(entry) },
                 onOpenDetails = details?.let { target ->
                     {
-                        val previous = nav.previousBackStackEntry?.destination
-                        val cameFromIt = when (target) {
-                            is MovieDetailRoute -> previous?.hasRoute<MovieDetailRoute>() == true
-                            is SeriesDetailRoute -> previous?.hasRoute<SeriesDetailRoute>() == true
-                            else -> false
+                        // Only from the player on top: a quick second press mustn't pop the page below too.
+                        if (nav.currentBackStackEntry?.id == entry.id) {
+                            val previous = nav.previousBackStackEntry?.destination
+                            val cameFromIt = when (target) {
+                                is MovieDetailRoute -> previous?.hasRoute<MovieDetailRoute>() == true
+                                is SeriesDetailRoute -> previous?.hasRoute<SeriesDetailRoute>() == true
+                                else -> false
+                            }
+                            if (cameFromIt) nav.popBackStack()
+                            else nav.navigate(target) { popUpTo<PlayerRoute> { inclusive = true } }
                         }
-                        if (cameFromIt) nav.popBackStack()
-                        else nav.navigate(target) { popUpTo<PlayerRoute> { inclusive = true } }
                     }
                 },
             )
@@ -238,7 +259,8 @@ private fun JbosNavGraph(container: AppContainer) {
     }
     // Programmes starting that you asked about, or that match what you follow.
     val watching = if (inPlayer) entry?.toRoute<PlayerRoute>()?.takeIf { it.kind == PlayerKind.LIVE }?.streamId else null
-    ReminderHost(container, watching, playing = inPlayer) { r ->
+    val held = entry?.destination?.let { it.hasRoute<SyncRoute>() || it.hasRoute<OnboardingRoute>() } ?: true
+    ReminderHost(container, watching, playing = inPlayer, held = held) { r ->
         val route = PlayerRoute(PlayerKind.LIVE, r.streamId, r.categoryId, r.channelName)
         if (inPlayer) nav.navigate(route) { popUpTo<PlayerRoute> { inclusive = true } } else nav.navigate(route)
     }
@@ -253,4 +275,13 @@ private fun NavHostController.resetTo(route: Any) {
         popUpTo(graph.id) { inclusive = true }
         launchSingleTop = true
     }
+}
+
+/**
+ * Back from [entry]'s screen: pops only while that screen is the top one. A second quick Back (or
+ * a button pressed twice) while it fades out must not also pop the screen under it, nor empty the
+ * stack from Home.
+ */
+private fun NavHostController.popFrom(entry: androidx.navigation.NavBackStackEntry) {
+    if (currentBackStackEntry?.id == entry.id) popBackStack()
 }

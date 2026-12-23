@@ -24,14 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
 import dev.jbos.data.repo.SearchResults
 import dev.jbos.domain.Channel
 import dev.jbos.domain.Movie
@@ -58,8 +56,8 @@ val KeypadWidth: Dp = PadKey * PAD_COLUMNS + PadGap * (PAD_COLUMNS - 1)
  */
 @Composable
 fun SearchKeypad(
-    value: String,
-    onChange: (String) -> Unit,
+    /** Changes the text: each key edits what is there by then, so quick presses all count. */
+    onEdit: ((String) -> String) -> Unit,
     first: FocusRequester,
     results: FocusRequester,
     modifier: Modifier = Modifier,
@@ -71,7 +69,7 @@ fun SearchKeypad(
                 row.forEachIndexed { c, key ->
                     PadKey(
                         key.uppercase(),
-                        onClick = { onChange(value + key) },
+                        onClick = { onEdit { it + key } },
                         modifier = Modifier
                             .then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier)
                             .then(if (c == PAD_COLUMNS - 1) Modifier.focusProperties { right = results } else Modifier),
@@ -81,9 +79,9 @@ fun SearchKeypad(
         }
         val third = PadKey * 2 + PadGap
         Row(horizontalArrangement = Arrangement.spacedBy(PadGap)) {
-            PadKey("␣", onClick = { if (value.isNotEmpty() && !value.endsWith(" ")) onChange("$value ") }, width = third)
-            PadKey("⌫", onClick = { onChange(value.dropLast(1)) }, width = third)
-            PadKey("Clear", onClick = { onChange("") }, width = third, modifier = Modifier.focusProperties { right = results })
+            PadKey("␣", onClick = { onEdit { v -> if (v.isNotEmpty() && !v.endsWith(" ")) "$v " else v } }, width = third)
+            PadKey("⌫", onClick = { onEdit { it.dropLast(1) } }, width = third)
+            PadKey("Clear", onClick = { onEdit { "" } }, width = third, modifier = Modifier.focusProperties { right = results })
         }
     }
 }
@@ -151,13 +149,9 @@ fun TopResultCard(item: Any, onClick: () -> Unit, modifier: Modifier = Modifier)
             Box(artModifier) {
                 if (!isLogo) {
                     PhotoOver(art) { ArtFallback(title, Modifier.fillMaxSize()) }
-                } else if (art != null) {
-                    AsyncImage(
-                        model = art,
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize().padding(10.dp),
-                    )
+                } else {
+                    // The logo, or the channel's initials ("N1") rather than an empty box.
+                    dev.jbos.tv.ui.components.ChannelLogo(title, art, Modifier.fillMaxSize())
                 }
             }
             Column(Modifier.padding(start = 20.dp).weight(1f)) {

@@ -28,8 +28,6 @@ import kotlinx.coroutines.flow.flowOf
 import dev.jbos.domain.rules.HomeSlot
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 data class PosterList(val categoryId: String, val items: List<PosterItem>)
@@ -72,7 +70,7 @@ class PosterBrowserViewModel(
     /** Adds [categoryId] to Home as a row, or takes it off. Returns true when it was added. */
     fun togglePinned(categoryId: String): Boolean {
         val pin = categoryId !in pinnedCategoryIds.value
-        viewModelScope.launch { repo.updateHomeLayout { if (pin) it.pin(type, categoryId) else it.unpin(type, categoryId) } }
+        save("pin the category") { repo.updateHomeLayout { if (pin) it.pin(type, categoryId) else it.unpin(type, categoryId) } }
         return pin
     }
 
@@ -84,7 +82,7 @@ class PosterBrowserViewModel(
     suspend fun teamsOf(item: PosterItem): List<SportTeam> = repo.sportTeamsOf(item.id)
 
     fun setTeamFollowed(key: String, followed: Boolean) {
-        viewModelScope.launch { repo.setSportTeamFollowed(key, followed) }
+        save("follow the team") { repo.setSportTeamFollowed(key, followed) }
     }
 
     /** Series with new episodes (always empty for movies). */
@@ -119,7 +117,7 @@ class PosterBrowserViewModel(
         lastAskedSort = next
         lastFocusedId = null
         scrollToTop = true
-        viewModelScope.launch { repo.setSortOrder(type, next) }
+        save("save the sort order") { repo.setSortOrder(type, next) }
         return next
     }
 
@@ -170,26 +168,31 @@ class PosterBrowserViewModel(
 
     /** Moves [item] by [delta] places in Favourites, as shown in [shown]. */
     fun moveFavorite(item: PosterItem, delta: Int, shown: List<PosterItem>) {
-        viewModelScope.launch { library.moveFavorite(type, shown.map { it.id }, item.id, delta) }
+        save("move the favourite") { library.moveFavorite(type, shown.map { it.id }, item.id, delta) }
     }
+
+    private val favourites = dev.jbos.tv.ui.common.FavouriteToggles(viewModelScope, type, library, favoriteIds)
 
     /** Adds or removes [item] from Favourites; returns whether it is now a favourite. */
-    fun toggleFavorite(item: PosterItem): Boolean {
-        val nowFavorite = item.id !in favoriteIds.value
-        if (nowFavorite) {
-            viewModelScope.launch { library.setFavorite(type, item.id, true) }
-        } else {
-            lastRemoval = viewModelScope.async { library.removeFavorite(type, item.id) }
-        }
-        return nowFavorite
-    }
+    fun toggleFavorite(item: PosterItem): Boolean = favourites.toggle(item.id)
 
-    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+    /** Takes [item] off the Watchlist (its Remove): never adds it, whatever has loaded yet. */
+    /** Returns whether Undo puts [item] back (see [FavouriteToggles.remove]). */
+    fun removeFavorite(item: PosterItem): Boolean = favourites.remove(item.id)
 
     /** Puts back the favourite removed last, in its old place. */
-    fun undoFavoriteRemoval() {
-        val removal = lastRemoval ?: return
-        lastRemoval = null
-        viewModelScope.launch { removal.await()?.invoke() }
+    fun undoFavoriteRemoval() = favourites.undo()
+
+    /** A save from a key press: a failure is logged, not thrown (it would crash the app). */
+    private fun save(what: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dev.jbos.data.log.JbosLog.w("Browser", "Couldn't $what", e)
+            }
+        }
     }
 }

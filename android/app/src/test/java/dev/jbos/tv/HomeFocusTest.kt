@@ -273,4 +273,28 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { played != null })
         assertEquals("mp4", played?.containerExtension)
     }
+
+    @Test
+    fun searchKey_opensSearch() {
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(android.view.KeyEvent.KEYCODE_SEARCH)
+        compose.awaitFocusOn("Search", 5_000)
+        check(compose.waitFor(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }) { "no search box" }
+    }
+
+    @Test
+    fun guideKey_opensLiveTv() {
+        compose.showSection(container, Section.HOME)
+        compose.awaitFocusOn("Play", 10_000)
+        compose.press(android.view.KeyEvent.KEYCODE_GUIDE)
+        compose.awaitFocusOn("Live", 5_000)
+        compose.awaitText("News 1", 5_000, substring = true)
+        // Pressed again while in the guide: the place is kept, not thrown back to the rail.
+        compose.press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.press(android.view.KeyEvent.KEYCODE_GUIDE)
+        compose.waitFor(500) { false }
+        compose.awaitFocusOn("UK | News")
+    }
 }

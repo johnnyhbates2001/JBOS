@@ -45,4 +45,29 @@ class NightlySyncTest {
         NightlySync.apply(context, false)
         assertEquals(WorkInfo.State.CANCELLED, work().single().state)
     }
+
+    @Test fun bookedForTheComing4am_notADayLate() {
+        val before = System.currentTimeMillis()
+        NightlySync.apply(context, true)
+        val due = work().single().nextScheduleTimeMillis
+        val expected = before + NightlySync.delayUntilNext(ZonedDateTime.now()).toMillis()
+        assertTrue("due ${(due - expected) / 60_000} min off", kotlin.math.abs(due - expected) < 2 * 60_000)
+    }
+
+    @Test fun theOldRepeatingJob_isCancelled() {
+        val wm = WorkManager.getInstance(context)
+        val old = androidx.work.PeriodicWorkRequestBuilder<dev.jbos.tv.sync.NightlySyncWorker>(24, java.util.concurrent.TimeUnit.HOURS).build()
+        wm.enqueueUniquePeriodicWork("nightly-sync", androidx.work.ExistingPeriodicWorkPolicy.KEEP, old).result.get()
+        NightlySync.apply(context, true)
+        assertEquals(WorkInfo.State.CANCELLED, wm.getWorkInfosForUniqueWork("nightly-sync").get().single().state)
+    }
+
+    @Test fun aRun_booksTheNextNight() = kotlinx.coroutines.runBlocking {
+        // No account here: nothing to sync, but tomorrow's run is still booked.
+        val worker = androidx.work.testing.TestListenableWorkerBuilder<dev.jbos.tv.sync.NightlySyncWorker>(context).build()
+        assertEquals(androidx.work.ListenableWorker.Result.success(), worker.doWork())
+        val booked = work()
+        assertEquals(1, booked.size)
+        assertEquals(WorkInfo.State.ENQUEUED, booked.single().state)
+    }
 }

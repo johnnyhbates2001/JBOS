@@ -127,6 +127,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     /** False once the user paused (as opposed to waiting for data). */
     val playWhenReady: Boolean = true,
+    /** Played to its end (or the stream stopped): nothing is moving, so the screen may sleep. */
+    val ended: Boolean = false,
     val error: PlayerError? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
@@ -165,9 +167,17 @@ data class PlayerUiState(
     val pictureMode: PictureMode = PictureMode.FIT,
     /** The Info panel (resolution, codecs, dropped frames), while it's shown; null when hidden. */
     val streamInfo: StreamInfo? = null,
+    /** The sleep timer ran out: playback stopped and the player should close. */
+    val asleep: Boolean = false,
+    /** A film, the last episode or a catch-up programme played to its end: the player should close. */
+    val finished: Boolean = false,
+    /** Shown as a toast: "Intro skipped". The id tells one notice from the next. */
+    val skipNotice: SkipNotice? = null,
 )
 
-/** The pop-up near the end of an episode: OK plays the next one now, Back keeps watching. */
+/** A toast from the player itself, e.g. "Intro skipped"; [id] makes each one new. */
+data class SkipNotice(val id: Long, val text: String)
+
 /**
  * The "Next episode" pop-up: the episode's [code] ("S8 E5"), [title] and picture, and the seconds
  * left before it plays (of [countdownSecs]).
@@ -179,6 +189,8 @@ data class NextUpUi(
     val imageUrl: String? = null,
     val showName: String? = null,
     val countdownSecs: Long = EpisodeMarkers.COUNTDOWN_MS / 1000,
+    /** False when Settings has autoplay off: no countdown, OK plays it. */
+    val autoplay: Boolean = true,
 )
 
 /**
@@ -213,6 +225,8 @@ class PlayerViewModel(
     private val skipTimes: (suspend (String, Int?, Int, Int) -> EpisodeTimes?)? = null,
     /** Films and episodes: subtitles from OpenSubtitles when the stream has none; null in tests and without a key. */
     private val subtitles: SubtitleRepository? = null,
+    /** The app's sleep timer (it outlives this player); tests get their own. */
+    private val sleepTimer: SleepTimer = SleepTimer(appScope),
 ) : ViewModel() {
 
     /** For the subtitle file hash: two small range reads of the stream. */
@@ -293,6 +307,12 @@ class PlayerViewModel(
     private var timesJob: Job? = null
     private var markers = ShowMarkers()
     private var nextUpDismissed = false
+    /** Settings → Playback → Next episode: off, the pop-up waits for OK instead of counting down. */
+    private var autoplayNext = true
+    /** Settings → Playback → Intros and recaps: skipped by themselves, each once an episode. */
+    private var autoSkip = false
+    private var autoSkippedIntro = false
+    private var autoSkippedRecap = false
 
     private var zapList: List<Channel> = emptyList()
     private var zapIndex = -1
@@ -330,7 +350,7 @@ class PlayerViewModel(
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING, ended = playbackState == Player.STATE_ENDED) }
             when (playbackState) {
                 Player.STATE_READY -> {
                     if (mediaSetAt != 0L) {
@@ -359,17 +379,46 @@ class PlayerViewModel(
                     JbosLog.i(TAG, "Playback ended")
                     tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP, finished = true)
                     // Watched to the end: nothing left to resume.
+                    // The saves run in the app scope: the player may close straight after.
                     when (route.kind) {
-                        PlayerKind.MOVIE -> viewModelScope.launch { library.clearPosition(route.streamId) }
+                        PlayerKind.MOVIE -> {
+                            // Really over: off the Watchlist too. A stream that stopped early keeps
+                            // its place to resume from.
+                            val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+                            val position = player.currentPosition
+                            appScope.launch {
+                                when {
+                                    duration == 0L -> library.clearPosition(route.streamId)
+                                    nearlyDone(position, duration) -> library.markMovieWatched(route.streamId)
+                                    else -> library.savePosition(route.streamId, position, duration)
+                                }
+                            }
+                            finished()
+                            endSleepTimer()
+                        }
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
-                            viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
-                            playNextEpisode()
+                            appScope.launch { library.markEpisodeWatched(ep, duration) }
+                            // The last one, or the series never loaded: nothing can play next, so close.
+                            val last = seriesDetails?.nextAfter(ep) == null
+                            when {
+                                last -> { finished(); endSleepTimer() }
+                                // The sleep timer was set for this episode: stop here, if it really
+                                // ended (a stream that stopped early stays, as a film's does).
+                                sleepAtEnd -> if (nearlyDone(player.currentPosition, duration)) {
+                                    JbosLog.i(TAG, "Sleep timer: the episode ended, stopping")
+                                    sleepTimer.endReached()
+                                } else {
+                                    JbosLog.w(TAG, "Ended at ${Format.clock(player.currentPosition)} of ${Format.clock(duration)} with the sleep timer at the end: staying")
+                                    updateEpisodeMarkers()
+                                }
+                                autoplayNext -> autoplayNextEpisode(fromCredits = false)
+                                else -> updateEpisodeMarkers()
+                            }
                         }
-                        PlayerKind.LIVE, PlayerKind.CATCHUP -> {
-                            // A live channel never ends: the provider dropped it. Tune it again, as after an error.
-                            if (route.kind == PlayerKind.LIVE) reconnectAfterLiveEnded()
-                        }
+                        PlayerKind.CATCHUP -> { finished(); endSleepTimer() }
+                        // A live channel never ends: the provider dropped it. Tune it again, as after an error.
+                        PlayerKind.LIVE -> reconnectAfterLiveEnded()
                     }
                 }
                 else -> Unit
@@ -379,6 +428,7 @@ class PlayerViewModel(
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             _state.update { it.copy(playWhenReady = playWhenReady) }
             if (!playWhenReady && traktPlaying) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.PAUSE)
+            if (playWhenReady) reopenAfterLongPause() else closeAfterLongPause()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -409,7 +459,7 @@ class PlayerViewModel(
                 player.stop()
                 player.seekToDefaultPosition()
                 player.prepare()
-                player.play()
+                playUnlessHidden()
             }
         }
 
@@ -444,7 +494,7 @@ class PlayerViewModel(
                     // Live picks up at the live edge; movies and episodes where they stopped.
                     if (_state.value.isLive) player.seekToDefaultPosition()
                     player.prepare()
-                    player.play()
+                    playUnlessHidden()
                 }
                 return
             }
@@ -538,6 +588,10 @@ class PlayerViewModel(
         viewModelScope.launch {
             settings.subtitles.collect { prefs -> _state.update { it.copy(subtitlePrefs = prefs) } }
         }
+        if (route.kind == PlayerKind.EPISODE) {
+            viewModelScope.launch { settings.autoplayNext.collect { autoplayNext = it } }
+            viewModelScope.launch { settings.autoSkipIntros.collect { autoSkip = it } }
+        }
         if (route.kind != PlayerKind.LIVE) {
             viewModelScope.launch {
                 val mode = runCatching { repo.pictureMode(null) }.getOrDefault(PictureMode.FIT)
@@ -610,6 +664,79 @@ class PlayerViewModel(
         val nowFavorite = !_state.value.isFavorite
         viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, nowFavorite) }
         return nowFavorite
+    }
+
+    // ---------- Sleep timer ----------
+
+    init {
+        viewModelScope.launch {
+            sleepTimer.timeUp.collect {
+                JbosLog.i(TAG, "Sleep timer: time's up, stopping")
+                player.pause()
+                _state.update { it.copy(asleep = true) }
+            }
+        }
+    }
+    /** The sleep timer, while one is set. */
+    val sleep: StateFlow<SleepTimer.State?> = sleepTimer.state
+
+    /** Off, (at the end of this one,) 30, 60, 90, 120 minutes, off: returns the new choice (null: off). */
+    fun cycleSleepTimer(): SleepTimer.State? = sleepTimer.cycle(canEnd = route.kind != PlayerKind.LIVE)
+
+    /** The sleep timer is set to stop at the end of this film, episode or programme: nothing plays on. */
+    private val sleepAtEnd get() = sleepTimer.state.value?.atEnd == true
+
+    /** Plays the next episode by itself: on in Settings, and no sleep timer stopping at the end. */
+    private val autoplayOn get() = autoplayNext && !sleepAtEnd
+
+    /** Still watching: turns the sleep timer off. */
+    fun cancelSleepTimer() = sleepTimer.cancel()
+
+    /** Episodes that started by themselves since the last key press. */
+    private var autoplayedInARow = 0
+
+    /** When a key was last pressed in the player (or it opened). */
+    private var lastInteractionAt = System.currentTimeMillis()
+
+    /** A key was pressed: someone is watching. */
+    fun noteInteraction() {
+        autoplayedInARow = 0
+        lastInteractionAt = System.currentTimeMillis()
+    }
+
+    init {
+        // Live never ends by itself: after hours with no key pressed, ask (unless a timer is set already).
+        if (route.kind == PlayerKind.LIVE) {
+            viewModelScope.launch {
+                while (true) {
+                    delay(LIVE_IDLE_CHECK_MS)
+                    val idle = System.currentTimeMillis() - lastInteractionAt
+                    if (idle >= LIVE_IDLE_MS && sleepTimer.state.value == null && player.isPlaying) {
+                        JbosLog.i(TAG, "Live for ${idle / 60_000} min with no key pressed: asking if still watching")
+                        sleepTimer.warnNow("No buttons pressed for ${LIVE_IDLE_MS / 3_600_000} hours.")
+                        lastInteractionAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * The next episode, started by itself (the countdown ran out, or the episode ended). After
+     * [AUTOPLAY_CHECK_AFTER] in a row with no key pressed, it asks "Still watching?" too: nobody
+     * answering stops playback rather than playing on all night.
+     */
+    private fun autoplayNextEpisode(fromCredits: Boolean) {
+        val before = episode
+        playNextEpisode(fromCredits)
+        if (episode === before) return // the last one: nothing played
+        autoplayedInARow++
+        // Not over a sleep timer the user set: that already stops it, and asking would replace it.
+        if (autoplayedInARow >= AUTOPLAY_CHECK_AFTER && sleepTimer.state.value == null) {
+            JbosLog.i(TAG, "$autoplayedInARow episodes in a row with no key pressed: asking if still watching")
+            sleepTimer.warnNow("$autoplayedInARow episodes have played in a row.")
+            autoplayedInARow = 0
+        }
     }
 
     // ---------- Trakt (TODO 26) ----------
@@ -699,6 +826,12 @@ class PlayerViewModel(
     fun playNextEpisode(fromCredits: Boolean = false) {
         val current = episode ?: return
         val next = seriesDetails?.nextAfter(current) ?: return
+        // Only ever by hand with "at the end of this episode" set (it stops autoplay): someone's awake
+        // and moving on, and the episode it was for is done with.
+        if (sleepAtEnd) {
+            JbosLog.i(TAG, "Sleep timer at the end: off, the next episode was chosen")
+            sleepTimer.cancel()
+        }
         val duration = durationOrNull()
         val remaining = duration?.let { it - player.currentPosition }
         val inCredits = fromCredits || (remaining != null && remaining <= EpisodeMarkers.MAX_CREDITS_MS)
@@ -771,18 +904,36 @@ class PlayerViewModel(
 
     private fun updateEpisodeMarkers() {
         val duration = durationOrNull()
+        val ended = player.playbackState == Player.STATE_ENDED
+        // With autoplay off, the pop-up stays up after the episode ends, waiting for OK.
         val usable = duration != null && player.currentMediaItem != null && _state.value.error == null &&
-            player.playbackState != Player.STATE_ENDED && !scrubber.isActive
+            (!ended || !autoplayOn) && !scrubber.isActive
         val position = player.currentPosition
-        val skipIntro = usable && EpisodeMarkers.showSkipIntro(markers, position)
-        val skipRecap = usable && EpisodeMarkers.showSkipRecap(markers, position)
+        val skipIntro = usable && !ended && EpisodeMarkers.showSkipIntro(markers, position)
+        val skipRecap = usable && !ended && EpisodeMarkers.showSkipRecap(markers, position)
         val nextTitle = _state.value.nextEpisodeTitle
-        val countdown = if (usable && nextTitle != null && !nextUpDismissed) EpisodeMarkers.nextUpCountdown(markers, position, duration!!) else null
-        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s) }) }
-        if (countdown == 0L && player.isPlaying) {
-            JbosLog.i(TAG, "Countdown finished: next episode")
-            playNextEpisode(fromCredits = true)
+        val countdown = when {
+            !usable || nextTitle == null -> null
+            // Over (autoplay off): it asks again even if dismissed in the credits, or nothing would.
+            ended -> 0L
+            nextUpDismissed -> null
+            else -> EpisodeMarkers.nextUpCountdown(markers, position, duration!!)
         }
+        _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s).copy(autoplay = autoplayOn) }) }
+        if (autoSkip && player.isPlaying) {
+            when {
+                skipIntro && !autoSkippedIntro -> { autoSkippedIntro = true; skipIntro(); notice("Intro skipped") }
+                skipRecap && !autoSkippedRecap -> { autoSkippedRecap = true; skipRecap(); notice("Recap skipped") }
+            }
+        }
+        if (autoplayOn && countdown == 0L && player.isPlaying) {
+            JbosLog.i(TAG, "Countdown finished: next episode")
+            autoplayNextEpisode(fromCredits = true)
+        }
+    }
+
+    private fun notice(text: String) {
+        _state.update { it.copy(skipNotice = SkipNotice((it.skipNotice?.id ?: 0) + 1, text)) }
     }
 
     /** Episodes: OK on "Skip intro". */
@@ -820,6 +971,8 @@ class PlayerViewModel(
     fun dismissNextUp() {
         nextUpDismissed = true
         _state.update { it.copy(nextUp = null) }
+        // The episode is over: nothing to keep watching, so the player closes.
+        if (player.playbackState == Player.STATE_ENDED) { _state.update { it.copy(finished = true) }; return }
         val remaining = durationOrNull()?.let { it - player.currentPosition } ?: return
         if (episodeTimes?.creditsStartMs != null) return // the credits are timed: nothing to learn
         saveMarkers(EpisodeMarkers.creditsDismissed(markers, remaining))
@@ -1090,6 +1243,8 @@ class PlayerViewModel(
         loggedVideoFormat = null
         resetScrub()
         nextUpDismissed = false
+        autoSkippedIntro = false
+        autoSkippedRecap = false
         reconnectJob?.cancel()
         stableJob?.cancel()
         reconnectAttempts = 0
@@ -1117,7 +1272,7 @@ class PlayerViewModel(
                 _state.update { it.copy(isBuffering = false) }
             }
             listener.onTracksChanged(player.currentTracks) // already known: it won't fire again
-            player.play()
+            playUnlessHidden()
             measureFrameRate()
             return
         }
@@ -1137,8 +1292,42 @@ class PlayerViewModel(
             /* startPositionMs = */ startPositionMs,
         )
         player.prepare()
-        player.play()
+        playUnlessHidden()
         measureFrameRate()
+    }
+
+    // ---------- Out of sight (Home button, screensaver) ----------
+
+    /** The app is out of sight: nothing may start playing until it is back. */
+    private var hidden = false
+    /** Playing (or meant to be) when it went out of sight, or a retry wanted to start meanwhile. */
+    private var playWhenShown = false
+
+    /** Retries, reconnects and new streams start here: not behind the screensaver or the Home screen. */
+    private fun playUnlessHidden() {
+        if (hidden) {
+            JbosLog.i(TAG, "Ready to play, but out of sight: waiting until it's back")
+            player.pause()
+            playWhenShown = true
+        } else {
+            player.play()
+        }
+    }
+
+    /** The screen went out of sight: pause, remembering whether it was playing. */
+    fun onHidden() {
+        hidden = true
+        playWhenShown = player.playWhenReady
+        player.pause()
+    }
+
+    /** Back in sight: carry on if it was playing (live at the live edge). */
+    fun onShown() {
+        hidden = false
+        if (!playWhenShown) return
+        playWhenShown = false
+        if (_state.value.isLive) player.seekToDefaultPosition()
+        player.play()
     }
 
     fun retry() {
@@ -1152,7 +1341,7 @@ class PlayerViewModel(
         } else {
             if (_state.value.isLive) player.seekToDefaultPosition()
             player.prepare()
-            player.play()
+            playUnlessHidden()
         }
     }
 
@@ -1168,6 +1357,36 @@ class PlayerViewModel(
 
     fun togglePlayPause() {
         if (player.isPlaying) player.pause() else player.play()
+    }
+
+    // A paused stream (film or live) keeps its connection to the provider open (the player only stops reading), and
+    // the account may allow just one: after a long pause the stream is closed, keeping the place,
+    // and opened again on play.
+    private var longPauseJob: Job? = null
+    private var closedForPause = false
+
+    private fun closeAfterLongPause() {
+        longPauseJob?.cancel()
+        longPauseJob = viewModelScope.launch {
+            delay(LONG_PAUSE_MS)
+            val state = player.playbackState
+            if (player.playWhenReady || state == Player.STATE_IDLE || state == Player.STATE_ENDED) return@launch
+            JbosLog.i(TAG, "Paused for ${LONG_PAUSE_MS / 60_000} min: closing the stream to free the connection")
+            closedForPause = true
+            player.stop() // keeps the item and the position
+        }
+    }
+
+    private fun reopenAfterLongPause() {
+        longPauseJob?.cancel()
+        if (!closedForPause) return
+        closedForPause = false
+        if (player.playbackState == Player.STATE_IDLE) {
+            JbosLog.i(TAG, "Playing again after a long pause: opening the stream")
+            // Live picks up at the live edge, as after any long break; films where they stopped.
+            if (_state.value.isLive) player.seekToDefaultPosition()
+            player.prepare()
+        }
     }
 
     // ---------- Skipping and scanning (movies and episodes) ----------
@@ -1532,8 +1751,26 @@ class PlayerViewModel(
         }
     }
 
+    /** Closing at the end anyway: a sleep timer set for the end of it is done (only if it really ended). */
+    private fun endSleepTimer() {
+        if (_state.value.finished && sleepAtEnd) sleepTimer.cancel()
+    }
+
+    /** Played to the end with nothing after it: rather than sit on the last frame, the player closes. */
+    private fun finished() {
+        val duration = durationOrNull()
+        if (duration != null && !nearlyDone(player.currentPosition, duration)) {
+            JbosLog.w(TAG, "Ended at ${Format.clock(player.currentPosition)} of ${Format.clock(duration)}: staying")
+            return
+        }
+        JbosLog.i(TAG, "Nothing more to play: closing")
+        _state.update { it.copy(finished = true) }
+    }
+
     override fun onCleared() {
         JbosLog.i(TAG, "Player closed")
+        // "At the end of this one" means this player's: it doesn't carry on to what plays next.
+        if (sleepAtEnd) sleepTimer.cancel()
         // viewModelScope is already cancelled here, so the last save runs in the app scope.
         saveResumePoint(appScope)
         if (traktOpen) tellTrakt(dev.jbos.xtream.trakt.ScrobbleAction.STOP)
@@ -1550,6 +1787,13 @@ class PlayerViewModel(
         fun nearlyDone(positionMs: Long, durationMs: Long): Boolean =
             durationMs > 0 && positionMs >= durationMs / 2 && (positionMs >= durationMs - 10 * 60_000L || positionMs >= durationMs * 0.9)
         const val SAVE_INTERVAL_MS = 15_000L
+        /** Episodes in a row playing by themselves before "Still watching?" is asked. */
+        const val AUTOPLAY_CHECK_AFTER = 3
+        /** Live TV with no key pressed for this long asks "Still watching?"; checked this often. */
+        const val LIVE_IDLE_MS = 4 * 3_600_000L
+        const val LIVE_IDLE_CHECK_MS = 60_000L
+        /** Paused this long, a stream is closed (see closeAfterLongPause). */
+        const val LONG_PAUSE_MS = 10 * 60_000L
         const val ZAP_DEBOUNCE_MS = 350L
         /** How often downloaded subtitles check the position: well under a frame of reading time. */
         const val SUBTITLE_TICK_MS = 100L

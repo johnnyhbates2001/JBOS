@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import dev.jbos.tv.di.AppContainer
 import dev.jbos.tv.ui.common.LocalAppContainer
+import kotlinx.coroutines.flow.filter
 
 /**
  * A small, muted live picture for the guide and Home. One decoder at a time: the ExoPlayer is
@@ -160,15 +161,72 @@ fun LivePreviewVideo(state: LivePreviewState, modifier: Modifier = Modifier) {
     )
 }
 
-/** Plays [url] in [state] once it has stayed the same for [delayMs] (focus resting on a channel). */
+/**
+ * The sleep timer running out, for a preview on Home or in the guide: unless a key was pressed
+ * lately, since someone still browsing is awake (they see no "Still watching?" here).
+ */
 @Composable
-fun PreviewWhenSettled(state: LivePreviewState, url: String?, enabled: Boolean, delayMs: Long = 800) {
-    LaunchedEffect(url, enabled) {
-        if (!enabled || url == null) {
+fun rememberSleepStop(): kotlinx.coroutines.flow.Flow<Unit> {
+    val container = dev.jbos.tv.ui.common.LocalAppContainer.current
+    return androidx.compose.runtime.remember(container) {
+        container.sleepTimer.timeUp.filter { System.currentTimeMillis() - container.lastKeyAtMs > SleepTimer.WARNING_MS }
+    }
+}
+
+/**
+ * Plays [url] in [state] once it has stayed the same for [delayMs] (focus resting on a channel).
+ * The preview holds a provider connection, so it stops while the app isn't on screen (Home
+ * pressed, the screensaver) and after [maxMs] on the same channel: a muted picture left on all
+ * night would hold it, and the bandwidth, for nobody. Moving focus, or coming back, starts it again.
+ */
+@Composable
+fun PreviewWhenSettled(
+    state: LivePreviewState,
+    url: String?,
+    enabled: Boolean,
+    delayMs: Long = 800,
+    maxMs: Long = PREVIEW_MAX_MS,
+    /** The sleep timer running out (set in a player, then Back to here): the preview stops too. */
+    stopOn: kotlinx.coroutines.flow.Flow<Unit>? = null,
+) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Counts returns to the screen. Nothing recomposes while the app is out of sight, so an on/off
+    // flag would go false and back to true unseen, and the preview stay stopped; a count changes.
+    var starts by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                // Stopped here, not by recomposing (see above).
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> state.stop()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> starts++
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    if (stopOn != null) {
+        LaunchedEffect(stopOn) {
+            stopOn.collect {
+                dev.jbos.data.log.JbosLog.i("LivePreview", "Sleep timer ran out: stopping the preview")
+                state.stop()
+            }
+        }
+    }
+    LaunchedEffect(url, enabled, starts) {
+        val onScreen = { lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        if (!enabled || url == null || !onScreen()) {
             state.stop()
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(delayMs)
+        if (!onScreen()) return@LaunchedEffect // Home pressed while settling: ON_START starts it again
         state.play(url)
+        kotlinx.coroutines.delay(maxMs)
+        dev.jbos.data.log.JbosLog.i("LivePreview", "Preview on for ${maxMs / 60_000} min with focus on the same channel: stopping it")
+        state.stop()
     }
 }
+
+/** How long a preview plays with focus resting on one channel before it stops. */
+const val PREVIEW_MAX_MS = 10 * 60_000L

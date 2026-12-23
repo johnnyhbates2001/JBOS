@@ -31,8 +31,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /** The channels of one category. */
@@ -101,24 +99,12 @@ class GuideViewModel(
     }
 
     /** Adds or removes [channel] from Favourites; returns whether it is now one. */
-    fun toggleFavorite(channel: Channel): Boolean {
-        val add = channel.id !in favoriteIds.value
-        if (add) {
-            viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, true) }
-        } else {
-            lastRemoval = viewModelScope.async { library.removeFavorite(ContentType.LIVE, channel.id) }
-        }
-        return add
-    }
+    fun toggleFavorite(channel: Channel): Boolean = favourites.toggle(channel.id)
 
-    private var lastRemoval: Deferred<(suspend () -> Unit)?>? = null
+    private val favourites by lazy { dev.jbos.tv.ui.common.FavouriteToggles(viewModelScope, ContentType.LIVE, library, favoriteIds) }
 
     /** Puts back the favourite removed last, in its old place. */
-    fun undoFavoriteRemoval() {
-        val removal = lastRemoval ?: return
-        lastRemoval = null
-        viewModelScope.launch { removal.await()?.invoke() }
-    }
+    fun undoFavoriteRemoval() = favourites.undo()
 
     private val requestedCategory = MutableStateFlow<String?>(null)
 
@@ -181,7 +167,14 @@ class GuideViewModel(
 
     /** Focus moved to a row: one without catch-up can't show the past, so the guide comes back to now. */
     fun onRowFocused(archiveFromMs: Long?) {
-        if (archiveFromMs == null && cursor < System.currentTimeMillis()) resetToNow()
+        when {
+            archiveFromMs == null -> if (cursor < System.currentTimeMillis()) resetToNow()
+            // A shorter archive than the row before: the guide comes forward to where this one's starts.
+            cursor < archiveFromMs -> {
+                cursor = archiveFromMs
+                windowStart.value = floorToSlot(archiveFromMs)
+            }
+        }
     }
 
     var lastFocusedChannelId by mutableStateOf<Long?>(null)
@@ -236,12 +229,14 @@ class GuideViewModel(
     }
 
     /** Fast-forward: the window jumps [PAGE_MS] ahead; the cursor goes to its start. */
-    fun pageAhead() {
+    fun pageAhead(archiveFromMs: Long? = null) {
         val now = System.currentTimeMillis()
         val last = floorToSlot(now) + MAX_AHEAD_MS - WINDOW_MS
-        val start = minOf(windowStart.value + PAGE_MS, maxOf(last, floorToSlot(now)))
+        // Never backwards: moving right can take the window past `last` already.
+        val start = maxOf(windowStart.value, minOf(windowStart.value + PAGE_MS, maxOf(last, floorToSlot(now))))
         windowStart.value = start
-        cursor = maxOf(start, now)
+        // A catch-up row paged back into its archive keeps the cursor in the window it now shows.
+        cursor = maxOf(start, archiveFromMs ?: now)
     }
 
     /** Rewind: the window jumps [PAGE_MS] back, but not before now. Returns false when already at now. */

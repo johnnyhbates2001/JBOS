@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,9 @@ fun MovieDetailScreen(
     val extras by vm.extras.collectAsStateWithLifecycle()
     val isFavorite by vm.isFavorite.collectAsStateWithLifecycle()
     val resumePoint by vm.resumePoint.collectAsStateWithLifecycle()
+    // The clock, for "ends at": it moves on while the page is open.
+    var clock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); clock = System.currentTimeMillis() } }
     val toast = rememberToastState()
     val playFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
@@ -119,7 +123,8 @@ fun MovieDetailScreen(
             dim = with(density) { scroll.value.toDp().value } / 400f,
         )
         val hasRows = extras.cast.isNotEmpty() || extras.moreMovies.isNotEmpty()
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        // Room below the focused card for its title and lines.
+        dev.jbos.tv.ui.components.EdgeMarginColumn(112.dp, scroll, Modifier.fillMaxSize()) {
             // The first screen: everything about the film, at the bottom left.
             Box(Modifier.fillMaxWidth().height(screenHeight - if (hasRows) 36.dp else 0.dp)) {
                 Column(
@@ -133,6 +138,8 @@ fun MovieDetailScreen(
                         listOfNotNull(
                             (details?.year ?: movie.year)?.toString(),
                             details?.durationSecs?.takeIf { it > 0 }?.let(Format::duration),
+                            // From the start; with a place to resume, the end time goes beside the time left.
+                            if (resumePoint == null) endsAt(details?.durationSecs, null, clock) else null,
                             (details?.rating ?: movie.rating)?.takeIf { it > 0 }?.let { "★ " + String.format(Locale.getDefault(), "%.1f", it) },
                             details?.genre,
                         ),
@@ -162,7 +169,7 @@ fun MovieDetailScreen(
                         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             ProgressLine(resume.fraction, Modifier.widthIn(max = 220.dp))
                             Text(
-                                Format.timeLeft(resume.positionMs, resume.durationMs),
+                                listOfNotNull(Format.timeLeft(resume.positionMs, resume.durationMs), endsAt(null, resume.durationMs - resume.positionMs, clock)).joinToString(" · "),
                                 style = JbosType.Meta,
                                 color = JbosPalette.Secondary,
                                 modifier = Modifier.padding(start = 12.dp),
@@ -256,4 +263,10 @@ fun MovieDetailScreen(
         ToastHost(toast)
         dev.jbos.tv.ui.common.RatePromptDialog(vm.rating) { toast.show(it) }
     }
+}
+
+/** "ends at 23:42": when it would end if started (or resumed, [remainingMs] left) at [now]; null without a length. */
+internal fun endsAt(durationSecs: Int?, remainingMs: Long?, now: Long): String? {
+    val left = remainingMs?.takeIf { it > 0 } ?: durationSecs?.takeIf { it > 0 }?.let { it * 1000L } ?: return null
+    return "ends at " + Format.time(now + left)
 }

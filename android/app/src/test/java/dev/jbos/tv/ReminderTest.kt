@@ -57,6 +57,9 @@ class ReminderTest {
 
     private fun watchFocused() = compose.onAllNodes(hasText("Watch") and androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().isNotEmpty()
 
+    /** The reminders saved, read straight from the settings (repo.reminders() can start empty while the account loads). */
+    private fun storedReminders(): List<String> = runBlocking { container.settingsStore.reminderLines(TEST_CREDS.accountId).first() }
+
     @Test fun reminder_isDueAroundItsStart_only() = runBlocking {
         val hit = weatherWatch()
         val start = hit.programme.startMs
@@ -68,7 +71,7 @@ class ReminderTest {
         assertTrue(repo.dueReminders(now = start + 10 * MIN).isEmpty())
 
         repo.setReminder(hit, false)
-        assertTrue(repo.reminders().first().isEmpty())
+        assertTrue(storedReminders().isEmpty())
     }
 
     @Test fun followedKeywords_popUpToo_unlessTurnedOff_butTeamsOnlyForTheirMatches() = runBlocking {
@@ -112,11 +115,30 @@ class ReminderTest {
         compose.awaitText("STARTS IN 1 MIN", 1_000, substring = true)
         compose.awaitText("News 2", 1_000)
         // Shown once: the reminder is used up.
-        assertTrue(runBlocking { repo.reminders().first() }.isEmpty())
+        assertTrue(storedReminders().isEmpty())
         compose.onNode(hasText("Watch")).performSemanticsAction(SemanticsActions.OnClick)
         // The player opens on News 2 (the fake host can't play it).
         compose.awaitText("News 2", 10_000)
         assertTrue(compose.waitFor(5_000) { compose.onAllNodes(hasText("Not now")).fetchSemanticsNodes().isEmpty() })
+    }
+
+    @Test fun outOfSight_aReminderWaits_andPopsUpOnComingBack() {
+        val now = System.currentTimeMillis()
+        runBlocking {
+            container.database.epgDao().insertAll(
+                listOf(EpgProgrammeEntity(accountId = TEST_CREDS.accountId, channelId = "news2.uk", startEpochMs = now + 30_000, stopEpochMs = now + 60 * MIN, title = "Late Kick-off", description = null)),
+            )
+            repo.setReminder(repo.searchProgrammes("Late Kick-off").first(), true)
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) { JbosTheme { JbosNavHost(container) } }
+        }
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED) // another app, or the screensaver
+        compose.waitFor(8_000) { false } // past the first check
+        assertEquals("not used up out of sight", 1, storedReminders().size)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.awaitText("Late Kick-off", 15_000)
+        assertTrue(compose.waitFor(5_000) { watchFocused() })
     }
 
     @Test fun homeComingUp_okOnALaterProgramme_setsAReminder() {
@@ -128,7 +150,7 @@ class ReminderTest {
         assertTrue(compose.waitFor(3_000) { runBlocking { repo.reminders().first() }.size == 1 })
         compose.awaitText("🔔 ", 3_000, substring = true) // the bell on the card
         compose.onNode(hasText("Weather Watch")).performSemanticsAction(SemanticsActions.OnClick)
-        assertTrue(compose.waitFor(3_000) { runBlocking { repo.reminders().first() }.isEmpty() })
+        assertTrue(compose.waitFor(3_000) { storedReminders().isEmpty() })
         runBlocking { repo.setFollowing("weather", false) }
     }
 
@@ -219,6 +241,23 @@ class ReminderTest {
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
     }
 
+    @Test fun fixturesFailingOnce_areTriedAgainAtTheNextCheck() = runBlocking {
+        val now = System.currentTimeMillis()
+        val kickoff = now + 75 * MIN
+        var down = true
+        repo.fixtures = { team ->
+            if (down) error("no network")
+            if (team == "FOOTBALL:made-up united") listOf(Fixture("Made-up United", "Example City", kickoff)) else emptyList()
+        }
+        seedMatch(start1 = now + 30 * MIN, start2 = now + 45 * MIN, kickoff = kickoff, description = null)
+        assertTrue(repo.dueReminders(now = kickoff - 4 * MIN).isEmpty())
+        down = false
+        // Twenty seconds on, not five minutes: the match is found.
+        assertEquals(kickoff, repo.dueReminders(now = kickoff - 4 * MIN + 20_000).single().main.kickoffMs)
+        repo.fixtures = null
+        container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
+    }
+
     @Test fun kickoffFromFixtures_andAFavouriteChannelFirst() = runBlocking {
         val now = System.currentTimeMillis()
         val kickoff = now + 75 * MIN
@@ -236,5 +275,29 @@ class ReminderTest {
         assertEquals(setOf("Live: Made-up United v Example City", "Made-up Utd vs Example City"), repo.comingUp(emptyList(), now = now, teams = true).map { it.programme.title }.toSet())
         repo.fixtures = null
         container.settingsStore.setSportTeam(TEST_CREDS.accountId, "FOOTBALL:made-up united", false)
+    }
+
+    @Test fun okTwiceQuickly_setsThenClears() {
+        val hit = weatherWatch()
+        val toasts = mutableListOf<String>()
+        var reminders: dev.jbos.tv.ui.common.ProgrammeReminders? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                reminders = dev.jbos.tv.ui.common.rememberProgrammeReminders { toasts += it }
+            }
+        }
+        compose.waitForIdle()
+        // Both presses before the first is saved.
+        compose.runOnUiThread {
+            reminders!!.toggle(hit)
+            reminders!!.toggle(hit)
+        }
+        assertTrue(toasts[0], toasts[0].startsWith("🔔 Reminder set"))
+        assertTrue(toasts[1], toasts[1].startsWith("Reminder removed"))
+        // Saved in press order: set (seen briefly, if at all), then cleared.
+        compose.waitFor(2_000) { runBlocking { repo.reminders().first().isNotEmpty() } }
+        check(compose.waitFor(3_000) { storedReminders().isEmpty() })
+        // And the cards show it off throughout.
+        check(compose.waitFor(3_000) { reminders!!.keys.isEmpty() }) { reminders!!.keys.toString() }
     }
 }

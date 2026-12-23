@@ -81,6 +81,13 @@ class ProfileRepository(
         }
     }
 
+    /** Moves [profileId] on to the next colour, from the one saved (two quick presses: two steps). */
+    suspend fun nextColor(profileId: Long) {
+        settings.updateProfiles(accounts.currentCredentials().accountId) { list ->
+            list.map { if (it.id == profileId) it.copy(colorIndex = (it.colorIndex + 1).mod(Profiles.COLORS)) else it }
+        }
+    }
+
     suspend fun setColor(profileId: Long, colorIndex: Int) {
         settings.updateProfiles(accounts.currentCredentials().accountId) { list ->
             list.map { if (it.id == profileId) it.copy(colorIndex = colorIndex.mod(Profiles.COLORS)) else it }
@@ -92,7 +99,6 @@ class ProfileRepository(
         if (profileId == Profile.HOUSEHOLD_ID) return
         val id = accounts.currentCredentials().accountId
         if (settings.activeProfileId(id).first() == profileId) settings.setActiveProfile(id, Profile.HOUSEHOLD_ID)
-        settings.updateProfiles(id) { list -> list.filterNot { it.id == profileId } }
         val libraryId = Profiles.libraryId(id, profileId)
         val dao = db.profileDao()
         db.withTransaction {
@@ -104,6 +110,9 @@ class ProfileRepository(
             dao.deleteLists(libraryId)
         }
         settings.forgetLibrary(libraryId)
+        // Off the list last: if clearing its data fails, the profile is still there to delete again,
+        // rather than its data waiting for the next new profile (ids are reused).
+        settings.updateProfiles(id) { list -> list.filterNot { it.id == profileId } }
         onDeleted(libraryId)
         JbosLog.i(TAG, "Deleted profile $profileId")
     }

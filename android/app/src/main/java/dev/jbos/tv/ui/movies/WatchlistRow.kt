@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import androidx.tv.material3.Text
 import dev.jbos.domain.PosterItem
 import dev.jbos.tv.ui.common.EntryFocus
@@ -63,13 +64,13 @@ internal fun WatchlistRow(
     onPlaced: (PosterItem) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        Text(WATCHLIST, style = JbosType.RowHeader, modifier = Modifier.padding(bottom = 10.dp))
+        Text(WATCHLIST, style = JbosType.RowHeader)
         if (items.isEmpty()) {
             Text(
                 "Nothing yet. Hold Select (or press ☰) on any of the $noun below, or anywhere in ${noun.replaceFirstChar { it.uppercase() }}, to add it here.",
                 style = JbosType.Body,
                 color = JbosPalette.Secondary,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
             )
             return@Column
         }
@@ -78,9 +79,18 @@ internal fun WatchlistRow(
             val posterWidth = (maxWidth - JbosSpacing.CardGap * (columns - 1)) / columns
             LazyRow(
                 state = rememberLazyListState(),
-                modifier = Modifier.fillMaxWidth().restoreFocus(memory) { firstEntry.orDefault() },
+                modifier = Modifier
+                    // Room for the focused poster's scale-up: the row reaches past the grid's padding on
+                    // both sides (posters stay lined up with the grid), and has space above and below.
+                    .layout { measurable, constraints ->
+                        val room = FOCUS_ROOM.roundToPx()
+                        val width = constraints.maxWidth + room * 2
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(-room, 0) }
+                    }
+                    .restoreFocus(memory) { firstEntry.orDefault() },
                 horizontalArrangement = Arrangement.spacedBy(JbosSpacing.CardGap),
-                contentPadding = PaddingValues(end = posterWidth),
+                contentPadding = PaddingValues(start = FOCUS_ROOM, end = posterWidth + FOCUS_ROOM, top = 14.dp, bottom = 14.dp),
             ) {
                 itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
                     val moving = movingId == item.id
@@ -126,3 +136,6 @@ internal fun WatchlistRow(
 
 /** The row's (and the list's) name. */
 internal const val WATCHLIST = "Watchlist"
+
+/** The grid's side padding, which the row reaches into so a focused poster isn't cut off. */
+private val FOCUS_ROOM = 8.dp

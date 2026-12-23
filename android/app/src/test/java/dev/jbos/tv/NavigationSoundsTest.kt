@@ -25,7 +25,6 @@ import dev.jbos.tv.ui.shell.Section
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,11 +44,9 @@ class NavigationSoundsTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() {
-        // A time limit: this write once never finished, which hung the whole suite instead of failing.
-        runBlocking { withTimeout(10_000) { container.settingsStore.setNavigationSounds(true) } }
-        compose.closeDatabase(container)
-    }
+    // Nothing to put back: each test has its own settings file (seededContainer), so turning the
+    // sounds off here can't reach another test. (Writing them back on sometimes hung on Windows.)
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test
     fun effects_forArrowsAndOk_onlyOnFirstPress() {
@@ -106,5 +103,29 @@ class NavigationSoundsTest {
         // The last Off on the page belongs to Navigation sounds (just above About).
         off[off.fetchSemanticsNodes().size - 1].performSemanticsAction(SemanticsActions.OnClick)
         check(compose.waitFor(3_000) { runBlocking { !container.settingsStore.navigationSounds.first() } })
+    }
+
+    @Test
+    fun settings_nextEpisodeCanWaitForOk() {
+        compose.showSection(container, Section.SETTINGS)
+        compose.awaitText("Playback", 5_000)
+        compose.onAllNodes(hasText("Playback"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitText("Next episode", 5_000)
+        check(runBlocking { container.settingsStore.autoplayNext.first() }) // on by default
+        compose.onNode(hasText("Waits for OK")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { !container.settingsStore.autoplayNext.first() } })
+        compose.onNode(hasText("Plays by itself")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { container.settingsStore.autoplayNext.first() } })
+    }
+
+    @Test
+    fun settings_introsCanSkipThemselves() {
+        compose.showSection(container, Section.SETTINGS)
+        compose.awaitText("Playback", 5_000)
+        compose.onAllNodes(hasText("Playback"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.awaitText("Intros and recaps", 5_000)
+        check(runBlocking { !container.settingsStore.autoSkipIntros.first() }) // off by default
+        compose.onNode(hasText("Skip by themselves")).performSemanticsAction(SemanticsActions.OnClick)
+        check(compose.waitFor(3_000) { runBlocking { container.settingsStore.autoSkipIntros.first() } })
     }
 }

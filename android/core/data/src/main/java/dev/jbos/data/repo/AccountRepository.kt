@@ -43,7 +43,10 @@ class AccountRepository(
         return creds to account.toStatus()
     }
 
-    suspend fun save(credentials: XtreamCredentials) = credentialStore.save(credentials)
+    suspend fun save(credentials: XtreamCredentials) {
+        cachedZone = null // another provider may keep another time
+        credentialStore.save(credentials)
+    }
 
     suspend fun refreshStatus(): AccountStatus = client().account().toStatus().also { status ->
         status.serverTimezone?.let { tz -> runCatching { java.time.ZoneId.of(tz) }.getOrNull() }?.let { cachedZone = it }
@@ -55,8 +58,15 @@ class AccountRepository(
      * The provider's time zone, which catch-up URLs are written in. Asked once per run; UTC if
      * the provider doesn't say (the usual default for these panels).
      */
-    suspend fun serverZone(): java.time.ZoneId = cachedZone
-        ?: refreshStatus().let { cachedZone } ?: java.time.ZoneOffset.UTC.also { cachedZone = it }
+    suspend fun serverZone(): java.time.ZoneId {
+        cachedZone?.let { return it }
+        // The account check failing once mustn't stop catch-up: UTC this time, asked again next.
+        runCatching { refreshStatus() }.onFailure { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return java.time.ZoneOffset.UTC
+        }
+        return cachedZone ?: java.time.ZoneOffset.UTC.also { cachedZone = it }
+    }
 
     // ---------- The provider's other server URLs (TODO 23) ----------
 
@@ -110,6 +120,7 @@ class AccountRepository(
 
     suspend fun signOut() {
         cachedClient = null
+        cachedZone = null
         credentialStore.clear()
     }
 }

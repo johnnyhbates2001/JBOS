@@ -49,7 +49,7 @@ fun AndroidComposeTestRule<androidx.test.ext.junit.rules.ActivityScenarioRule<Co
 
 /** A container with fake credentials and a small seeded catalog (all fake data). */
 fun seededContainer(): AppContainer = runBlocking {
-    val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher)
+    val container = AppContainer(RuntimeEnvironment.getApplication(), PlainCipher, ownSettingsFile = true)
     dev.jbos.tv.ui.theme.JbosMotion.ambient = false // no banner rotation or slow zoom: the clock settles
     container.episodeLookup = { _, _ -> null } // never TVmaze from tests
     container.skipTimesLookup = null // nor IntroDB

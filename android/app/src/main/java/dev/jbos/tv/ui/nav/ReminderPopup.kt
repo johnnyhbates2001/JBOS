@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.tv.material3.Text
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.Reminder
@@ -61,32 +62,48 @@ import kotlinx.coroutines.delay
  * is on full screen, so it is a small banner that soon goes, not a card.
  */
 @Composable
-fun ReminderHost(container: AppContainer, watching: Long?, playing: Boolean, onWatch: (Reminder) -> Unit) {
+fun ReminderHost(
+    container: AppContainer,
+    watching: Long?,
+    playing: Boolean,
+    /** Signing in or syncing: nothing pops up (reminders wait). */
+    held: Boolean = false,
+    onWatch: (Reminder) -> Unit,
+) {
     var showing by remember { mutableStateOf<ReminderAlert?>(null) }
     val shown = remember { HashSet<String>() }
     val currentlyWatching by rememberUpdatedState(watching)
-    LaunchedEffect(Unit) {
+    val isHeld by rememberUpdatedState(held)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // Only while the app is on screen: behind another app or the TV's screensaver a reminder would
+    // be used up unseen, and then show late, on coming back.
+    LaunchedEffect(lifecycle) {
         delay(FIRST_CHECK_MS) // let the app settle first
-        while (true) {
-            if (showing == null) {
-                val due = runCatching { container.catalogRepository.dueReminders() }.getOrElse { emptyList() }
-                val next = due.firstOrNull { alert ->
-                    alert.keys.none { it in shown } && (listOf(alert.main) + alert.others).none { it.streamId == currentlyWatching }
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                if (showing == null && !isHeld) {
+                    val due = runCatching { container.catalogRepository.dueReminders() }.getOrElse { emptyList() }
+                    val next = due.firstOrNull { alert ->
+                        alert.keys.none { it in shown } && (listOf(alert.main) + alert.others).none { it.streamId == currentlyWatching }
+                    }
+                    if (next != null) {
+                        shown += next.keys
+                        JbosLog.i(TAG, "Reminder: an event is starting on ${1 + next.others.size} channel(s)" + if (next.main.kickoffMs != null) ", kick-off known" else "")
+                        runCatching { container.catalogRepository.clearReminders(next.keys) }
+                        showing = next
+                    }
                 }
-                if (next != null) {
-                    shown += next.keys
-                    JbosLog.i(TAG, "Reminder: an event is starting on ${1 + next.others.size} channel(s)" + if (next.main.kickoffMs != null) ", kick-off known" else "")
-                    runCatching { container.catalogRepository.clearReminders(next.keys) }
-                    showing = next
-                }
+                delay(CHECK_EVERY_MS)
             }
-            delay(CHECK_EVERY_MS)
         }
     }
     showing?.let { alert ->
         LaunchedEffect(alert, playing) {
-            delay(if (playing) BANNER_FOR_MS else SHOW_FOR_MS)
-            if (showing == alert) showing = null
+            // Counted only while on screen: one that went out of sight gets its full time on coming back.
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                delay(if (playing) BANNER_FOR_MS else SHOW_FOR_MS)
+                if (showing == alert) showing = null
+            }
         }
         ReminderPopup(
             alert,

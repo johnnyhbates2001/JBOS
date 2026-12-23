@@ -20,6 +20,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -133,7 +138,30 @@ fun AppShell(
     BackHandler(enabled = contentHasFocus) { railFocus().tryRequestFocus() }
 
     CompositionLocalProvider(LocalBackdrop provides { vm.backdropUrl = it }) {
-        Box(Modifier.fillMaxSize()) {
+        // A remote with a Search or Guide key: straight to Search or Live TV (selected first: the rail
+        // sends focus to the selected entry).
+        var keyedTo by remember { mutableStateOf<Pair<Section, Int>?>(null) }
+        LaunchedEffect(keyedTo) {
+            val (section, _) = keyedTo ?: return@LaunchedEffect
+            withFrameNanos { }
+            railRequesters[section.ordinal].tryRequestFocus()
+        }
+        Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+            val section = when (e.key) { Key.Search -> Section.SEARCH; Key.Guide -> Section.LIVE; else -> null }
+            if (section != null && e.type == KeyEventType.KeyDown) {
+                // Already there and in it: keep the place (Search goes to its box).
+                if (vm.selected == section && contentHasFocus) {
+                    if (section == Section.SEARCH) contentEntry.tryFocus()
+                    return@onPreviewKeyEvent true
+                }
+                // Not putting focus back where it was in the section being left.
+                vm.onRestoreDone()
+                if (vm.selected != section) vm.backdropUrl = null
+                vm.selected = section
+                keyedTo = section to ((keyedTo?.second ?: 0) + 1)
+                true
+            } else false
+        }) {
             // The section's own colour glows faintly over the artwork (baked into the backdrop).
             ShellBackdrop(vm)
             Row(Modifier.fillMaxSize()) {

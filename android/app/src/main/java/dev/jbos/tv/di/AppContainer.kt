@@ -35,6 +35,8 @@ class AppContainer(
     val app: Application,
     /** Tests pass a fake; production uses the Android Keystore. */
     private val credentialCipher: StringCipher? = null,
+    /** Tests: settings in a file of this run's own, not the process-wide one (see SettingsStore). */
+    private val ownSettingsFile: Boolean = false,
 ) {
 
     /** Lives as long as the process; used for work that must outlive a screen (sync). */
@@ -66,7 +68,10 @@ class AppContainer(
     val credentialStore: CredentialStore by lazy {
         credentialCipher?.let { CredentialStore(app, it) } ?: CredentialStore(app)
     }
-    val settingsStore: SettingsStore by lazy { SettingsStore(app) }
+    val settingsStore: SettingsStore by lazy {
+        if (ownSettingsFile) SettingsStore.ofOwnFile(java.io.File(app.filesDir, "datastore/settings-run.preferences_pb"))
+        else SettingsStore(app)
+    }
     val accountRepository: AccountRepository by lazy { AccountRepository(credentialStore, okHttpClient) }
     val profileRepository: dev.jbos.data.repo.ProfileRepository by lazy {
         dev.jbos.data.repo.ProfileRepository(database, accountRepository, settingsStore, onDeleted = { traktStore.clear(it) })
@@ -188,6 +193,10 @@ class AppContainer(
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository, profileRepository) }
     /** A guide preview on its way to the full-screen player (TODO 38). */
     val previewHandoff = dev.jbos.tv.ui.player.PreviewHandoff()
+    /** The sleep timer: one for the app, so it carries on from one player screen to the next. */
+    val sleepTimer = dev.jbos.tv.ui.player.SleepTimer(appScope)
+    /** When a remote key was last pressed anywhere in the app. */
+    @Volatile var lastKeyAtMs: Long = 0L
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
             epgRepository.refresh()

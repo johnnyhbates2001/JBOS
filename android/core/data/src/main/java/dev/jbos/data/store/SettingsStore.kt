@@ -47,15 +47,32 @@ data class SubtitlePrefs(
 /** One run of the nightly background sync. */
 data class BackgroundSyncRun(val atEpochMs: Long, val ok: Boolean)
 
-/** Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor). */
-class SettingsStore(context: Context) {
-    private val dataStore = context.applicationContext.settingsDataStore
+/**
+ * Non-secret app settings. DataStore = async, Flow-based key/value store (SharedPreferences successor).
+ * [dataStore]: the app's one settings file; tests give each run its own (the shared one stays
+ * pointed at the first test's folder, which later runs can no longer write to).
+ */
+class SettingsStore private constructor(
+    private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.settingsDataStore)
+
+    companion object {
+        private val ownFiles = HashMap<String, androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>>()
+
+        /** Tests: settings kept in [file]. One DataStore per file, as DataStore refuses a second on an open file. */
+        fun ofOwnFile(file: java.io.File): SettingsStore = SettingsStore(
+            synchronized(ownFiles) { ownFiles.getOrPut(file.absolutePath) { androidx.datastore.preferences.core.PreferenceDataStoreFactory.create { file } } },
+        )
+    }
 
     private val liveFormatKey = stringPreferencesKey("live_format")
     private val livePreviewsKey = booleanPreferencesKey("live_previews")
     private val matchFrameRateKey = booleanPreferencesKey("match_frame_rate")
     private val nightlySyncKey = booleanPreferencesKey("nightly_sync")
     private val navigationSoundsKey = booleanPreferencesKey("navigation_sounds")
+    private val autoplayNextKey = booleanPreferencesKey("autoplay_next_episode")
+    private val autoSkipIntrosKey = booleanPreferencesKey("auto_skip_intros")
     private val backgroundSyncKey = stringPreferencesKey("background_sync") // "<epoch ms>:ok" or "<epoch ms>:failed"
 
     private val subtitlesKey = stringPreferencesKey("subtitles") // "off", "on:<lang>" or "on:"
@@ -98,6 +115,20 @@ class SettingsStore(context: Context) {
 
     suspend fun setNavigationSounds(enabled: Boolean) {
         dataStore.safeEdit { it[navigationSoundsKey] = enabled }
+    }
+
+    /** Near an episode's end, the next one starts by itself after a countdown. On by default; off, it waits for OK. */
+    val autoplayNext: Flow<Boolean> = dataStore.data.map { it[autoplayNextKey] ?: true }.distinctUntilChanged()
+
+    /** Intros and recaps skipped without asking, once an episode. Off by default: a learned intro can be wrong. */
+    val autoSkipIntros: Flow<Boolean> = dataStore.data.map { it[autoSkipIntrosKey] ?: false }.distinctUntilChanged()
+
+    suspend fun setAutoSkipIntros(enabled: Boolean) {
+        dataStore.safeEdit { it[autoSkipIntrosKey] = enabled }
+    }
+
+    suspend fun setAutoplayNext(enabled: Boolean) {
+        dataStore.safeEdit { it[autoplayNextKey] = enabled }
     }
 
     /** The nightly background sync of the catalog and guide. On unless turned off. */

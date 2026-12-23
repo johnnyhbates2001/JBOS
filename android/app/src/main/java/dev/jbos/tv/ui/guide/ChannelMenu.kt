@@ -1,5 +1,6 @@
 package dev.jbos.tv.ui.guide
 
+import dev.jbos.data.log.JbosLog
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,8 @@ fun GuideLink.describe(): String = when (source) {
     GuideLink.Source.NONE -> "No guide data"
 }
 
+private const val GUIDE_TAG = "GuideData"
+
 /**
  * "Guide data…": shows where [channel]'s programmes come from, and lets the viewer pick another
  * channel of the guide feed, turn the guide off for it, or go back to automatic. [onDone] gets a
@@ -117,20 +120,27 @@ fun GuideDataDialog(
 ) {
     val focusManager = LocalFocusManager.current
     var link by remember { mutableStateOf<GuideLink?>(null) }
+    var linkFailed by remember { mutableStateOf(false) }
     var feedSize by remember { mutableStateOf<Int?>(null) }
     var query by remember { mutableStateOf(GuideMatcher.cleanName(channel.name)) }
     var results by remember { mutableStateOf<List<GuideMatcher.FeedChannel>>(emptyList()) }
     LaunchedEffect(channel.id) {
-        link = runCatching { epg.guideLink(channel.id) }.getOrNull()
-        feedSize = runCatching { epg.feedChannelCount() }.getOrDefault(0)
+        runCatching { epg.guideLink(channel.id) }.onSuccess { link = it }.onFailure { linkFailed = true; JbosLog.w(GUIDE_TAG, "Couldn't read a channel's guide link", it) }
+        // -1: couldn't tell (not the same as not downloaded).
+        feedSize = runCatching { epg.feedChannelCount() }.getOrDefault(-1)
     }
     LaunchedEffect(query) {
         delay(250) // type a few letters before searching
         results = runCatching { epg.searchFeedChannels(query) }.getOrDefault(emptyList())
     }
     fun choose(guideId: String?, message: String) {
-        scope.launch { runCatching { epg.setGuideByHand(channel.id, guideId) } }
         onDone(message)
+        scope.launch {
+            runCatching { epg.setGuideByHand(channel.id, guideId) }.onFailure {
+                JbosLog.w(GUIDE_TAG, "Couldn't save a channel's guide", it)
+                onDone("Couldn't change the guide for ${channel.name}. Try again")
+            }
+        }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -146,7 +156,7 @@ fun GuideDataDialog(
         ) {
             Text("Guide data · ${channel.name}", style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
-            Text(link?.describe() ?: "…", style = JbosType.Body, color = JbosPalette.Secondary)
+            Text(link?.describe() ?: if (linkFailed) "Couldn't tell where this channel's guide comes from." else "…", style = JbosType.Body, color = JbosPalette.Secondary)
             Spacer(Modifier.height(14.dp))
             JbosInputField(
                 value = query,
@@ -164,6 +174,7 @@ fun GuideDataDialog(
                     style = JbosType.Body,
                     color = JbosPalette.Secondary,
                 )
+                feedSize == -1 -> Text("Couldn't read the guide's channel list. Try again in a moment.", style = JbosType.Body, color = JbosPalette.Secondary)
                 results.isEmpty() -> Text("No guide channels match. Try fewer words.", style = JbosType.Body, color = JbosPalette.Secondary)
                 else -> LazyColumn(Modifier.heightIn(max = 300.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     items(results, key = { it.id }) { feed ->
@@ -178,10 +189,15 @@ fun GuideDataDialog(
             }
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JbosButton("No guide data", onClick = { choose(null, "No guide data for ${channel.name}") })
-                if (link?.source == GuideLink.Source.MANUAL) {
+                if (link?.source == GuideLink.Source.MANUAL || linkFailed) {
                     JbosButton("Back to automatic", onClick = {
-                        scope.launch { runCatching { epg.clearGuideByHand(channel.id) } }
                         onDone("${channel.name}: guide data back to automatic. Updating the guide…")
+                        scope.launch {
+                            runCatching { epg.clearGuideByHand(channel.id) }.onFailure {
+                                JbosLog.w(GUIDE_TAG, "Couldn't clear a channel's guide", it)
+                                onDone("Couldn't change the guide for ${channel.name}. Try again")
+                            }
+                        }
                     })
                 }
                 JbosButton("Cancel", onClick = onDismiss)

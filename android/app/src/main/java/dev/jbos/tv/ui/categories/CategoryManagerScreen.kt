@@ -126,19 +126,14 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                         itemsIndexed(s.groups, key = { _, g -> g.key }) { index, group ->
                             val isSelected = group.key == selectedGroup.key
                             val showOnly = {
-                                if (group.key.isEmpty()) {
-                                    toast.show("Only a country can be shown on its own")
-                                } else {
-                                    vm.showOnly(group)
-                                    toast.show("Showing only ${group.label}. Other countries are hidden")
-                                }
+                                if (vm.showOnly(group)) toast.show("Showing only ${group.label}. Other countries are hidden")
+                                else toast.show("Only a country can be shown on its own")
                             }
                             ListItem(
                                 selected = isSelected,
                                 onClick = {
-                                    vm.toggleGroup(group)
-                                    val hiding = if (group.key.isEmpty()) group.hiddenCount < group.total else !group.groupHidden
-                                    toast.show(if (hiding) "Hid ${group.label}" else "Showing ${group.label}")
+                                    val hiding = vm.toggleGroup(group)
+                                    toast.show(if (hiding) "${group.label} hidden" else "Showing ${group.label}")
                                 },
                                 onLongClick = showOnly,
                                 modifier = Modifier
@@ -199,8 +194,8 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                     } else if (item.hiddenByGroup) {
                                         toast.show("Show ${selectedGroup.label} first, on the left")
                                     } else {
-                                        vm.toggleCategory(item)
-                                        toast.show(if (item.hidden) "Showing ${item.displayName}" else "Hid ${item.displayName}")
+                                        val hiding = vm.toggleCategory(item)
+                                        toast.show(if (hiding) "${item.displayName} hidden" else "Showing ${item.displayName}")
                                     }
                                 },
                                 modifier = Modifier

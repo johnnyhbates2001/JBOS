@@ -10,6 +10,7 @@ import dev.jbos.data.repo.AccountRepository
 import dev.jbos.data.repo.CatalogRepository
 import dev.jbos.data.repo.EpgRepository
 import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.data.repo.ComingUp
 import dev.jbos.data.repo.ProgrammeHit
 import dev.jbos.data.repo.TraktPlaybackImport
 import dev.jbos.data.repo.TraktRepository
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
@@ -126,21 +128,37 @@ class HomeViewModel(
         .flatMapLatest { ids -> epg.nowNext(ids) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
+    /** The last search's hits, with the profile they were found for. */
+    private var lastComingUp: Pair<String?, List<ProgrammeHit>>? = null
+    private val comingUpFound: StateFlow<Pair<String?, List<ProgrammeHit>>?> =
+        combine(repo.libraryKey(), repo.follows(), repo.followedSportTeams(), ticker(COMING_UP_REFRESH_MS), epg.updatedAt()) { lib, keywords, teams, _, _ ->
+            Triple(lib, keywords, teams)
+        }
+            // A newer list of keywords cancels the lookup under way: that must not count as "nothing found",
+            // or the row would blink out (taking focus with it) whenever a setting is saved.
+            .mapLatest { (lib, keywords, teams) ->
+                // Teams by their fixtures only: following England finds its matches, not every "England".
+                val hits = try { repo.comingUp(keywords, teams = teams.isNotEmpty()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { JbosLog.w(TAG, "Coming up: the guide search failed", e); null }
+                // A search that failed keeps the list there was, rather than emptying the row.
+                lib to (hits ?: lastComingUp?.takeIf { it.first == lib }?.second.orEmpty())
+            }
+            .onEach { lastComingUp = it }
+            // Only while Home is on screen: not searching the guide every few minutes under the player.
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /**
      * "Coming up for you": programmes in the next day matching the keywords the user follows and
      * the matches (by their fixtures) of the teams they follow in Sport, checked again every few minutes and whenever the guide is
      * re-imported.
      */
-    val comingUp: StateFlow<List<ProgrammeHit>> = combine(repo.follows(), repo.followedSportTeams(), ticker(COMING_UP_REFRESH_MS), epg.updatedAt()) { keywords, teams, _, _ ->
-        keywords to teams
+    // What the last search found, for this profile only, without what has ended since and with
+    // what has started since put first: coming back to Home never shows a stale list while a new
+    // search runs.
+    val comingUp: StateFlow<List<ProgrammeHit>> = combine(comingUpFound, repo.libraryKey(), ticker(CLOCK_MS)) { found, lib, _ ->
+        if (found == null || found.first != lib) emptyList() else ComingUp.order(found.second, System.currentTimeMillis())
     }
-        // A newer list of keywords cancels the lookup under way: that must not count as "nothing found",
-        // or the row would blink out (taking focus with it) whenever a setting is saved.
-        .mapLatest { (keywords, teams) ->
-            // Teams by their fixtures only: following England finds its matches, not every "England".
-            try { repo.comingUp(keywords, teams = teams.isNotEmpty()) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
-        }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** null while loading. */
     private val recentMoviesOrNull: StateFlow<List<Movie>?> = repo.recentMovies().stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -391,6 +409,8 @@ class HomeViewModel(
         /** Titles in the rotating banner. */
         const val HERO_SLIDES = 6
         const val COMING_UP_REFRESH_MS = 5 * 60 * 1000L
+        /** How often Coming up drops what has ended. */
+        const val CLOCK_MS = 60_000L
 
         private fun ticker(periodMs: Long): Flow<Unit> = flow {
             while (true) { emit(Unit); delay(periodMs) }

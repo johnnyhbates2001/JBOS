@@ -1,6 +1,7 @@
 package dev.jbos.tv.ui.home
 
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -81,6 +82,7 @@ import dev.jbos.tv.ui.components.PosterCard
 import dev.jbos.tv.ui.nav.PlayerRoute
 import dev.jbos.tv.ui.player.LivePreviewVideo
 import dev.jbos.tv.ui.player.PreviewWhenSettled
+import dev.jbos.tv.ui.player.rememberSleepStop
 import dev.jbos.tv.ui.player.rememberLivePreview
 import dev.jbos.tv.ui.shell.LocalBackdrop
 import dev.jbos.tv.ui.theme.JbosMotion
@@ -169,7 +171,7 @@ fun HomeScreen(
             runCatching { vm.streamUrl(lastChannel) }.getOrNull()
         } else null
     }
-    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = rememberSleepStop())
 
     // Every focusable item's key, row by row.
     fun rowKeys(slot: HomeSlot): List<String> = when (slot) {
@@ -684,17 +686,22 @@ private fun ChannelCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val programme = nowNext?.now
+    // The bar moves on while Home stays open (each minute).
+    val now by produceState(System.currentTimeMillis(), programme) {
+        while (true) { delay(60_000 - value % 60_000); value = System.currentTimeMillis() }
+    }
     ChannelTile(
         name = channel.name,
         logoUrl = channel.logoUrl,
         number = channel.number,
         nowTitle = when {
             notWorking -> "✕ Didn't play last time"
-            programme != null -> "${Format.time(programme.startMs)}  ${programme.title}"
+            // Just what's on: the bar shows how far in (a start time read like one still to come).
+            programme != null -> programme.title
             channel.epgChannelId.isNullOrBlank() -> "No guide information"
             else -> "Nothing listed now"
         },
-        nowProgress = programme?.progressAt(System.currentTimeMillis()),
+        nowProgress = programme?.progressAt(now),
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = if (notWorking) modifier.alpha(0.5f) else modifier,

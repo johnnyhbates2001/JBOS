@@ -45,6 +45,8 @@ class SectionSearchTest {
         compose.awaitFocusOn("Home")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN, 2)
         compose.awaitFocusOn("Movies")
+        // The categories must be there before Right can reach them (slow when the whole suite runs).
+        compose.awaitText("Action", 10_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("Action")
         // The grid must be there before Right can reach it.
@@ -82,6 +84,7 @@ class SectionSearchTest {
         compose.awaitFocusOn("Home")
         compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
         compose.awaitFocusOn("Live")
+        compose.awaitText("UK | News", 10_000)
         compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
         compose.awaitFocusOn("UK | News", 5_000)
         // Above Favourites, at the top of the list.

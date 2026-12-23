@@ -95,6 +95,7 @@ import dev.jbos.tv.ui.components.focusProgress
 import dev.jbos.tv.ui.components.jbosFocus
 import dev.jbos.tv.ui.player.LivePreviewVideo
 import dev.jbos.tv.ui.player.PreviewWhenSettled
+import dev.jbos.tv.ui.player.rememberSleepStop
 import dev.jbos.tv.ui.player.rememberLivePreview
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -173,7 +174,7 @@ fun GuideScreen(
     LaunchedEffect(previewChannel?.id, previewsOn) {
         previewUrl = if (previewChannel != null && previewsOn) runCatching { vm.streamUrl(previewChannel) }.getOrNull() else null
     }
-    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn)
+    PreviewWhenSettled(preview, previewUrl, enabled = previewsOn, stopOn = rememberSleepStop())
     val play: (Channel, String) -> Unit = { channel, categoryId ->
         // The preview already playing this channel goes full screen as it is (TODO 38);
         // any other preview stops first, freeing the provider connection.
@@ -209,7 +210,6 @@ fun GuideScreen(
             item(key = "search") {
                 ListItem(onClick = onSearch, modifier = Modifier.padding(bottom = 8.dp)) {
                     Icon(JbosIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
                     Text("Search", style = JbosType.BodyStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -376,7 +376,7 @@ fun GuideScreen(
                                             Key.DirectionRight -> { vm.moveRight(programmes, archive); true }
                                             Key.DirectionLeft -> vm.moveLeft(programmes, archive)
                                             // Page the guide 2 hours at a time; Play/Pause comes back to now.
-                                            Key.MediaFastForward -> { vm.pageAhead(); true }
+                                            Key.MediaFastForward -> { vm.pageAhead(archive); true }
                                             Key.MediaRewind -> { vm.pageBack(archive); true }
                                             Key.MediaPlayPause, Key.MediaPlay -> { vm.resetToNow(); true }
                                             else -> false

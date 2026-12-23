@@ -137,10 +137,12 @@ fun PlayerScreen(
             trakt = traktRepository.takeIf { it.available },
             skipTimes = skipTimesLookup,
             subtitles = subtitles.takeIf { it.available },
+            sleepTimer = sleepTimer,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val canSwitchServer by vm.canSwitchServer.collectAsStateWithLifecycle()
+    val sleep by vm.sleep.collectAsStateWithLifecycle()
     val frameRate by vm.frameRate.collectAsStateWithLifecycle()
     val matchFrameRate by dev.jbos.tv.ui.common.LocalAppContainer.current.settingsStore.matchFrameRate.collectAsStateWithLifecycle(initialValue = false)
     MatchDisplayMode(frameRate, matchFrameRate)
@@ -157,6 +159,9 @@ fun PlayerScreen(
     /** Live only: the channel list over the picture (OK), and what it opened on. */
     var panelStart by remember { mutableStateOf<PlayerViewModel.PanelStart?>(null) }
     val panelVisible = panelStart != null
+    /** The channel list's categories column (Left); Back closes it before the list. */
+    var panelCategories by remember { mutableStateOf(false) }
+    LaunchedEffect(panelVisible) { if (!panelVisible) panelCategories = false }
     /** The audio & subtitles dialog, and which column gets focus when it opens. */
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
@@ -211,14 +216,13 @@ fun PlayerScreen(
 
     // Pause when the app goes to the background (Home button), resume when it returns.
     DisposableEffect(lifecycleOwner) {
-        var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause() }
-                Lifecycle.Event.ON_START -> if (wasPlaying) {
-                    if (state.isLive) vm.player.seekToDefaultPosition() // jump back to the live edge
-                    vm.player.play()
-                }
+                // (The sleep timer is turned off by the app's own ON_STOP, in JbosNavHost: this
+                // screen's also comes when it closes, and the timer carries on to the next one.)
+                // Retries and reconnects while out of sight wait for ON_START too (see onHidden).
+                Lifecycle.Event.ON_STOP -> vm.onHidden()
+                Lifecycle.Event.ON_START -> vm.onShown()
                 else -> Unit
             }
         }
@@ -247,6 +251,21 @@ fun PlayerScreen(
         exiting = true // stop the focus guard so the next screen can take focus
         onOpenDetails?.invoke()
     }
+    /** Leaves once, however often it is asked (Back pressed twice must not close two screens). */
+    fun exitOnce() {
+        if (exiting) return
+        exiting = true
+        onExit()
+    }
+    // The sleep timer ran out with nobody watching: leave, which saves the place and frees the connection.
+    LaunchedEffect(state.asleep) { if (state.asleep) exitOnce() }
+    // Played to the end with nothing next: back to where it was opened from.
+    LaunchedEffect(state.finished) { if (state.finished) exitOnce() }
+    // Intros and recaps skipped by themselves (Settings) say so.
+    LaunchedEffect(state.skipNotice) { state.skipNotice?.let { toast.show(it.text) } }
+    // "Still watching?" must hear the answer: a dialog would take the keys, so it closes.
+    val sleepWarning = sleep?.warningSecs != null
+    LaunchedEffect(sleepWarning) { if (sleepWarning) showTracks = null }
     // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
     BackHandler(onBack = ::handleBack)
 
@@ -271,10 +290,21 @@ fun PlayerScreen(
             .background(Color.Black)
             .onFocusChanged { playerHasFocus = it.hasFocus }
             .onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
+                if (it.type == KeyEventType.KeyDown) {
+                    lastInteraction = System.currentTimeMillis()
+                    vm.noteInteraction()
+                }
                 // Any key wakes the pause screen and does nothing else, except ▶, which also plays.
                 val code = it.nativeKeyEvent.keyCode
                 val play = code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY
+                // "Still watching?": any key answers yes, turning the sleep timer off, and does nothing else.
+                if (sleep?.warningSecs != null && it.type == KeyEventType.KeyDown) {
+                    vm.cancelSleepTimer()
+                    pauseScreen = false
+                    wakeKey = code
+                    toast.show(if (sleep?.reason != null) "Carrying on" else "Sleep timer off")
+                    return@onPreviewKeyEvent true
+                }
                 if (pauseScreen && it.type == KeyEventType.KeyDown) {
                     pauseScreen = false
                     if (!play) {
@@ -291,6 +321,7 @@ fun PlayerScreen(
                     if (it.type == KeyEventType.KeyUp) {
                         // Back while skipping or scanning cancels it, staying where playback was.
                         when {
+                            panelVisible && panelCategories -> panelCategories = false
                             panelVisible -> panelStart = null
                             infoVisible -> infoVisible = false
                             vm.isScrubbing -> vm.cancelScrub()
@@ -314,6 +345,15 @@ fun PlayerScreen(
                         if (state.isLive) { vm.zap(+1); true } else false
                     AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
                         if (state.isLive) { vm.zap(-1); true } else false
+                    // Remotes with ⏭ / ⏮: channels on live TV; the next episode in a series.
+                    AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> when {
+                        repeat -> true
+                        state.isLive -> { vm.zap(+1); true }
+                        state.nextEpisodeTitle != null -> { vm.playNextEpisode(); true }
+                        else -> false
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS ->
+                        if (state.isLive) { if (!repeat) vm.zap(-1); true } else false
                     // Up = next channel, as on most set-top boxes.
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> when {
                         state.isLive -> { vm.zap(+1); true }
@@ -379,7 +419,6 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    keepScreenOn = true
                     isFocusable = false
                     // PlayerView's internal views must never take focus from Compose.
                     descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -390,6 +429,8 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                // Awake while playing (or about to); paused or stuck on an error, the TV's screensaver may come.
+                view.keepScreenOn = state.playWhenReady && !state.ended && state.error == null
                 view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size))
                 view.resizeMode = when (state.pictureMode) {
                     PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -448,6 +489,8 @@ fun PlayerScreen(
                     panelStart = null
                     vm.tuneFromPanel(categoryId, channels, index)
                 },
+                showCategories = panelCategories,
+                onShowCategories = { panelCategories = it },
                 modifier = Modifier.align(Alignment.CenterStart),
             )
         }
@@ -534,6 +577,22 @@ fun PlayerScreen(
                 },
                 detailsLabel = detailsLabel,
                 onDetails = ::openDetails,
+                sleep = sleep,
+                onSleep = {
+                    lastInteraction = System.currentTimeMillis()
+                    val set = vm.cycleSleepTimer()
+                    toast.show(
+                        when {
+                            set == null -> "Sleep timer off"
+                            set.atEnd -> "Sleep timer: playback stops at the end of this " + when (route.kind) {
+                                dev.jbos.tv.ui.nav.PlayerKind.EPISODE -> "episode"
+                                dev.jbos.tv.ui.nav.PlayerKind.MOVIE -> "film"
+                                else -> "programme"
+                            }
+                            else -> "Sleep timer: playback stops in ${set.minutes} min"
+                        },
+                    )
+                },
             )
         }
 
@@ -544,6 +603,10 @@ fun PlayerScreen(
                 Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (state.isLive && state.channel != null) {
                         Text(state.channel!!.name, style = JbosType.BodyStrong, color = JbosPalette.Secondary)
+                        Spacer(Modifier.height(8.dp))
+                    } else if (!state.isLive && state.title.isNotBlank()) {
+                        // Which film or episode (after one played on by itself, it may not be the one chosen).
+                        Text(state.title, style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(8.dp))
                     }
                     Text(err.title, style = JbosType.Headline, color = JbosPalette.Error)
@@ -557,7 +620,9 @@ fun PlayerScreen(
                         JbosButton("Retry", onClick = vm::retry, icon = JbosIcons.Refresh, modifier = Modifier.focusRequester(retryFocus))
                         if (canSwitchServer) JbosButton("Try another server", onClick = vm::tryAnotherServer)
                         detailsLabel?.let { JbosButton(it, onClick = ::openDetails, icon = JbosIcons.Info) }
-                        JbosButton("Back", onClick = onExit)
+                        // An episode that won't play: carry on with the next one.
+                        if (state.nextEpisodeTitle != null && err != PlaybackErrors.OFFLINE) JbosButton("Next episode", onClick = { vm.playNextEpisode() }, icon = JbosIcons.SkipNext)
+                        JbosButton("Back", onClick = ::exitOnce)
                     }
                 }
                 }
@@ -570,9 +635,11 @@ fun PlayerScreen(
         PauseScreen(
             visible = pauseScreen && state.error == null,
             title = state.title,
-            timeLeft = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
-                ?.let { Format.timeLeft(vm.player.currentPosition, it) },
+            remainingMs = if (state.isLive) null else vm.player.duration.takeIf { it != C.TIME_UNSET && it > 0 }
+                ?.let { (it - vm.player.currentPosition).coerceAtLeast(0) },
         )
+        // The sleep timer's last minute: over everything, until a key answers or time's up.
+        sleep?.let { s -> s.warningSecs?.let { StillWatchingCard(it, s.reason) } }
         ToastHost(toast)
     }
 
@@ -616,6 +683,30 @@ fun PlayerScreen(
             },
             onDismiss = { showTracks = null },
         )
+    }
+}
+
+/** The sleep timer's last minute: any key keeps watching; at 0 playback stops and the player closes. */
+@Composable
+internal fun StillWatchingCard(secondsLeft: Int, reason: String? = null) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.widthIn(max = 560.dp), strong = true) {
+            Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Still watching?", style = JbosType.Headline, color = JbosPalette.Text)
+                Spacer(Modifier.height(12.dp))
+                reason?.let {
+                    Text(it, style = JbosType.Body, color = JbosPalette.Text)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    if (reason != null) "Stopping in $secondsLeft s" else "Sleep timer: stopping in $secondsLeft s",
+                    style = JbosType.BodyStrong,
+                    color = JbosPalette.Accent,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Press any button to keep watching.", style = JbosType.Body, color = JbosPalette.Secondary)
+            }
+        }
     }
 }
 
@@ -698,9 +789,9 @@ const val PANEL_TIMEOUT_MS = 15_000L
 /** How long paused before the pause screen shows. */
 const val PAUSE_SCREEN_AFTER_MS = 5 * 60_000L
 
-/** After a while paused: the picture dims slowly behind the title, the time left and the clock. */
+/** After a while paused: the picture dims slowly behind the title, the time left (and when it would end if you carried on now) and the clock. */
 @Composable
-internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
+internal fun PauseScreen(visible: Boolean, title: String, remainingMs: Long?) {
     AnimatedVisibility(visible = visible, enter = fadeIn(tween(1500)), exit = fadeOut(tween(200))) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(10_000) } }
@@ -714,7 +805,7 @@ internal fun PauseScreen(visible: Boolean, title: String, timeLeft: String?) {
             Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 64.dp, vertical = 56.dp)) {
                 Text("Paused", style = JbosType.BodyStrong, color = JbosPalette.Secondary)
                 Text(title, style = JbosType.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                timeLeft?.let { Text(it, style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
+                remainingMs?.let { Text(pauseTimeLeft(it, now), style = JbosType.BodyStrong, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 6.dp)) }
                 Text("Press ▶ to continue", style = JbosType.Body, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 20.dp))
             }
         }
@@ -829,7 +920,15 @@ private fun Controls(
     /** "Film details" or "Series page", or null when there is no page to open. */
     detailsLabel: String? = null,
     onDetails: () -> Unit = {},
+    /** The sleep timer, when one is set; [onSleep] steps it on. */
+    sleep: SleepTimer.State? = null,
+    onSleep: () -> Unit = {},
 ) {
+    val sleepLabel = when {
+        sleep == null -> "Sleep: off"
+        sleep.atEnd -> "Sleep: at the end"
+        else -> "Sleep: ${sleep.minutesLeft(System.currentTimeMillis())} min"
+    }
     val pictureLabel = "⛶  ${state.pictureMode.label}"
     val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
@@ -865,7 +964,7 @@ private fun Controls(
                     icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
-                Text("Up / Down to change channel · OK for the channel list", style = JbosType.Body, color = JbosPalette.Secondary)
+                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
             } else {
                 JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
                 JbosIconButton(
@@ -880,12 +979,16 @@ private fun Controls(
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
+                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
                 detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
-                state.nextEpisodeTitle?.let { next ->
-                    JbosButton("Next episode ▸", onClick = player::playNextEpisode)
-                    Text(next, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                state.nextEpisodeTitle?.let { JbosButton("Next episode", onClick = { player.playNextEpisode() }, icon = JbosIcons.SkipNext) }
             }
+        }
+        // Under the buttons, not after them: text takes no focus, so the row never scrolls to it.
+        val hint = if (state.isLive) "Up / Down to change channel  ·  OK for the channel list"
+        else state.nextEpisodeTitle?.let { "Next: $it" }
+        hint?.let {
+            Text(it, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -984,8 +1087,8 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
 
 enum class TrackSection { AUDIO, SUBTITLES }
 
-/** Subtitle text height as a fraction of the video height. */
 /** Readable from the sofa: white text with a black outline, whatever the file says. */
+@OptIn(UnstableApi::class)
 private fun styleSubtitles(view: SubtitleView) {
     view.setStyle(
         CaptionStyleCompat(
@@ -1233,7 +1336,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
             ) {
                 Text("▶", style = JbosType.BodyStrong, color = JbosPalette.Text)
             }
-            Box(
+            if (nextUp.autoplay) Box(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
@@ -1246,7 +1349,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                if (nextUp.secondsLeft > 0) "NEXT EPISODE IN ${nextUp.secondsLeft}" else "NEXT EPISODE",
+                if (nextUp.autoplay && nextUp.secondsLeft > 0) "NEXT EPISODE IN ${nextUp.secondsLeft}" else "NEXT EPISODE",
                 style = JbosType.Meta.copy(letterSpacing = 0.12.em),
                 color = JbosPalette.Accent,
             )
@@ -1259,11 +1362,11 @@ internal fun NextUpCard(nextUp: NextUpUi) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 KeyHint(
-                    if (nextUp.secondsLeft > 0) "Play now" else "Starting…",
+                    if (!nextUp.autoplay || nextUp.secondsLeft > 0) "Play now" else "Starting…",
                     key = "OK",
                     filled = true,
                 )
-                KeyHint("Keep watching", key = "Back", filled = false)
+                KeyHint(if (!nextUp.autoplay && nextUp.secondsLeft == 0L) "Close" else "Keep watching", key = "Back", filled = false)
             }
         }
     }
@@ -1285,3 +1388,7 @@ private fun KeyHint(label: String, key: String, filled: Boolean) {
         Text(key, style = JbosType.Meta, color = color.copy(alpha = 0.55f), maxLines = 1)
     }
 }
+
+/** "47 min left  ·  ends at 23:42": what's left, and when it would end if it carried on [now]. */
+internal fun pauseTimeLeft(remainingMs: Long, now: Long): String =
+    Format.timeLeft(0, remainingMs) + "  ·  ends at " + Format.time(now + remainingMs)

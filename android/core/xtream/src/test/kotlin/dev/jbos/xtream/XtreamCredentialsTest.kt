@@ -51,4 +51,14 @@ class XtreamCredentialsTest {
         val urls = StreamUrlBuilder(XtreamCredentials.create("https://example.test/iptv", "u", "p"))
         assertEquals("https://example.test/iptv/live/u/p/5.ts", urls.live(5))
     }
+
+    @Test
+    fun `a playlist link gives the server and the login`() {
+        val f = XtreamCredentials::fromLink
+        assertEquals(Triple("http://example.test:8080", "alice", "s3cret"), f("http://example.test:8080/get.php?username=alice&password=s3cret&type=m3u_plus&output=ts"))
+        assertEquals(Triple("http://example.test", "alice", "s3cret"), f("example.test/player_api.php?username=alice&password=s3cret"))
+        // Without both, it's just a server address.
+        assertNull(f("http://example.test:8080"))
+        assertNull(f("http://example.test:8080/get.php?username=alice"))
+    }
 }

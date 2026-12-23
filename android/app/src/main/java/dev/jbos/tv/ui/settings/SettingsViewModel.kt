@@ -51,15 +51,15 @@ class SettingsViewModel(
 
     fun renameList(list: ChannelList, name: String) {
         if (name.isBlank()) return
-        viewModelScope.launch { library?.renameChannelList(list.id, name) }
+        save { library?.renameChannelList(list.id, name) }
     }
 
     fun deleteList(list: ChannelList) {
-        viewModelScope.launch { library?.deleteChannelList(list.id) }
+        save { library?.deleteChannelList(list.id) }
     }
 
     fun moveList(list: ChannelList, delta: Int) {
-        viewModelScope.launch { library?.moveChannelList(list.id, delta) }
+        save { library?.moveChannelList(list.id, delta) }
     }
 
     /** Home's rows for Settings → Home page, with pinned categories named. */
@@ -79,23 +79,23 @@ class SettingsViewModel(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     fun moveHomeRow(key: String, delta: Int) {
-        viewModelScope.launch { catalog.updateHomeLayout { it.move(key, delta) } }
+        save { catalog.updateHomeLayout { it.move(key, delta) } }
     }
 
     fun setHomeRowVisible(key: String, visible: Boolean) {
-        viewModelScope.launch { catalog.updateHomeLayout { it.setVisible(key, visible) } }
+        save { catalog.updateHomeLayout { it.setVisible(key, visible) } }
     }
 
     fun unpinHomeRow(key: String) {
         val slot = HomeSlot.parse(key) as? HomeSlot.Pinned ?: return
-        viewModelScope.launch { catalog.updateHomeLayout { it.unpin(slot.type, slot.categoryId) } }
+        save { catalog.updateHomeLayout { it.unpin(slot.type, slot.categoryId) } }
     }
 
     /** Whether programmes matching what you follow pop up as they start. */
     val remindFollows: StateFlow<Boolean> = settings.remindFollows.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun setRemindFollows(on: Boolean) {
-        viewModelScope.launch { settings.setRemindFollows(on) }
+        save { settings.setRemindFollows(on) }
     }
 
     /** The reminders set and still to come, soonest first. */
@@ -110,20 +110,28 @@ class SettingsViewModel(
 
     fun setFollowing(keyword: String, follow: Boolean) {
         if (keyword.isBlank()) return
-        viewModelScope.launch { catalog.setFollowing(keyword, follow) }
+        save { catalog.setFollowing(keyword, follow) }
     }
 
     val navigationSounds: StateFlow<Boolean> = settings.navigationSounds.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val autoplayNext: StateFlow<Boolean> = settings.autoplayNext.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val autoSkipIntros: StateFlow<Boolean> = settings.autoSkipIntros.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setAutoSkipIntros(enabled: Boolean) {
+        save { settings.setAutoSkipIntros(enabled) }
+    }
+    fun setAutoplayNext(enabled: Boolean) {
+        save { settings.setAutoplayNext(enabled) }
+    }
 
     fun setNavigationSounds(enabled: Boolean) {
-        viewModelScope.launch { settings.setNavigationSounds(enabled) }
+        save { settings.setNavigationSounds(enabled) }
     }
 
     val nightlySync: StateFlow<Boolean> = settings.nightlySync.stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val lastBackgroundSync: StateFlow<BackgroundSyncRun?> = settings.lastBackgroundSync.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setNightlySync(enabled: Boolean) {
-        viewModelScope.launch {
+        save {
             settings.setNightlySync(enabled)
             runCatching { applyNightlySync(enabled) }
         }
@@ -139,7 +147,7 @@ class SettingsViewModel(
     val matchFrameRate: StateFlow<Boolean> = settings.matchFrameRate.stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun setMatchFrameRate(enabled: Boolean) {
-        viewModelScope.launch { settings.setMatchFrameRate(enabled) }
+        save { settings.setMatchFrameRate(enabled) }
     }
 
     val lastSync: StateFlow<Long?> = accounts.credentials
@@ -188,19 +196,19 @@ class SettingsViewModel(
     }
 
     fun useServer(url: String) {
-        viewModelScope.launch {
+        save {
             accounts.useServer(url)
             refreshStatus()
         }
     }
 
     fun removeServer(url: String) {
-        viewModelScope.launch { accounts.removeServer(url) }
+        save { accounts.removeServer(url) }
     }
 
     fun testServers() {
         _serverMessage.value = "Testing…"
-        viewModelScope.launch {
+        save(onError = { _serverMessage.value = "Couldn't test them: " + Format.error(it) }) {
             _serverTimes.value = accounts.timeServers()
             _serverMessage.value = null
         }
@@ -210,35 +218,35 @@ class SettingsViewModel(
     val stripPrefixes: StateFlow<Boolean> = catalog.stripPrefixes().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setStripPrefixes(enabled: Boolean) {
-        viewModelScope.launch { catalog.setStripPrefixes(enabled) }
+        save { catalog.setStripPrefixes(enabled) }
     }
 
     /** Copies of categories in other formats (HEVC, SD) that are hidden. */
     val hiddenFormats: StateFlow<Set<CategoryFormat>> = catalog.hiddenFormats().stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     fun setFormatHidden(format: CategoryFormat, hidden: Boolean) {
-        viewModelScope.launch { catalog.setFormatHidden(format, hidden) }
+        save { catalog.setFormatHidden(format, hidden) }
     }
 
     /** Whether heading rows such as "##### NEWS #####" are left out of lists. */
     val hideSeparators: StateFlow<Boolean> = catalog.hideSeparators().stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     fun setHideSeparators(hide: Boolean) {
-        viewModelScope.launch { catalog.setHideSeparators(hide) }
+        save { catalog.setHideSeparators(hide) }
     }
 
     /** Hide live channels that failed to play recently, instead of greying them out. */
     val hideDeadChannels: StateFlow<Boolean> = catalog.hideDeadChannels().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setHideDeadChannels(hide: Boolean) {
-        viewModelScope.launch { catalog.setHideDeadChannels(hide) }
+        save { catalog.setHideDeadChannels(hide) }
     }
 
     /** Browse by the provider's own categories instead of JBOS's genres. */
     val providerCategories: StateFlow<Boolean> = catalog.useProviderCategories().stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setProviderCategories(on: Boolean) {
-        viewModelScope.launch { catalog.setUseProviderCategories(on) }
+        save { catalog.setUseProviderCategories(on) }
     }
 
     val guideState: StateFlow<GuideState> = epg.state
@@ -247,17 +255,31 @@ class SettingsViewModel(
     fun updateGuide() = epg.refresh()
 
     fun setLiveFormat(format: LiveFormat) {
-        viewModelScope.launch { settings.setLiveFormat(format) }
+        save { settings.setLiveFormat(format) }
     }
 
     fun setLivePreviews(enabled: Boolean) {
-        viewModelScope.launch { settings.setLivePreviews(enabled) }
+        save { settings.setLivePreviews(enabled) }
     }
 
     fun signOut(onDone: () -> Unit) {
-        viewModelScope.launch {
+        save {
             accounts.signOut()
             onDone()
+        }
+    }
+
+    /** A setting saved from a key press: a failure (a full disk, say) is logged, not thrown, which would crash the app. */
+    private fun save(onError: (Exception) -> Unit = {}, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dev.jbos.data.log.JbosLog.w("Settings", "Couldn't save a setting", e)
+                onError(e)
+            }
         }
     }
 }

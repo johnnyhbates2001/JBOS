@@ -18,6 +18,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -37,6 +39,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.editableText
 import androidx.compose.ui.semantics.insertTextAtCursor
 import androidx.compose.ui.semantics.isEditable
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setText
 import androidx.compose.ui.text.AnnotatedString
@@ -135,15 +138,22 @@ fun JbosInputField(
     val keyboard = LocalKeyboard.current
     val field = remember { FocusRequester() }
     val editing = keyboard?.request?.field == field
+    // The keys call whatever the field has now, not what it had when OK was pressed.
+    val currentOnChange by rememberUpdatedState(onValueChange)
+    val currentOnDone by rememberUpdatedState(onDone)
+    // The field gone (the screen changed): its keyboard goes with it.
+    DisposableEffect(keyboard, field) { onDispose { if (keyboard?.request?.field == field) keyboard.close() } }
     LightSurface(
         onClick = {
-            keyboard?.open(KeyboardRequest(label, value, isPassword, kind, doneLabel, onValueChange, onDone, field))
+            keyboard?.open(KeyboardRequest(label, value, isPassword, kind, doneLabel, { currentOnChange(it) }, onDone?.let { { currentOnDone?.invoke() } }, field))
         },
         modifier = modifier
             .focusRequester(field)
             // For tests and accessibility: the box can be typed into like a text field.
             .semantics {
-                editableText = AnnotatedString(value)
+                // A password is read out as dots, not given to accessibility services as it is.
+                editableText = AnnotatedString(if (isPassword) "•".repeat(value.length) else value)
+                if (isPassword) password()
                 isEditable = true
                 setText { onValueChange(it.text); true }
                 insertTextAtCursor { onValueChange(value + it.text); true }
@@ -248,7 +258,7 @@ private fun BoxScope.KeyboardOverlay(request: KeyboardRequest, state: KeyboardSt
                 (if (request.isPassword) "•".repeat(text.length) else text) + "▏",
                 style = JbosType.Headline,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.StartEllipsis, // the end, being typed, stays in sight
             )
         }
         val rows = if (symbols) symbolRows else letterRows(request.kind)
