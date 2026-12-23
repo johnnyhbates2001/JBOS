@@ -69,6 +69,22 @@ class FocusReturnTest {
         compose.awaitFocusOn("Action Movie 10")
     }
 
+    @Test fun backTwiceAtOnce_fromAFilm_leavesHomeShowing() {
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) { JbosTheme { JbosNavHost(container) } }
+        }
+        compose.awaitFocusOn("Play", 10_000) // Home's banner
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("Details")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.awaitText("Add to Watchlist", 10_000) // the film's page
+        // Two Backs in the same instant: the second must not pop Home too (an empty, black screen).
+        compose.press(KeyEvent.KEYCODE_BACK, times = 2, settleMs = 0)
+        compose.awaitText("Recently added movies", 5_000, substring = true)
+        compose.waitFor(1_000) { false }
+        compose.awaitText("Recently added movies", 1_000, substring = true)
+    }
+
     @Test fun settings_backFromTheCategoryManager_focusesItsButton() {
         startOnRail()
         pressUntil(KeyEvent.KEYCODE_DPAD_DOWN, "Settings")

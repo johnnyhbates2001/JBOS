@@ -130,7 +130,7 @@ private fun JbosNavGraph(container: AppContainer) {
             OnboardingScreen(
                 editing = route.editing,
                 onSaved = { nav.resetTo(SyncRoute) },
-                onCancel = if (route.editing) ({ nav.popBackStack() }) else null,
+                onCancel = if (route.editing) ({ nav.popFrom(entry) }) else null,
             )
         }
         composable<SyncRoute> {
@@ -164,7 +164,7 @@ private fun JbosNavGraph(container: AppContainer) {
                 onPlayChannel = { channel -> nav.navigate(PlayerRoute(PlayerKind.LIVE, channel.id, channel.categoryId, channel.name)) },
                 onOpenMovie = { movie -> nav.navigate(MovieDetailRoute(movie.id)) },
                 onOpenSeries = { series -> nav.navigate(SeriesDetailRoute(series.id)) },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
             )
         }
         composable<MovieDetailRoute> { entry ->
@@ -175,7 +175,7 @@ private fun JbosNavGraph(container: AppContainer) {
                         PlayerRoute(PlayerKind.MOVIE, movie.id, movie.categoryId, movie.name, movie.containerExtension, startPositionMs),
                     )
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
                 onOpenVersion = { id -> nav.navigate(MovieDetailRoute(id)) { popUpTo<MovieDetailRoute> { inclusive = true } } },
                 onOpenMovie = { id -> nav.navigate(MovieDetailRoute(id)) },
             )
@@ -198,7 +198,7 @@ private fun JbosNavGraph(container: AppContainer) {
                         ),
                     )
                 },
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
                 onOpenVersion = { id -> nav.navigate(SeriesDetailRoute(id)) { popUpTo<SeriesDetailRoute> { inclusive = true } } },
                 onOpenSeries = { id -> nav.navigate(SeriesDetailRoute(id)) },
             )
@@ -206,7 +206,7 @@ private fun JbosNavGraph(container: AppContainer) {
         composable<CategoryManagerRoute> { entry ->
             CategoryManagerScreen(
                 type = ContentType.valueOf(entry.toRoute<CategoryManagerRoute>().type),
-                onBack = { nav.popBackStack() },
+                onBack = { nav.popFrom(entry) },
             )
         }
         composable<PlayerRoute> { entry ->
@@ -220,7 +220,7 @@ private fun JbosNavGraph(container: AppContainer) {
             }
             PlayerScreen(
                 route = route,
-                onExit = { nav.popBackStack() },
+                onExit = { nav.popFrom(entry) },
                 onOpenDetails = details?.let { target ->
                     {
                         val previous = nav.previousBackStackEntry?.destination
@@ -253,4 +253,13 @@ private fun NavHostController.resetTo(route: Any) {
         popUpTo(graph.id) { inclusive = true }
         launchSingleTop = true
     }
+}
+
+/**
+ * Back from [entry]'s screen: pops only while that screen is the top one. A second quick Back (or
+ * a button pressed twice) while it fades out must not also pop the screen under it, nor empty the
+ * stack from Home.
+ */
+private fun NavHostController.popFrom(entry: androidx.navigation.NavBackStackEntry) {
+    if (currentBackStackEntry?.id == entry.id) popBackStack()
 }
