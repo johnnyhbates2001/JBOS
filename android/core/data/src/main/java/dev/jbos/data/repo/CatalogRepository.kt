@@ -44,6 +44,7 @@ import dev.jbos.domain.rules.TitleDedupe
 import dev.jbos.domain.rules.TitleNormalizer
 import dev.jbos.domain.rules.applyItemRules
 import dev.jbos.domain.rules.showingOnly
+import dev.jbos.domain.rules.isGroupHidden
 import dev.jbos.domain.rules.withGroupToggled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -932,6 +933,10 @@ class CatalogRepository(
     /** Hides a shown group or shows a hidden one (see [CatalogRules.withGroupToggled]). */
     suspend fun toggleGroup(type: ContentType, group: String) =
         settings.updateGroups(accounts.currentCredentials().accountId, type) { it.withGroupToggled(group) }
+
+    /** Hides [group], or shows it again; nothing changes if it already is. */
+    suspend fun setGroupHidden(type: ContentType, group: String, hidden: Boolean) =
+        settings.updateGroups(accounts.currentCredentials().accountId, type) { if (it.isGroupHidden(group) == hidden) it else it.withGroupToggled(group) }
 
     /** Shows only [group] among countries; themes and untagged categories stay. */
     suspend fun showOnlyGroup(type: ContentType, group: String) =

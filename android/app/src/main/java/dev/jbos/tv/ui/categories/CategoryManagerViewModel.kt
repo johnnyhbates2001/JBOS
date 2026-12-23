@@ -12,6 +12,9 @@ import dev.jbos.domain.rules.CategoryFormats
 import dev.jbos.domain.rules.CategoryGroups
 import dev.jbos.domain.rules.NameCleaner
 import dev.jbos.domain.rules.isGroupHidden
+import dev.jbos.data.log.JbosLog
+import dev.jbos.domain.rules.AdultContent
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +33,13 @@ data class GroupUi(
     val hiddenCount: Int,
     /** The whole group is hidden (including categories the provider adds later). */
     val groupHidden: Boolean,
-)
+) {
+    /** Every category in it is hidden (for untagged ones, which can't be hidden as a group). */
+    val isHidden: Boolean get() = if (key.isEmpty()) hiddenCount == total else groupHidden
+
+    /** A country, which can be shown on its own; not a theme like "4K". */
+    val isCountry: Boolean get() = key.isNotEmpty() && CategoryGroups.isCountry(key)
+}
 
 data class CategoryUi(
     val category: Category,
@@ -66,42 +75,72 @@ class CategoryManagerViewModel(
     /** The group whose categories are listed on the right. */
     val selectedGroup = MutableStateFlow<String?>(null)
 
-    fun toggleGroup(group: GroupUi) {
-        viewModelScope.launch {
+    // What was pressed but isn't saved yet, so a quick second press undoes the first (and its
+    // toast says so) rather than repeating it. Dropped once the saved rules agree.
+    private val pendingGroups = ConcurrentHashMap<String, Boolean>()
+    private val pendingHidden = ConcurrentHashMap<String, Boolean>()
+    private val pendingPinned = ConcurrentHashMap<String, Boolean>()
+
+    /** Hides the group, or shows it again. Returns whether it is now hidden. */
+    fun toggleGroup(group: GroupUi): Boolean {
+        val hide = !(pendingGroups[group.key] ?: group.isHidden)
+        pendingGroups[group.key] = hide
+        save(pendingGroups, group.key) {
             if (group.key.isNotEmpty()) {
-                repo.toggleGroup(type, group.key)
+                repo.setGroupHidden(type, group.key, hide)
             } else {
                 // Untagged categories can't be hidden as a group: hide or show each one.
                 val items = state.value?.categoriesByGroup?.get("").orEmpty()
-                val hide = items.any { !it.hidden }
                 repo.setCategoriesHidden(type, items.map { it.category.id }, hide)
             }
         }
+        return hide
     }
 
-    /** Hides every other country. Untagged categories can't be a "show only" target. */
-    fun showOnly(group: GroupUi) {
-        if (group.key.isEmpty()) return
-        viewModelScope.launch { repo.showOnlyGroup(type, group.key) }
+    /** Hides every other country. Only a country can be shown on its own (not "4K", say). */
+    fun showOnly(group: GroupUi): Boolean {
+        if (!group.isCountry) return false
+        viewModelScope.launch { runCatching { repo.showOnlyGroup(type, group.key) }.onFailure { JbosLog.w(TAG, "Couldn't save show-only", it) } }
+        return true
     }
 
-    fun toggleCategory(item: CategoryUi) {
-        viewModelScope.launch { repo.setCategoryHidden(type, item.category.id, !item.hidden) }
+    /** Hides the category, or shows it again. Returns whether it is now hidden. */
+    fun toggleCategory(item: CategoryUi): Boolean {
+        val id = item.category.id
+        val hide = !(pendingHidden[id] ?: item.hidden)
+        pendingHidden[id] = hide
+        save(pendingHidden, id) { repo.setCategoryHidden(type, id, hide) }
+        return hide
     }
 
     /** Pins the category to the top of the list, or unpins it. Returns whether it is now pinned. */
     fun togglePin(item: CategoryUi): Boolean {
-        val pin = !item.pinned
-        viewModelScope.launch { repo.setPinned(type, item.category.id, pin) }
+        val id = item.category.id
+        val pin = !(pendingPinned[id] ?: item.pinned)
+        pendingPinned[id] = pin
+        save(pendingPinned, id) { repo.setPinned(type, id, pin) }
         return pin
     }
 
     fun showAll() {
-        viewModelScope.launch { repo.showAllCategories(type) }
+        pendingGroups.clear(); pendingHidden.clear()
+        viewModelScope.launch { runCatching { repo.showAllCategories(type) }.onFailure { JbosLog.w(TAG, "Couldn't show all", it) } }
+    }
+
+    private fun save(pending: MutableMap<String, Boolean>, key: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { block() }.onFailure {
+                pending.remove(key)
+                JbosLog.w(TAG, "Couldn't save a category change", it)
+            }
+        }
     }
 
     private fun buildState(categories: List<Category>, rules: CatalogRules): ManagerState {
-        val items = categories.map { cat ->
+        val items = categories
+            // Adult categories are always hidden, and aren't listed here at all.
+            .filterNot { AdultContent.isAdultCategory(it.rawName) }
+            .map { cat ->
             val byGroup = CategoryGroups.groupOf(cat.rawName)?.let { rules.isGroupHidden(it) } == true
             CategoryUi(
                 category = cat,
@@ -129,6 +168,11 @@ class CategoryManagerViewModel(
                 groupHidden = key.isNotEmpty() && rules.isGroupHidden(key),
             )
         }
+        // Presses the saved rules now agree with are done.
+        val itemById = items.associateBy { it.category.id }
+        pendingHidden.entries.removeIf { (id, hide) -> itemById[id]?.hidden ?: hide == hide }
+        pendingPinned.entries.removeIf { (id, pin) -> itemById[id]?.pinned ?: pin == pin }
+        pendingGroups.entries.removeIf { (key, hide) -> groups.firstOrNull { it.key == key }?.isHidden ?: hide == hide }
         return ManagerState(
             groups = groups,
             categoriesByGroup = byGroup,
@@ -136,5 +180,9 @@ class CategoryManagerViewModel(
             totalCount = items.size,
             onlyGroups = rules.onlyGroups,
         )
+    }
+
+    private companion object {
+        const val TAG = "Categories"
     }
 }
