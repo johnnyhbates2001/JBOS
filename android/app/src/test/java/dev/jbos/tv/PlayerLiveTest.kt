@@ -116,6 +116,8 @@ class PlayerLiveTest {
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
         compose.awaitFocusOn("Sleep: 30 min")
         compose.awaitText("Sleep timer: playback stops in 30 min")
+        // The app's timer, not this player's: it carries on to the next channel opened from the guide.
+        check(container.sleepTimer.state.value?.minutes == 30)
         compose.press(KeyEvent.KEYCODE_DPAD_CENTER, times = 4) // 60, 90, 120, off
         compose.awaitFocusOn("Sleep: off")
         compose.awaitText("Sleep timer off")

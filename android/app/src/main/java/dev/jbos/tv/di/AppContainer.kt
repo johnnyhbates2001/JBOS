@@ -193,6 +193,8 @@ class AppContainer(
     val libraryRepository: LibraryRepository by lazy { LibraryRepository(database, accountRepository, profileRepository) }
     /** A guide preview on its way to the full-screen player (TODO 38). */
     val previewHandoff = dev.jbos.tv.ui.player.PreviewHandoff()
+    /** The sleep timer: one for the app, so it carries on from one player screen to the next. */
+    val sleepTimer = dev.jbos.tv.ui.player.SleepTimer(appScope)
     val syncManager: SyncManager by lazy {
         SyncManager(database, accountRepository, settingsStore, appScope, onFinished = {
             epgRepository.refresh()

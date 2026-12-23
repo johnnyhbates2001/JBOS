@@ -137,6 +137,7 @@ fun PlayerScreen(
             trakt = traktRepository.takeIf { it.available },
             skipTimes = skipTimesLookup,
             subtitles = subtitles.takeIf { it.available },
+            sleepTimer = sleepTimer,
         )
     }
     val state by vm.state.collectAsStateWithLifecycle()

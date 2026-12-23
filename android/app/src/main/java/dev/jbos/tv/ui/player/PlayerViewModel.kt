@@ -214,6 +214,8 @@ class PlayerViewModel(
     private val skipTimes: (suspend (String, Int?, Int, Int) -> EpisodeTimes?)? = null,
     /** Films and episodes: subtitles from OpenSubtitles when the stream has none; null in tests and without a key. */
     private val subtitles: SubtitleRepository? = null,
+    /** The app's sleep timer (it outlives this player); tests get their own. */
+    private val sleepTimer: SleepTimer = SleepTimer(appScope),
 ) : ViewModel() {
 
     /** For the subtitle file hash: two small range reads of the stream. */
@@ -616,10 +618,14 @@ class PlayerViewModel(
 
     // ---------- Sleep timer ----------
 
-    private val sleepTimer = SleepTimer(viewModelScope) {
-        JbosLog.i(TAG, "Sleep timer: time's up, stopping")
-        player.pause()
-        _state.update { it.copy(asleep = true) }
+    init {
+        viewModelScope.launch {
+            sleepTimer.timeUp.collect {
+                JbosLog.i(TAG, "Sleep timer: time's up, stopping")
+                player.pause()
+                _state.update { it.copy(asleep = true) }
+            }
+        }
     }
     /** The sleep timer, while one is set. */
     val sleep: StateFlow<SleepTimer.State?> = sleepTimer.state

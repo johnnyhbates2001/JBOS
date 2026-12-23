@@ -3,22 +3,31 @@ package dev.jbos.tv.ui.player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * The player's sleep timer: after the chosen time, playback stops (freeing the account's
- * connection). For its last [WARNING_MS] it asks "Still watching?", counting down; any key then
- * keeps watching, which turns it off. [onTimeUp] runs once, when nobody answered.
+ * The sleep timer: after the chosen time, playback stops (freeing the account's connection).
+ * For its last [WARNING_MS] it asks "Still watching?", counting down; any key then keeps
+ * watching, which turns it off. When nobody answered, [timeUp] fires once (and [onTimeUp] runs).
+ * One for the app (AppContainer), so it carries on from one player screen to the next: back to
+ * the guide and on to another channel keeps the time set.
  */
 class SleepTimer(
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
-    private val onTimeUp: () -> Unit,
+    private val onTimeUp: () -> Unit = {},
 ) {
+    private val _timeUp = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Fires when the time ran out with nobody answering: whatever plays should stop. */
+    val timeUp: SharedFlow<Unit> = _timeUp.asSharedFlow()
+
     /**
      * Set for [minutes], ending at [endsAtMs]; [warningSecs] counts down the last minute.
      * [reason]: not a timer the user set, but [warnNow], saying why ("3 episodes have played in a
@@ -71,6 +80,7 @@ class SleepTimer(
             delay(1_000)
         }
         _state.value = null
+        _timeUp.tryEmit(Unit)
         onTimeUp()
     }
 
