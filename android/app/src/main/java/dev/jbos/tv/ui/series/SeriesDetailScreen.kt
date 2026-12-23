@@ -204,8 +204,11 @@ fun SeriesDetailScreen(
                         else -> (details?.plot ?: series.plot)?.let { ExpandablePlot(it, title, maxLines = 2, credits = credits) }
                     }
                 }
+                // Wider than the text above, but never past the screen's safe edge: the progress on the
+                // right gives way when the rating buttons are there too.
                 Row(
-                    Modifier.padding(top = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true),
+                    Modifier.padding(top = 12.dp).wrapContentWidth(Alignment.Start, unbounded = true)
+                        .widthIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - JbosSpacing.SafeHorizontal * 2)),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -242,10 +245,10 @@ fun SeriesDetailScreen(
                     // Where the user is in the show, beside the button that carries on.
                     val endsAt = target?.let { dev.jbos.tv.ui.movies.endsAt(it.episode.durationSecs, it.remainingMs, clock) }
                     if (target?.progress != null || endsAt != null) {
-                        Column(Modifier.width(150.dp).padding(start = 4.dp)) {
+                        Column(Modifier.weight(1f, fill = false).widthIn(max = 150.dp).padding(start = 4.dp)) {
                             target?.progress?.let { ProgressLine(it) }
-                            target?.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 4.dp)) }
-                            endsAt?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, modifier = Modifier.padding(top = 2.dp)) }
+                            target?.timeLeft?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+                            endsAt?.let { Text(it, style = JbosType.Meta, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
                         }
                     }
                 }

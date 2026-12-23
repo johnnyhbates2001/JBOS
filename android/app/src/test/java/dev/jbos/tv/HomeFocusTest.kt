@@ -290,5 +290,11 @@ class HomeFocusTest {
         compose.press(android.view.KeyEvent.KEYCODE_GUIDE)
         compose.awaitFocusOn("Live", 5_000)
         compose.awaitText("News 1", 5_000, substring = true)
+        // Pressed again while in the guide: the place is kept, not thrown back to the rail.
+        compose.press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("UK | News", 5_000)
+        compose.press(android.view.KeyEvent.KEYCODE_GUIDE)
+        compose.waitFor(500) { false }
+        compose.awaitFocusOn("UK | News")
     }
 }

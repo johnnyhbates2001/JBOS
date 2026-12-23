@@ -149,6 +149,13 @@ fun AppShell(
         Box(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
             val section = when (e.key) { Key.Search -> Section.SEARCH; Key.Guide -> Section.LIVE; else -> null }
             if (section != null && e.type == KeyEventType.KeyDown) {
+                // Already there and in it: keep the place (Search goes to its box).
+                if (vm.selected == section && contentHasFocus) {
+                    if (section == Section.SEARCH) contentEntry.tryFocus()
+                    return@onPreviewKeyEvent true
+                }
+                // Not putting focus back where it was in the section being left.
+                vm.onRestoreDone()
                 if (vm.selected != section) vm.backdropUrl = null
                 vm.selected = section
                 keyedTo = section to ((keyedTo?.second ?: 0) + 1)

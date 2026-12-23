@@ -239,14 +239,17 @@ private fun JbosNavGraph(container: AppContainer, onInPlayer: (Boolean) -> Unit 
                 onExit = { nav.popFrom(entry) },
                 onOpenDetails = details?.let { target ->
                     {
-                        val previous = nav.previousBackStackEntry?.destination
-                        val cameFromIt = when (target) {
-                            is MovieDetailRoute -> previous?.hasRoute<MovieDetailRoute>() == true
-                            is SeriesDetailRoute -> previous?.hasRoute<SeriesDetailRoute>() == true
-                            else -> false
+                        // Only from the player on top: a quick second press mustn't pop the page below too.
+                        if (nav.currentBackStackEntry?.id == entry.id) {
+                            val previous = nav.previousBackStackEntry?.destination
+                            val cameFromIt = when (target) {
+                                is MovieDetailRoute -> previous?.hasRoute<MovieDetailRoute>() == true
+                                is SeriesDetailRoute -> previous?.hasRoute<SeriesDetailRoute>() == true
+                                else -> false
+                            }
+                            if (cameFromIt) nav.popBackStack()
+                            else nav.navigate(target) { popUpTo<PlayerRoute> { inclusive = true } }
                         }
-                        if (cameFromIt) nav.popBackStack()
-                        else nav.navigate(target) { popUpTo<PlayerRoute> { inclusive = true } }
                     }
                 },
             )
