@@ -268,6 +268,7 @@ This setup fix is not counted as a cycle.
 - Cycle 5 TV step: Stick offline (asleep); not woken.
 - Cycle 6 TV step: Stick offline.
 - Cycle 7 TV step: owner watching.
+- Cycles 8 to 11 TV step: owner watching.
 
 ## Pending measurements
 
