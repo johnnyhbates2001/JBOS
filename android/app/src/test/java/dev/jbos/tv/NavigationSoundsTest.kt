@@ -25,7 +25,6 @@ import dev.jbos.tv.ui.shell.Section
 import dev.jbos.tv.ui.theme.JbosTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,11 +44,9 @@ class NavigationSoundsTest {
     private lateinit var container: AppContainer
 
     @Before fun setUp() { container = seededContainer() }
-    @After fun tearDown() {
-        // Only when a test turned them off; a time limit: this write once never finished, which hung the whole suite instead of failing.
-        runBlocking { withTimeout(10_000) { if (!container.settingsStore.navigationSounds.first()) container.settingsStore.setNavigationSounds(true) } }
-        compose.closeDatabase(container)
-    }
+    // Nothing to put back: each test has its own settings file (seededContainer), so turning the
+    // sounds off here can't reach another test. (Writing them back on sometimes hung on Windows.)
+    @After fun tearDown() { compose.closeDatabase(container) }
 
     @Test
     fun effects_forArrowsAndOk_onlyOnFirstPress() {
