@@ -160,15 +160,40 @@ fun LivePreviewVideo(state: LivePreviewState, modifier: Modifier = Modifier) {
     )
 }
 
-/** Plays [url] in [state] once it has stayed the same for [delayMs] (focus resting on a channel). */
+/**
+ * Plays [url] in [state] once it has stayed the same for [delayMs] (focus resting on a channel).
+ * The preview holds a provider connection, so it stops while the app isn't on screen (Home
+ * pressed, the screensaver) and after [maxMs] on the same channel: a muted picture left on all
+ * night would hold it, and the bandwidth, for nobody. Moving focus, or coming back, starts it again.
+ */
 @Composable
-fun PreviewWhenSettled(state: LivePreviewState, url: String?, enabled: Boolean, delayMs: Long = 800) {
-    LaunchedEffect(url, enabled) {
-        if (!enabled || url == null) {
+fun PreviewWhenSettled(state: LivePreviewState, url: String?, enabled: Boolean, delayMs: Long = 800, maxMs: Long = PREVIEW_MAX_MS) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var onScreen by remember { mutableStateOf(lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                // Stopped here, not by recomposing: nothing recomposes while the app is out of sight.
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { onScreen = false; state.stop() }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> onScreen = true
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(url, enabled, onScreen) {
+        if (!enabled || url == null || !onScreen) {
             state.stop()
             return@LaunchedEffect
         }
         kotlinx.coroutines.delay(delayMs)
         state.play(url)
+        kotlinx.coroutines.delay(maxMs)
+        dev.jbos.data.log.JbosLog.i("LivePreview", "Preview on for ${maxMs / 60_000} min with focus on the same channel: stopping it")
+        state.stop()
     }
 }
+
+/** How long a preview plays with focus resting on one channel before it stops. */
+const val PREVIEW_MAX_MS = 10 * 60_000L
