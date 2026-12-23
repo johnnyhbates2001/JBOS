@@ -51,6 +51,7 @@ This setup fix is not counted as a cycle.
 | 10 | Performance | Player | Time bar and skip bar drawn with drawBehind instead of a BoxWithConstraints of boxes (no subcomposition or relayout per tick) | 92d349d | 456/0 | 0 errors | Pending: owner watching |
 | 11 | UI polish | Settings (all choice pills) | The chosen option of a choice shows a tick, so On and Off no longer look alike unless focused | 25e8c6d | 456/0 | 0 errors | Pending: owner watching |
 | 12 | Bug | Reminders over live TV | The pop-up skips the channel on screen after zapping, not the one the player opened on | 8ac2818 | 460/0 | 0 errors | Pending: Stick asleep |
+| 13 | Performance | Reminder banner over video | Countdown bar drawn in the draw phase instead of resized by recomposition every frame | 518da70 | 461/0 | 0 errors | Pending: Stick asleep |
 
 ## Cycle details
 
@@ -263,6 +264,26 @@ This setup fix is not counted as a cycle.
 - **Rejected:** a shared "now watching" flow in `AppContainer` (global state for one reader); also marking a
   reminder used up when its channel is on screen (switching away within five minutes still deserves it).
 
+### 13. Reminder banner bar drawn, not resized (518da70)
+
+- **Review:** what runs over playing video (performance). The reminder banner shown over the player has a bar
+  that runs down for 15 s: `Box(Modifier.fillMaxWidth(left.value)...)`, reading the `Animatable` in composition.
+  So the whole banner (logo, three texts, Watch button) recomposed and was measured and laid out again on every
+  frame for 15 s, on top of video decoding.
+- **Change:** the bar is one `Spacer(fillMaxWidth().height(3.dp).drawBehind { drawRect(width * left.value) })`;
+  the animation is read only while drawing, so a frame is a redraw of one rectangle.
+- **Test:** new `ReminderBannerTest` pauses the test clock 7.5 s into the banner and saves
+  `71_reminder_banner_half`: bar at half width (545 to 1185 px of 545 to 1823), clipped by the panel's
+  rounded corner as before. (A screenshot through the dialog shows nothing: the helper draws the activity window
+  only, so `ReminderBanner` is now `internal` and drawn directly.) `ReminderTest` 13/13.
+- **Build:** `assembleDebug` OK; lint 0 errors; suite 461/0. The first suite run had one failure,
+  `FocusReturnTest.searchSection_backFromAResult_focusesThatResult`, a `FileNotFoundException` in Robolectric's
+  temp DataStore folder (Windows file race, nothing to do with this); the rerun was clean.
+- **TV:** pending (Stick asleep). The `perf.sh` journey doesn't show reminders, so the gain is by reasoning:
+  15 s x 60 frames of composition and layout removed.
+- **Rejected:** dropping the bar (it says how long until the banner goes, useful over a match); a `scaleX`
+  graphicsLayer (draws the same but needs a transform origin and a layer for a 3 dp line).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -277,6 +298,8 @@ This setup fix is not counted as a cycle.
 - A 1 s position poll in the player (cycle 10): the clock would skip seconds; the bar is cheap now.
 - An amber fill, or fixed tick space, for set choice pills (cycle 11): a tick alone is clearer and lighter.
 - A global "now watching" flow, or using up a reminder whose channel is on screen (cycle 12).
+- Dropping the reminder banner's countdown bar, or scaling it with a graphicsLayer (cycle 13).
+- A subtitle timing control (cycle 14 review): already there for downloaded subtitles (`moveSubtitles`).
 
 ## Blocked / skipped
 
@@ -289,6 +312,7 @@ This setup fix is not counted as a cycle.
 - Cycle 7 TV step: owner watching.
 - Cycles 8 to 11 TV step: owner watching.
 - Cycle 12 TV step: Stick offline (asleep).
+- Cycle 13 TV step: Stick offline (asleep).
 
 ## Pending measurements
 
