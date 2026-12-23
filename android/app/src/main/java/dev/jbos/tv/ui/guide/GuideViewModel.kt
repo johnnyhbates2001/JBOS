@@ -106,7 +106,12 @@ class GuideViewModel(
         if (add) {
             viewModelScope.launch { library.setFavorite(ContentType.LIVE, channel.id, true) }
         } else {
-            lastRemoval = viewModelScope.async { library.removeFavorite(ContentType.LIVE, channel.id) }
+            // A failed removal mustn't surface later, from Undo's await(), and crash the app.
+            lastRemoval = viewModelScope.async {
+                runCatching { library.removeFavorite(ContentType.LIVE, channel.id) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w("Guide", "Couldn't remove the favourite", it) }
+                    .getOrNull()
+            }
         }
         return add
     }
@@ -181,7 +186,14 @@ class GuideViewModel(
 
     /** Focus moved to a row: one without catch-up can't show the past, so the guide comes back to now. */
     fun onRowFocused(archiveFromMs: Long?) {
-        if (archiveFromMs == null && cursor < System.currentTimeMillis()) resetToNow()
+        when {
+            archiveFromMs == null -> if (cursor < System.currentTimeMillis()) resetToNow()
+            // A shorter archive than the row before: the guide comes forward to where this one's starts.
+            cursor < archiveFromMs -> {
+                cursor = archiveFromMs
+                windowStart.value = floorToSlot(archiveFromMs)
+            }
+        }
     }
 
     var lastFocusedChannelId by mutableStateOf<Long?>(null)
@@ -236,12 +248,14 @@ class GuideViewModel(
     }
 
     /** Fast-forward: the window jumps [PAGE_MS] ahead; the cursor goes to its start. */
-    fun pageAhead() {
+    fun pageAhead(archiveFromMs: Long? = null) {
         val now = System.currentTimeMillis()
         val last = floorToSlot(now) + MAX_AHEAD_MS - WINDOW_MS
-        val start = minOf(windowStart.value + PAGE_MS, maxOf(last, floorToSlot(now)))
+        // Never backwards: moving right can take the window past `last` already.
+        val start = maxOf(windowStart.value, minOf(windowStart.value + PAGE_MS, maxOf(last, floorToSlot(now))))
         windowStart.value = start
-        cursor = maxOf(start, now)
+        // A catch-up row paged back into its archive keeps the cursor in the window it now shows.
+        cursor = maxOf(start, archiveFromMs ?: now)
     }
 
     /** Rewind: the window jumps [PAGE_MS] back, but not before now. Returns false when already at now. */

@@ -179,7 +179,12 @@ class PosterBrowserViewModel(
         if (nowFavorite) {
             viewModelScope.launch { library.setFavorite(type, item.id, true) }
         } else {
-            lastRemoval = viewModelScope.async { library.removeFavorite(type, item.id) }
+            // A failed removal mustn't surface later, from Undo's await(), and crash the app.
+            lastRemoval = viewModelScope.async {
+                runCatching { library.removeFavorite(type, item.id) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w("Browser", "Couldn't remove the favourite", it) }
+                    .getOrNull()
+            }
         }
         return nowFavorite
     }

@@ -375,7 +375,7 @@ fun GuideScreen(
                                             Key.DirectionRight -> { vm.moveRight(programmes, archive); true }
                                             Key.DirectionLeft -> vm.moveLeft(programmes, archive)
                                             // Page the guide 2 hours at a time; Play/Pause comes back to now.
-                                            Key.MediaFastForward -> { vm.pageAhead(); true }
+                                            Key.MediaFastForward -> { vm.pageAhead(archive); true }
                                             Key.MediaRewind -> { vm.pageBack(archive); true }
                                             Key.MediaPlayPause, Key.MediaPlay -> { vm.resetToNow(); true }
                                             else -> false

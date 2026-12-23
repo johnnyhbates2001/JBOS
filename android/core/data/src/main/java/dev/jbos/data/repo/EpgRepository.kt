@@ -304,11 +304,11 @@ class EpgRepository(
 
     /** Now/next per guide id, refreshed every minute. Channels with no data are left out. */
     fun nowNext(epgIds: Collection<String>): Flow<Map<String, NowNext>> {
-        val ids = epgIds.distinct().take(SQL_CHUNK)
+        val ids = epgIds.distinct()
         if (ids.isEmpty()) return flowOf(emptyMap())
         return perAccount(emptyMap()) { accountId ->
             minuteTicker().flatMapLatest { now ->
-                db.epgDao().observeForChannels(accountId, ids, now, now + NOW_NEXT_AHEAD_MS).map { rows ->
+                observeForChannels(accountId, ids, now, now + NOW_NEXT_AHEAD_MS).map { rows ->
                     rows.groupBy { it.channelId }.mapValues { (_, list) -> NowNext.from(list.map { it.toDomain() }, now) }
                 }
             }
@@ -317,13 +317,23 @@ class EpgRepository(
 
     /** Programmes per guide id overlapping [fromMs, toMs), sorted by start time. */
     fun programmes(epgIds: Collection<String>, fromMs: Long, toMs: Long): Flow<Map<String, List<EpgProgramme>>> {
-        val ids = epgIds.distinct().take(SQL_CHUNK)
+        val ids = epgIds.distinct()
         if (ids.isEmpty()) return flowOf(emptyMap())
         return perAccount(emptyMap()) { accountId ->
-            db.epgDao().observeForChannels(accountId, ids, fromMs, toMs).map { rows ->
+            observeForChannels(accountId, ids, fromMs, toMs).map { rows ->
                 rows.groupBy({ it.channelId }, { it.toDomain() })
             }
         }.flowOn(Dispatchers.Default)
+    }
+
+    /**
+     * Programmes of [ids] overlapping [fromMs, toMs), however many: SQLite takes at most 999
+     * values in one query, so a big category is asked for in parts and put back together.
+     */
+    private fun observeForChannels(accountId: String, ids: List<String>, fromMs: Long, toMs: Long): Flow<List<EpgProgrammeEntity>> {
+        val dao = db.epgDao()
+        if (ids.size <= SQL_CHUNK) return dao.observeForChannels(accountId, ids, fromMs, toMs)
+        return combine(ids.chunked(SQL_CHUNK).map { dao.observeForChannels(accountId, it, fromMs, toMs) }) { parts -> parts.flatMap { it } }
     }
 
     /** Emits the current time now and then at the start of every minute. */
