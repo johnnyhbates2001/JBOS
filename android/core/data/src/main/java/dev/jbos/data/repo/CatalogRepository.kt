@@ -94,6 +94,9 @@ class CatalogRepository(
 
     private val library: Flow<Library?> = profiles?.library ?: accountId.map { id -> id?.let { Library(it, it) } }
 
+    /** The current profile's library id ([Library.id]); null with no account. */
+    fun libraryKey(): Flow<String?> = library.map { it?.id }.distinctUntilChanged()
+
     /** Like [perAccount], also giving the current profile's library id ([Library.id]) for its own rows. */
     private fun <T> perLibrary(empty: T, block: (String, String) -> Flow<T>): Flow<T> =
         library.distinctUntilChanged().flatMapLatest { l -> if (l == null) flowOf(empty) else block(l.accountId, l.id) }
