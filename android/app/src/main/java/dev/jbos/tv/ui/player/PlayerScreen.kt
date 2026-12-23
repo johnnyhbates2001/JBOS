@@ -604,6 +604,10 @@ fun PlayerScreen(
                     if (state.isLive && state.channel != null) {
                         Text(state.channel!!.name, style = JbosType.BodyStrong, color = JbosPalette.Secondary)
                         Spacer(Modifier.height(8.dp))
+                    } else if (!state.isLive && state.title.isNotBlank()) {
+                        // Which film or episode (after one played on by itself, it may not be the one chosen).
+                        Text(state.title, style = JbosType.BodyStrong, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(8.dp))
                     }
                     Text(err.title, style = JbosType.Headline, color = JbosPalette.Error)
                     Spacer(Modifier.height(12.dp))

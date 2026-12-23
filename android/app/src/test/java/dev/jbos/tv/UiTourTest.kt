@@ -161,9 +161,11 @@ class UiTourTest {
         }
         compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the fake host has no streams
         compose.awaitText("Next episode", 10_000)
+        compose.awaitText(first.code!!, 3_000, substring = true) // which episode it is
         compose.screenshot("tour_8_episode_error_next")
         compose.onNode(androidx.compose.ui.test.hasText("Next episode")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.awaitFocusOn("Retry", timeoutMs = 60_000) // the next one can't play either, but it was tried
+        compose.awaitText(details.nextAfter(first)!!.code!!, 5_000, substring = true)
         container.networkMonitor.forceForTest(null)
     }
 
