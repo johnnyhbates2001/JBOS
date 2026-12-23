@@ -123,7 +123,8 @@ fun MovieDetailScreen(
             dim = with(density) { scroll.value.toDp().value } / 400f,
         )
         val hasRows = extras.cast.isNotEmpty() || extras.moreMovies.isNotEmpty()
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        // Room below the focused card for its title and lines.
+        dev.jbos.tv.ui.components.EdgeMarginColumn(112.dp, scroll, Modifier.fillMaxSize()) {
             // The first screen: everything about the film, at the bottom left.
             Box(Modifier.fillMaxWidth().height(screenHeight - if (hasRows) 36.dp else 0.dp)) {
                 Column(

@@ -176,7 +176,8 @@ fun SeriesDetailScreen(
             posterUrl = series.posterUrl,
             dim = with(density) { scroll.value.toDp().value } / 400f,
         )
-        Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        // Room below the focused card for its title and lines.
+        dev.jbos.tv.ui.components.EdgeMarginColumn(112.dp, scroll, Modifier.fillMaxSize()) {
             // About the show.
             Column(
                 Modifier.padding(start = JbosSpacing.SafeHorizontal, top = 36.dp, end = JbosSpacing.SafeHorizontal).widthIn(max = 640.dp),

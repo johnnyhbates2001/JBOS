@@ -121,6 +121,10 @@ class UiTourTest {
         compose.awaitText("Season 2", 10_000, substring = true)
         settle(3_500)
         compose.screenshot("tour_4_series")
+        // Down to the episodes: the focused card shows whole.
+        repeat(2) { compose.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        settle(1_500)
+        compose.screenshot("tour_4c_series_episodes")
     }
 
     @Test fun seriesDetail_inProgress_offersPlayFromStart() {

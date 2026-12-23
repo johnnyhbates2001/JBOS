@@ -1,6 +1,7 @@
 package dev.jbos.tv.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,6 +77,22 @@ fun EdgeMarginScroll(margin: Dp, content: @Composable () -> Unit) {
     val px = with(LocalDensity.current) { margin.toPx() }
     val spec = remember(px) { EdgeMarginBringIntoViewSpec(px) }
     CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
+
+/**
+ * A page that scrolls up and down, keeping [margin] between the focused thing and the top or bottom
+ * edge: a card's title and lines below its picture come into view with it. Rows inside keep their
+ * own sideways scrolling.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EdgeMarginColumn(margin: Dp, scroll: androidx.compose.foundation.ScrollState, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val outer = LocalBringIntoViewSpec.current
+    EdgeMarginScroll(margin) {
+        androidx.compose.foundation.layout.Column(modifier.verticalScroll(scroll)) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides outer) { content() }
+        }
+    }
 }
 
 /** Keeps focused cards at the row's start padding while scrolling horizontally. */
