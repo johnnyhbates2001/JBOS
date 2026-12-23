@@ -52,6 +52,7 @@ This setup fix is not counted as a cycle.
 | 11 | UI polish | Settings (all choice pills) | The chosen option of a choice shows a tick, so On and Off no longer look alike unless focused | 25e8c6d | 456/0 | 0 errors | Pending: owner watching |
 | 12 | Bug | Reminders over live TV | The pop-up skips the channel on screen after zapping, not the one the player opened on | 8ac2818 | 460/0 | 0 errors | Pending: Stick asleep |
 | 13 | Performance | Reminder banner over video | Countdown bar drawn in the draw phase instead of resized by recomposition every frame | 518da70 | 461/0 | 0 errors | Pending: Stick asleep |
+| 14 | Feature | Channel list over live TV | A fixed "NEXT · 20:30 Weather Watch" line for the focused channel, under the list | 2e66548 | 461/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -284,6 +285,26 @@ This setup fix is not counted as a cycle.
 - **Rejected:** dropping the bar (it says how long until the banner goes, useful over a match); a `scaleX`
   graphicsLayer (draws the same but needs a transform origin and a layer for a 3 dp line).
 
+### 14. Channel list: what's next (2e66548)
+
+- **Review:** live TV in the player (feature). The channel list over the picture (OK) shows each channel's
+  programme now and its progress, but not what follows; the guide does, but opening it leaves the picture.
+  Choosing a channel is often about what starts next (the match at 20:00).
+- **Change:** `LiveChannelPanel` gains a line under the list: `NEXT  ·  20:30  Weather Watch` for the focused
+  row, from the now/next map it already loads (no new query). The line is always laid out (blank for a channel
+  without a guide), so the list never changes height as focus moves. The focused channel is a state read only
+  inside the small `NextLine` composable, so a focus move recomposes that one text, not the panel.
+- **Test:** `PlayerLiveTest.ok_opensTheChannelList_andTunesFromIt` now checks the next line on News 1 and that
+  it's blank on News 3 (no guide). Screenshot `20b_live_channel_list_next` checked. PlayerLiveTest 8/8.
+- **Build:** `assembleDebug` OK; suite 461/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Seen for later:** on the focused (white) row the programme title is light grey on white and the progress
+  track vanishes: the row sets explicit light colours. Taken as cycle 15.
+- **Rejected:** "Watch from the start" for the programme on now, on catch-up channels: whether this provider
+  serves a programme still airing from its archive can't be checked (the owner's one stream is in use, and
+  JBOS Test mustn't play), and a button that stalls at the live point isn't clearly useful. Also the next
+  programme inside every row (truncates in 420 dp) and only in the focused row (rows would jump).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -300,6 +321,8 @@ This setup fix is not counted as a cycle.
 - A global "now watching" flow, or using up a reminder whose channel is on screen (cycle 12).
 - Dropping the reminder banner's countdown bar, or scaling it with a graphicsLayer (cycle 13).
 - A subtitle timing control (cycle 14 review): already there for downloaded subtitles (`moveSubtitles`).
+- "Watch from the start" for the live programme on catch-up channels (cycle 14): can't verify the provider serves an airing programme.
+- The next programme inside every channel row, or only the focused one (cycle 14): truncation, or rows jumping.
 
 ## Blocked / skipped
 
@@ -313,6 +336,7 @@ This setup fix is not counted as a cycle.
 - Cycles 8 to 11 TV step: owner watching.
 - Cycle 12 TV step: Stick offline (asleep).
 - Cycle 13 TV step: Stick offline (asleep).
+- Cycle 14 TV step: owner watching.
 
 ## Pending measurements
 
