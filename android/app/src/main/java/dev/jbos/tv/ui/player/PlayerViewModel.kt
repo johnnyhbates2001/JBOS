@@ -386,8 +386,8 @@ class PlayerViewModel(
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
                             appScope.launch { library.markEpisodeWatched(ep, duration) }
-                            // The series not loaded yet: unknown whether this was the last, so stay.
-                            val last = seriesDetails != null && seriesDetails?.nextAfter(ep) == null
+                            // The last one, or the series never loaded: nothing can play next, so close.
+                            val last = seriesDetails?.nextAfter(ep) == null
                             when {
                                 last -> finished()
                                 autoplayNext -> autoplayNextEpisode(fromCredits = false)
