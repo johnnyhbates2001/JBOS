@@ -7,6 +7,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.jbos.data.log.JbosLog
 import dev.jbos.data.repo.CatalogRepository
+import dev.jbos.data.repo.LibraryRepository
+import dev.jbos.domain.Series
+import dev.jbos.tv.ui.common.FavouriteToggles
 import dev.jbos.data.repo.SearchResults
 import dev.jbos.data.repo.SportSearch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,6 +51,8 @@ class SearchViewModel(
     private val scope: ContentType? = null,
     /** Search only sport replays and teams (from the Sport section). */
     private val sport: Boolean = false,
+    /** For Watchlist and watched badges and the posters' menu; null leaves them off. */
+    private val library: LibraryRepository? = null,
 ) : ViewModel() {
     /** The result opened last ("m12", "s34", "c5"…), until focus has gone back to it. */
     var lastOpened: String? = null
@@ -117,6 +122,37 @@ class SearchViewModel(
 
     fun clearRecent() {
         viewModelScope.launch { repo.clearRecentSearches() }
+    }
+
+    // ---- Posters: the Watchlist and watched films, as in the Movies and Series grids ----
+
+    /** Films and shows on the Watchlist, and films watched: badges on result posters. */
+    val movieWatchlist: StateFlow<Set<Long>> = (if (library == null || sport) flowOf(emptySet()) else library.favoriteIds(ContentType.MOVIE))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val seriesWatchlist: StateFlow<Set<Long>> = (if (library == null || sport) flowOf(emptySet()) else library.favoriteIds(ContentType.SERIES))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    val watchedMovieIds: StateFlow<Set<Long>> = (if (library == null || sport) flowOf(emptySet()) else library.watchedMovieIds())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    private val movieToggles = library?.let { FavouriteToggles(viewModelScope, ContentType.MOVIE, it, movieWatchlist) }
+    private val seriesToggles = library?.let { FavouriteToggles(viewModelScope, ContentType.SERIES, it, seriesWatchlist) }
+    private fun togglesFor(item: PosterItem) = if (item is Series) seriesToggles else movieToggles
+
+    /** Whether [item] is on the Watchlist (or about to be, as asked). */
+    fun onWatchlist(item: PosterItem): Boolean = togglesFor(item)?.isFavourite(item.id) ?: false
+
+    /** Adds [item] to the Watchlist or takes it off; returns whether it is on it now. */
+    fun toggleWatchlist(item: PosterItem): Boolean = togglesFor(item)?.toggle(item.id) ?: false
+
+    /** Puts back the title taken off the Watchlist last. */
+    fun undoWatchlistRemoval(item: PosterItem) = togglesFor(item)?.undo()
+
+    /** Marks a film watched or not (from its menu). */
+    fun setWatched(item: PosterItem, watched: Boolean) {
+        val library = library ?: return
+        viewModelScope.launch {
+            runCatching { library.setMovieWatched(item.id, watched) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else JbosLog.w(TAG, "Couldn't mark the film watched", it) }
+        }
     }
 
     private companion object {

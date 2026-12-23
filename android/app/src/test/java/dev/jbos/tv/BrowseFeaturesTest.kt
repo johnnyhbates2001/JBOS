@@ -185,4 +185,36 @@ class BrowseFeaturesTest {
         compose.press(KeyEvent.KEYCODE_DPAD_UP)
         compose.awaitFocusOn("News 1")
     }
+
+    @Test
+    fun search_holdOkOnAPoster_addsItToTheWatchlist() {
+        runBlocking {
+            container.database.seriesDao().upsertAll(listOf(
+                dev.jbos.data.db.SeriesEntity(TEST_CREDS.accountId, 7100L, "News Review", "news review", null, "20", 7.0, null, 2020, null, null, 9, 1),
+            ))
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) {
+                JbosTheme {
+                    SearchScreen(entry = dev.jbos.tv.ui.common.rememberEntryFocus(), onPlayChannel = {}, onOpenMovie = {}, onOpenSeries = {})
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextReplacement("news")
+        compose.awaitText("News Review", 5_000)
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        compose.awaitFocusOn("TOP RESULT")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News 1")
+        compose.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        compose.awaitFocusOn("News Review")
+        // The menu key (as hold OK) on a show: its Watchlist entry, and no "watched" (that's for films).
+        compose.press(KeyEvent.KEYCODE_MENU)
+        compose.awaitText("Add to Watchlist", 5_000)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("✓ Mark as watched")).fetchSemanticsNodes().size)
+        compose.clickInMenu("Add to Watchlist")
+        check(compose.waitFor(3_000) {
+            7100L in runBlocking { container.libraryRepository.favoriteIds(dev.jbos.domain.ContentType.SERIES).first() }
+        })
+    }
 }

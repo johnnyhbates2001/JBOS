@@ -49,6 +49,9 @@ import androidx.compose.foundation.background
 import dev.jbos.domain.Movie
 import dev.jbos.domain.Series
 import dev.jbos.domain.PosterItem
+import dev.jbos.domain.rules.DisplayTitle
+import dev.jbos.tv.ui.guide.ChannelMenu
+import dev.jbos.tv.ui.guide.ChannelMenuAction
 import dev.jbos.tv.ui.theme.JbosType
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,13 +100,27 @@ fun SearchScreen(
     /** Focus went back to the result opened last. */
     onFocusRestored: () -> Unit = {},
 ) {
-    val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport) }
+    val vm = jbosViewModel(key = "search-" + if (sport) "sport" else (scope?.name ?: "all")) { SearchViewModel(catalogRepository, scope, sport, libraryRepository) }
     val followedTeams by vm.followedTeams.collectAsStateWithLifecycle()
     if (onBack != null) BackHandler(onBack = onBack)
     val query by vm.query.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val recent by vm.recent.collectAsStateWithLifecycle()
     val suggestions by vm.suggestions.collectAsStateWithLifecycle()
+    val movieWatchlist by vm.movieWatchlist.collectAsStateWithLifecycle()
+    val seriesWatchlist by vm.seriesWatchlist.collectAsStateWithLifecycle()
+    val watchedMovies by vm.watchedMovieIds.collectAsStateWithLifecycle()
+    // Hold OK on a film or show: the Watchlist, and watched for films (as in the Movies and Series grids).
+    var posterMenu by remember { mutableStateOf<PosterItem?>(null) }
+    /** A film or show result: its Watchlist badge and watched tick, and its menu on hold OK. */
+    @Composable fun Poster(item: PosterItem, onClick: () -> Unit) = PosterTile(
+        item,
+        isFavorite = item.id in (if (item is Series) seriesWatchlist else movieWatchlist),
+        watched = item !is Series && item.id in watchedMovies,
+        progress = null,
+        onClick = onClick,
+        onLongClick = { posterMenu = item },
+    )
     val focusManager = LocalFocusManager.current
     // Right from the box or the keypad lands on the first result (or recent search).
     val firstResult = rememberEntryFocus()
@@ -182,6 +199,7 @@ fun SearchScreen(
                 recent, suggestions, firstResult, onPick = { vm.query.value = it; awaitResults = true; refocus++ }, onClear = { vm.clearRecent(); awaitResults = false; refocus++ },
                 onOpen = { item -> leaveFor(resultKey(item)) { if (item is Series) onOpenSeries(item) else if (item is Movie) onOpenMovie(item) } },
                 reopen = reopened, opened = opened,
+                poster = { item, open -> Poster(item, open) },
                 hint = if (sport) "Type a team, like Arsenal or Lakers. OK on a team follows it: its matches go in My teams."
                 else "Type a channel, a programme, a film or a series.",
             )
@@ -298,7 +316,7 @@ fun SearchScreen(
                             item(key = "movies") {
                                 ResultRow("Films (${r.movies.size})", r.movies, startOf(2), key = { it.id }) { m ->
                                     Box(Modifier.width(112.dp).reopenTarget(resultKey(m))) {
-                                        PosterTile(m, isFavorite = false, progress = null, onClick = { leaveFor(resultKey(m)) { onOpenMovie(m) } }, onLongClick = {})
+                                        Poster(m) { leaveFor(resultKey(m)) { onOpenMovie(m) } }
                                     }
                                 }
                             }
@@ -307,7 +325,7 @@ fun SearchScreen(
                             item(key = "series") {
                                 ResultRow("TV shows (${r.series.size})", r.series, startOf(3), key = { it.id }) { s ->
                                     Box(Modifier.width(112.dp).reopenTarget(resultKey(s))) {
-                                        PosterTile(s, isFavorite = false, progress = null, onClick = { leaveFor(resultKey(s)) { onOpenSeries(s) } }, onLongClick = {})
+                                        Poster(s) { leaveFor(resultKey(s)) { onOpenSeries(s) } }
                                     }
                                 }
                             }
@@ -317,6 +335,27 @@ fun SearchScreen(
             }
         }
         }
+    }
+    posterMenu?.let { item ->
+        val title = DisplayTitle.of(item.name)
+        val onList = vm.onWatchlist(item)
+        val watched = item !is Series && item.id in watchedMovies
+        ChannelMenu(
+            name = title,
+            actions = listOfNotNull(
+                ChannelMenuAction(if (onList) "Remove from Watchlist" else "Add to Watchlist") {
+                    posterMenu = null
+                    val added = vm.toggleWatchlist(item)
+                    toast.show(if (added) "Added $title to your Watchlist" else "Removed $title from your Watchlist", undo = if (added) null else { { vm.undoWatchlistRemoval(item) } })
+                },
+                ChannelMenuAction(if (watched) "Mark as not watched" else "✓ Mark as watched") {
+                    posterMenu = null
+                    vm.setWatched(item, !watched)
+                    toast.show(if (watched) "Marked $title as not watched" else "✓ Marked $title as watched")
+                }.takeIf { item !is Series },
+            ),
+            onDismiss = { posterMenu = null },
+        )
     }
     ToastHost(toast)
     }
@@ -332,6 +371,8 @@ private fun EmptySearch(
     onClear: () -> Unit,
     onOpen: (PosterItem) -> Unit,
     hint: String,
+    /** Draws a title's poster (with its badges and menu). */
+    poster: @Composable (PosterItem, () -> Unit) -> Unit,
     /** Where focus returns after a title's page, and the title opened last. */
     reopen: EntryFocus? = null,
     opened: String? = null,
@@ -357,7 +398,7 @@ private fun EmptySearch(
         if (suggestions.items.isNotEmpty()) {
             ResultRow(suggestions.title, suggestions.items, first.takeIf { recent.isEmpty() }, key = { (if (it is Series) "s" else "m") + it.id }) { item ->
                 Box(Modifier.width(112.dp).then(if (reopen != null) Modifier.entryFocus(reopen, active = opened == resultKey(item)) else Modifier)) {
-                    PosterTile(item, isFavorite = false, progress = null, onClick = { onOpen(item) }, onLongClick = {})
+                    poster(item) { onOpen(item) }
                 }
             }
         }
