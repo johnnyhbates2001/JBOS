@@ -94,13 +94,17 @@ class TraktPlaybackImport(
         return changed
     }
 
-    /** A film finished elsewhere: an older resume point here goes. */
+    /**
+     * A film finished elsewhere: an older resume point here goes, and it gets its watched tick (on
+     * every copy, so the poster shown has it), unless it's being watched again here since.
+     */
     private suspend fun finishedMovie(w: TraktWatch, title: String, year: Int?, tmdbId: Long?): Boolean {
         val found = findMovie(title, year, tmdbId) ?: return false
         val copies = catalog.movieVersions(found.id).map { it.movie.id }.ifEmpty { listOf(found.id) }
-        val older = library.movieSavedAt(copies).filterValues { it < w.watchedAtMs - SAME_PAUSE_MS }.keys
-        older.forEach { library.clearPosition(it) }
-        return older.isNotEmpty()
+        val (older, newer) = library.movieSavedAt(copies).entries.partition { it.value < w.watchedAtMs - SAME_PAUSE_MS }
+        older.forEach { library.clearPosition(it.key) }
+        val ticked = if (newer.isEmpty()) library.tickMovies(copies, w.watchedAtMs) else 0
+        return older.isNotEmpty() || ticked > 0
     }
 
     /** An episode finished elsewhere: ticked, and the show's next episode is up in Continue watching. */

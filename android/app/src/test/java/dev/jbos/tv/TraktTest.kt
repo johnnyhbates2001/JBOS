@@ -208,6 +208,10 @@ class TraktTest {
         assertTrue("only recent history is asked for", calls.single { it.path.startsWith("/sync/history") }.path.contains("start_at="))
         assertNull(container.libraryRepository.resumePoint(5005L))
         assertEquals(30 * 60_000L, container.libraryRepository.resumePoint(5006L)!!.positionMs)
+        // The film finished elsewhere gets its tick; the one being watched again here since doesn't.
+        val ticked = container.libraryRepository.watchedMovieIds().first()
+        assertTrue("finished elsewhere: ticked", 5005L in ticked)
+        assertTrue("watched again here since: no tick", 5006L !in ticked)
         // The latest episode is done, so the show's next one is up.
         val progress = container.libraryRepository.seriesProgress(7001L).first()!!
         assertEquals(8002L, progress.episodeId)

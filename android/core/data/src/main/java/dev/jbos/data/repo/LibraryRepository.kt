@@ -226,6 +226,19 @@ class LibraryRepository(
         if (db.favoriteDao().delete(id, ContentType.MOVIE.name, movieId) > 0) JbosLog.i(TAG, "Watched film $movieId: off the Watchlist")
     }
 
+    /**
+     * Ticks films watched elsewhere (Trakt), with when, leaving resume points and the Watchlist as
+     * they are. Returns how many were new.
+     */
+    suspend fun tickMovies(movieIds: Collection<Long>, atMs: Long): Int {
+        if (movieIds.isEmpty()) return 0
+        val id = libraryId()
+        val already = db.watchedMovieDao().observeIds(id).first().toHashSet()
+        val fresh = movieIds.distinct().filter { it !in already }
+        fresh.forEach { db.watchedMovieDao().upsert(WatchedMovieEntity(id, it, atMs)) }
+        return fresh.size
+    }
+
     /** Ids of the films watched to the end or marked by hand, for the tick on their posters. */
     fun watchedMovieIds(): Flow<Set<Long>> = perLibrary(emptySet()) { id ->
         db.watchedMovieDao().observeIds(id).map { it.toSet() }
