@@ -54,6 +54,7 @@ This setup fix is not counted as a cycle.
 | 13 | Performance | Reminder banner over video | Countdown bar drawn in the draw phase instead of resized by recomposition every frame | 518da70 | 461/0 | 0 errors | Pending: Stick asleep |
 | 14 | Feature | Channel list over live TV | A fixed "NEXT · 20:30 Weather Watch" line for the focused channel, under the list | 2e66548 | 461/0 | 0 errors | Pending: owner watching |
 | 15 | UI polish | List rows (Settings pages, channel list, channel menus, grid header) | Second lines readable on the white focused row: no more light grey on white | f5f8885 | 461/0 | 0 errors | Pending: owner watching |
+| 16 | Bug | Watched episodes / Continue watching | Ticking the episode Continue is part-way into makes Continue offer the next one, not resume it | ed74bfe | 462/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -323,6 +324,26 @@ This setup fix is not counted as a cycle.
 - **Rejected:** making `ListItem` take a `subtitle` parameter (a wider API change across nine callers for the same
   result); a grey focus fill instead of white (the white focus is the app's clear, consistent focus state).
 
+### 16. Ticked episodes leave Continue watching (ed74bfe)
+
+- **Review:** `LibraryRepository` (bugs): watched state, resume points and each series' place. Ticking an
+  episode by hand, alone or with its season (`setEpisodeWatched`, `setEpisodesWatched`), deleted the episode's
+  own resume point but not the series' place (`series_progress`). Half-way through S1 E3, then marking it
+  watched: the series page still said "Resume S1 E3 · 25 min left", and Home's Continue watching showed E3 with
+  its bar and resumed it at 20:00.
+- **Change:** after ticking, `finishPlaceOn` looks at each series' place: if it is part-way into a ticked
+  episode, its position is set to its length (1 ms of 1 ms when the length is unknown), so both the series page
+  and Home offer the next episode ("Next episode after S1 E3"). The place's time is kept, so marking doesn't
+  reorder Continue watching. Unticking leaves the place alone. Trakt imports (`tickEpisodes`) are unchanged: they
+  deliberately don't move Continue.
+- **Test:** `WatchedEpisodesTest.tickingTheEpisodeContinueIsPartWay_makesContinueOfferTheNextOne` (made-up
+  episodes): ticked place is finished and keeps its time; ticking another episode leaves a place alone.
+- **Build:** `assembleDebug` OK; suite 462/0; lint 0 errors.
+- **TV:** pending (owner watching).
+- **Rejected:** deleting the series' place on a tick (it would drop the show from Continue watching altogether,
+  losing "next episode"); doing the place update inside the tick's Room transaction (a Flow read inside
+  `withTransaction` risks blocking; the two writes needn't be atomic).
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -342,6 +363,7 @@ This setup fix is not counted as a cycle.
 - "Watch from the start" for the live programme on catch-up channels (cycle 14): can't verify the provider serves an airing programme.
 - The next programme inside every channel row, or only the focused one (cycle 14): truncation, or rows jumping.
 - A `subtitle` parameter on ListItem, or a grey focus fill, for focused-row contrast (cycle 15).
+- Deleting a series' Continue place when its episode is ticked (cycle 16): loses "next episode".
 
 ## Blocked / skipped
 
@@ -357,6 +379,7 @@ This setup fix is not counted as a cycle.
 - Cycle 13 TV step: Stick offline (asleep).
 - Cycle 14 TV step: owner watching.
 - Cycle 15 TV step: owner watching.
+- Cycle 16 TV step: owner watching.
 
 ## Pending measurements
 
