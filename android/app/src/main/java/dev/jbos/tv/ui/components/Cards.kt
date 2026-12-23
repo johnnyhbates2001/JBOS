@@ -461,7 +461,7 @@ fun AppTile(
             color = if (focused) JbosPalette.Text else JbosPalette.Secondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp).captionDrop(p).height(18.dp),
+            modifier = Modifier.padding(top = 6.dp).captionDrop(p).height(20.dp),
         )
     }
 }
@@ -479,4 +479,20 @@ fun BoxScope.NewEpisodesBadge() {
             .background(JbosPalette.Text, JbosShapes.Pill)
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
+}
+
+/** The last card of a Home row: opens the whole category. Poster-shaped, so the row's rhythm holds. */
+@Composable
+fun SeeAllCard(onClick: () -> Unit, modifier: Modifier = Modifier, width: Dp = 128.dp) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused = interaction.shownFocused()
+    val p = focusProgress(focused)
+    Column(modifier.width(width).zIndex(if (focused) 1f else 0f)) {
+        ArtCard(onClick, null, interaction, p, Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("→", style = JbosType.Headline, color = if (focused) JbosPalette.Text else JbosPalette.Secondary)
+                Text("See all", style = JbosType.BodyStrong, color = if (focused) JbosPalette.Text else JbosPalette.Secondary)
+            }
+        }
+    }
 }

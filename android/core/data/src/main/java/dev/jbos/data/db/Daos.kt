@@ -244,6 +244,18 @@ interface WatchedEpisodeDao {
     suspend fun delete(accountId: String, episodeId: Long)
 }
 
+@Dao
+interface WatchedMovieDao {
+    @Query("SELECT movieId FROM watched_movies WHERE accountId = :accountId")
+    fun observeIds(accountId: String): Flow<List<Long>>
+
+    @Upsert
+    suspend fun upsert(item: WatchedMovieEntity)
+
+    @Query("DELETE FROM watched_movies WHERE accountId = :accountId AND movieId = :movieId")
+    suspend fun delete(accountId: String, movieId: Long)
+}
+
 /** Favourites, joined to the catalog so a favourite that left the provider's catalog just disappears. */
 @Dao
 interface FavoriteDao {
@@ -698,6 +710,9 @@ interface ProfileDao {
 
     @Query("DELETE FROM watched_episodes WHERE accountId = :libraryId")
     suspend fun deleteWatched(libraryId: String)
+
+    @Query("DELETE FROM watched_movies WHERE accountId = :libraryId")
+    suspend fun deleteWatchedMovies(libraryId: String)
 
     @Query("DELETE FROM channel_list_items WHERE accountId = :libraryId")
     suspend fun deleteListItems(libraryId: String)

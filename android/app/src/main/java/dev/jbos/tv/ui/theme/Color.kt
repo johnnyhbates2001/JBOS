@@ -23,8 +23,8 @@ object JbosPalette {
     val Text = Color(0xFFF5F5F7)
     /** Secondary text: meta lines, idle labels. Still 10:1 on [Base]. */
     val Secondary = Color(0xFFC4C7CE)
-    /** Disabled and decorative text only, never body copy. */
-    val Tertiary = Color(0xFF8D929C)
+    /** Quiet text: hints and decorative labels (7:1 on [Base], readable from the sofa), never body copy. */
+    val Tertiary = Color(0xFFA1A6AF)
 
     /** Focused surfaces turn white… */
     val Focus = Color(0xFFFFFFFF)

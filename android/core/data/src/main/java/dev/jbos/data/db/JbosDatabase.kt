@@ -30,8 +30,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SeriesEpisodeCountEntity::class,
         MovieGenreEntity::class,
         SeriesTmdbEntity::class,
+        WatchedMovieEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class JbosDatabase : RoomDatabase() {
@@ -51,6 +52,7 @@ abstract class JbosDatabase : RoomDatabase() {
     abstract fun seriesEpisodeCountDao(): SeriesEpisodeCountDao
     abstract fun movieGenreDao(): MovieGenreDao
     abstract fun seriesTmdbDao(): SeriesTmdbDao
+    abstract fun watchedMovieDao(): WatchedMovieDao
     abstract fun profileDao(): ProfileDao
 
     companion object {
@@ -220,7 +222,14 @@ abstract class JbosDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+        /** 15 → 16: films watched, for the tick on their posters. */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `watched_movies` (`accountId` TEXT NOT NULL, `movieId` INTEGER NOT NULL, `watchedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `movieId`))")
+            }
+        }
+
+        val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
 
         fun create(context: Context): JbosDatabase =
             Room.databaseBuilder(context, JbosDatabase::class.java, "jbos.db")

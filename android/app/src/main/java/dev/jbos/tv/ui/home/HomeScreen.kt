@@ -72,6 +72,13 @@ import dev.jbos.tv.ui.common.undoKey
 import dev.jbos.tv.ui.common.rememberedFocus
 import dev.jbos.tv.ui.components.AppTile
 import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.SeeAllCard
+import dev.jbos.tv.ui.guide.ChannelMenu
+import dev.jbos.tv.ui.guide.ChannelMenuAction
+import dev.jbos.domain.ContentType
+import dev.jbos.domain.Category
+import dev.jbos.domain.PosterItem
+import dev.jbos.tv.ui.components.rememberMinuteClock
 import dev.jbos.tv.ui.components.ChannelTile
 import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.components.JbosIcons
@@ -120,6 +127,8 @@ fun HomeScreen(
     onPlay: (PlayerRoute) -> Unit,
     onOpenMovie: (Movie) -> Unit,
     onOpenSeries: (Long) -> Unit,
+    /** "See all" at the end of a category's row: that category in Movies or Series. */
+    onOpenCategory: (ContentType, String) -> Unit = { _, _ -> },
 ) {
     val vm = jbosViewModel {
         HomeViewModel(catalogRepository, libraryRepository, epgRepository, accountRepository, networkMonitor.online, settingsStore, InstalledApps(app), traktRepository.takeIf { it.available }, traktImport.takeIf { traktRepository.available }, traktRecommendations.takeIf { traktRepository.available }, titleExtras, pendingRemovals)
@@ -175,14 +184,14 @@ fun HomeScreen(
 
     // Every focusable item's key, row by row.
     fun rowKeys(slot: HomeSlot): List<String> = when (slot) {
-        is HomeSlot.Pinned -> pinnedRows[slot.key]?.items.orEmpty().map { "${slot.key}:${it.id}" }
+        is HomeSlot.Pinned -> pinnedRows[slot.key]?.items.orEmpty().map { "${slot.key}:${it.id}" }.let { if (it.isEmpty()) it else it + "${slot.key}:all" }
         is HomeSlot.BuiltIn -> when (slot.row) {
             HomeRow.CONTINUE -> continueItems.map { "continue:${it.key}" }
             HomeRow.LIVE -> listOfNotNull(lastChannel?.let { "live:preview" }) + liveTiles.map { "fav:${it.id}" }
             HomeRow.COMING_UP -> comingUp.map { "coming:${it.key}" }
             HomeRow.NEW_EPISODES -> newEpisodes.map { "new:${it.id}" }
-            HomeRow.FOR_YOU_MOVIES -> forYouMovies.items.map { "foryou-movies:${it.id}" }
-            HomeRow.FOR_YOU_SERIES -> forYouSeries.items.map { "foryou-series:${it.id}" }
+            HomeRow.FOR_YOU_MOVIES -> forYouMovies.items.map { "foryou-movies:${it.id}" }.let { if (it.isEmpty()) it else it + "foryou-movies:all" }
+            HomeRow.FOR_YOU_SERIES -> forYouSeries.items.map { "foryou-series:${it.id}" }.let { if (it.isEmpty()) it else it + "foryou-series:all" }
             HomeRow.RECENT_CHANNELS -> recentChannels.map { "recent:${it.id}" }
             HomeRow.RECENT_MOVIES -> recentMovies.map { "movie:${it.id}" }
             HomeRow.RECENT_SERIES -> recentSeries.map { "series:${it.id}" }
@@ -249,6 +258,23 @@ fun HomeScreen(
                 is HomeTarget.OpenSeries -> onOpenSeries(t.seriesId)
             }
         }
+    }
+
+    // Hold OK (or ☰) on anything on Home: its menu, a title and its actions.
+    var menu by remember { mutableStateOf<Pair<String, List<ChannelMenuAction>>?>(null) }
+    /** Runs [block] once the menu has gone, so focus moves within Home rather than the dialog. */
+    fun afterMenu(block: () -> Unit) { scope.launch { delay(150); block() } }
+    /** A film or show's menu: the Watchlist, then [extra]. */
+    fun posterMenu(item: PosterItem, extra: List<ChannelMenuAction> = emptyList()) {
+        val title = DisplayTitle.of(item.name)
+        val onList = vm.onWatchlist(item)
+        menu = title to listOf(
+            ChannelMenuAction(if (onList) "Remove from Watchlist" else "Add to Watchlist") {
+                menu = null
+                val added = vm.toggleWatchlist(item)
+                toast.show(if (added) "Added $title to your Watchlist" else "Removed $title from your Watchlist")
+            },
+        ) + extra
     }
 
     LaunchedEffect(restoreFocus, restoreKey) {
@@ -347,6 +373,18 @@ fun HomeScreen(
                                 val memory = rememberFocusMemory()
                                 JbosRow(row.title, Modifier.homeRow(slot.key), fallback = { first.orDefault() }, memory = memory) {
                                     itemsIndexed(row.items, key = { _, it -> it.id }) { i, item ->
+                                        // Hold OK: the Watchlist, or this row off Home.
+                                        val openMenu = {
+                                            posterMenu(item, listOf(ChannelMenuAction("Remove this row from Home") {
+                                                menu = null
+                                                afterMenu {
+                                                    // The row is about to go: to the row above (or below) first.
+                                                    if (!focusManager.moveFocus(FocusDirection.Up)) focusManager.moveFocus(FocusDirection.Down)
+                                                    vm.unpin(slot)
+                                                    toast.show("Removed ${row.title} from Home")
+                                                }
+                                            }))
+                                        }
                                         PosterCard(
                                             title = item.name,
                                             imageUrl = item.posterUrl,
@@ -359,9 +397,19 @@ fun HomeScreen(
                                                     else -> Unit
                                                 }
                                             },
+                                            onLongClick = openMenu,
                                             modifier = Modifier
+                                                .onMenuKey(openMenu)
                                                 .rememberedFocus(memory, item.id)
                                                 .homeItem("${slot.key}:${item.id}", first.takeIf { i == 0 }) { setBackdrop(item.posterUrl) },
+                                        )
+                                    }
+                                    item(key = "all") {
+                                        SeeAllCard(
+                                            onClick = { leave(); onOpenCategory(slot.type, slot.categoryId) },
+                                            modifier = Modifier
+                                                .rememberedFocus(memory, "all")
+                                                .homeItem("${slot.key}:all") { setBackdrop(null) },
                                         )
                                     }
                                 }
@@ -373,21 +421,50 @@ fun HomeScreen(
                                             val memory = rememberFocusMemory()
                                             JbosRow("Continue watching", Modifier.homeRow("continue"), fallback = { first.orDefault() }, memory = memory) {
                                                 itemsIndexed(continueItems, key = { _, it -> it.key }) { i, item ->
-                                                    val remove = {
-                                                        // The card is about to disappear: move focus off it first.
+                                                    // The card is about to disappear: move focus off it first.
+                                                    val moveOff = {
                                                         when {
                                                             i < continueItems.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
                                                             i > 0 -> focusManager.moveFocus(FocusDirection.Left)
                                                             else -> focusManager.moveFocus(FocusDirection.Down)
                                                         }
-                                                        toast.show("Removed ${continueTitle(item)} from Continue watching", undo = vm.remove(item))
                                                     }
+                                                    // Hold OK: take it off the row, or (a film) mark it watched.
+                                                    val openMenu = {
+                                                        menu = continueTitle(item) to listOfNotNull(
+                                                            ChannelMenuAction("Remove from Continue watching") {
+                                                                menu = null
+                                                                afterMenu {
+                                                                    moveOff()
+                                                                    toast.show("Removed ${continueTitle(item)} from Continue watching", undo = vm.remove(item))
+                                                                }
+                                                            },
+                                                            (item as? ContinueItem.MovieItem)?.let { film ->
+                                                                ChannelMenuAction("✓ Mark as watched") {
+                                                                    menu = null
+                                                                    afterMenu {
+                                                                        moveOff()
+                                                                        vm.markWatched(film)
+                                                                        toast.show("✓ Marked ${continueTitle(item)} as watched")
+                                                                    }
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                                    // Films and shows: the wide artwork the banner uses, once fetched (the poster till then).
+                                                    val wideArt = when (item) {
+                                                        is ContinueItem.MovieItem -> HeroSlide(item.movie, "")
+                                                        is ContinueItem.SeriesItem -> HeroSlide(item.series, "")
+                                                        else -> null
+                                                    }
+                                                    if (wideArt != null) LaunchedEffect(wideArt.key) { vm.loadHeroArt(wideArt) }
                                                     ContinueCard(
                                                         item = item,
+                                                        art = wideArt?.let { heroArt[it.key]?.backdropUrl },
                                                         onClick = { open(item) },
-                                                        onLongClick = remove,
+                                                        onLongClick = openMenu,
                                                         modifier = Modifier
-                                                            .onMenuKey(remove)
+                                                            .onMenuKey(openMenu)
                                                             .rememberedFocus(memory, item.key)
                                                             .homeItem("continue:${item.key}", first.takeIf { i == 0 }) { setBackdrop(continueArt(item)) },
                                                     )
@@ -403,14 +480,25 @@ fun HomeScreen(
                                                 lastChannel?.let { channel ->
                                                     item(key = "preview") {
                                                         val now = channel.epgChannelId?.let { nowNext[it] }?.now
+                                                        // The bar moves on while Home stays open.
+                                                        val clock by rememberMinuteClock()
                                                         val forget = {
-                                                            focusManager.moveFocus(FocusDirection.Right)
-                                                            toast.show("Removed ${channel.name} from Continue watching", undo = vm.remove(ContinueItem.LiveChannel(channel, 0)))
+                                                            menu = channel.name to listOf(
+                                                                ChannelMenuAction("Remove from Continue watching") {
+                                                                    menu = null
+                                                                    afterMenu {
+                                                                        // The tile is about to go: to a favourite beside it, else the row below or above.
+                                                                        if (liveTiles.isNotEmpty()) focusManager.moveFocus(FocusDirection.Right)
+                                                                        else if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.moveFocus(FocusDirection.Up)
+                                                                        toast.show("Removed ${channel.name} from Continue watching", undo = vm.remove(ContinueItem.LiveChannel(channel, 0)))
+                                                                    }
+                                                                },
+                                                            )
                                                         }
                                                         LivePreviewTile(
                                                             channelName = channel.name,
                                                             nowTitle = if (channel.id in failed) "✕ Didn't play last time" else now?.title,
-                                                            nowProgress = now?.progressAt(System.currentTimeMillis()),
+                                                            nowProgress = now?.progressAt(clock),
                                                             onClick = { leave(); onPlay(vm.recentRoute(channel)) },
                                                             onLongClick = forget,
                                                             onFocusChanged = { previewFocused = it },
@@ -428,12 +516,31 @@ fun HomeScreen(
                                                     }
                                                 }
                                                 itemsIndexed(liveTiles, key = { _, it -> it.id }) { i, channel ->
+                                                    // Hold OK: take it out of Favourites.
+                                                    val openMenu = {
+                                                        menu = channel.name to listOf(
+                                                            ChannelMenuAction("Remove from Favourites") {
+                                                                menu = null
+                                                                afterMenu {
+                                                                    when {
+                                                                        i < liveTiles.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                                                        i > 0 || lastChannel != null -> focusManager.moveFocus(FocusDirection.Left)
+                                                                        else -> if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.moveFocus(FocusDirection.Up)
+                                                                    }
+                                                                    vm.removeFavouriteChannel(channel)
+                                                                    toast.show("Removed ${channel.name} from Favourites")
+                                                                }
+                                                            },
+                                                        )
+                                                    }
                                                     ChannelCard(
                                                         channel = channel,
                                                         nowNext = channel.epgChannelId?.let { nowNext[it] },
                                                         notWorking = channel.id in failed,
                                                         onClick = { leave(); onPlay(vm.favouriteRoute(channel)) },
+                                                        onLongClick = openMenu,
                                                         modifier = Modifier
+                                                            .onMenuKey(openMenu)
                                                             .rememberedFocus(memory, channel.id)
                                                             .homeItem("fav:${channel.id}", first.takeIf { i == 0 && lastChannel == null }) { setBackdrop(null) },
                                                     )
@@ -475,7 +582,9 @@ fun HomeScreen(
                                                         imageUrl = series.posterUrl,
                                                         width = 128.dp,
                                                         onClick = { leave(); onOpenSeries(series.id) },
+                                                        onLongClick = { posterMenu(series) },
                                                         modifier = Modifier
+                                                            .onMenuKey { posterMenu(series) }
                                                             .rememberedFocus(memory, series.id)
                                                             .homeItem("new:${series.id}", first.takeIf { i == 0 }) { setBackdrop(series.posterUrl) },
                                                     ) { NewEpisodesBadge() }
@@ -489,14 +598,22 @@ fun HomeScreen(
                                             val memory = rememberFocusMemory()
                                             JbosRow("Recent channels", Modifier.homeRow("recent"), fallback = { first.orDefault() }, memory = memory) {
                                                 itemsIndexed(recentChannels, key = { _, it -> it.id }) { i, channel ->
+                                                    // Hold OK: take it off the row.
                                                     val remove = {
-                                                        // The card is about to go: move focus to a neighbour first.
-                                                        when {
-                                                            i < recentChannels.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
-                                                            i > 0 -> focusManager.moveFocus(FocusDirection.Left)
-                                                            else -> focusManager.moveFocus(FocusDirection.Up)
-                                                        }
-                                                        toast.show("Removed ${channel.name} from Recent channels", undo = vm.removeRecent(channel))
+                                                        menu = channel.name to listOf(
+                                                            ChannelMenuAction("Remove from Recent channels") {
+                                                                menu = null
+                                                                afterMenu {
+                                                                    // The card is about to go: move focus to a neighbour first.
+                                                                    when {
+                                                                        i < recentChannels.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                                                        i > 0 -> focusManager.moveFocus(FocusDirection.Left)
+                                                                        else -> focusManager.moveFocus(FocusDirection.Up)
+                                                                    }
+                                                                    toast.show("Removed ${channel.name} from Recent channels", undo = vm.removeRecent(channel))
+                                                                }
+                                                            },
+                                                        )
                                                     }
                                                     ChannelCard(
                                                         channel = channel,
@@ -536,7 +653,9 @@ fun HomeScreen(
                                                                 else -> Unit
                                                             }
                                                         },
+                                                        onLongClick = { posterMenu(item) },
                                                         modifier = Modifier
+                                                            .onMenuKey { posterMenu(item) }
                                                             .rememberedFocus(memory, item.id)
                                                             .homeItem("$rowKey:${item.id}", first.takeIf { i == 0 }) { setBackdrop(item.posterUrl) },
                                                         badges = {
@@ -555,6 +674,14 @@ fun HomeScreen(
                                                         },
                                                     )
                                                 }
+                                                item(key = "all") {
+                                                    SeeAllCard(
+                                                        onClick = { leave(); onOpenCategory(if (films) ContentType.MOVIE else ContentType.SERIES, Category.FOR_YOU_ID) },
+                                                        modifier = Modifier
+                                                            .rememberedFocus(memory, "all")
+                                                            .homeItem("$rowKey:all") { setBackdrop(null) },
+                                                    )
+                                                }
                                             }
                                         }
                                 }
@@ -569,7 +696,9 @@ fun HomeScreen(
                                                         imageUrl = movie.posterUrl,
                                                         width = 128.dp,
                                                         onClick = { leave(); onOpenMovie(movie) },
+                                                        onLongClick = { posterMenu(movie) },
                                                         modifier = Modifier
+                                                            .onMenuKey { posterMenu(movie) }
                                                             .rememberedFocus(memory, movie.id)
                                                             .homeItem("movie:${movie.id}", first.takeIf { i == 0 }) { setBackdrop(movie.posterUrl) },
                                                     )
@@ -588,7 +717,9 @@ fun HomeScreen(
                                                         imageUrl = series.posterUrl,
                                                         width = 128.dp,
                                                         onClick = { leave(); onOpenSeries(series.id) },
+                                                        onLongClick = { posterMenu(series) },
                                                         modifier = Modifier
+                                                            .onMenuKey { posterMenu(series) }
                                                             .rememberedFocus(memory, series.id)
                                                             .homeItem("series:${series.id}", first.takeIf { i == 0 }) { setBackdrop(series.posterUrl) },
                                                     )
@@ -623,6 +754,7 @@ fun HomeScreen(
         }
         ToastHost(toast)
     }
+    menu?.let { (title, actions) -> ChannelMenu(name = title, actions = actions, onDismiss = { menu = null }) }
 }
 
 private fun continueTitle(item: ContinueItem): String = when (item) {
@@ -637,8 +769,9 @@ private fun continueArt(item: ContinueItem): String? = when (item) {
     is ContinueItem.SeriesItem -> item.series.posterUrl
 }
 
+/** [art]: wide artwork for a film or show (the banner's), else its poster is used. */
 @Composable
-private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier) {
+private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier, art: String? = null) {
     when (item) {
         is ContinueItem.LiveChannel -> LandscapeCard(
             title = item.channel.name,
@@ -651,7 +784,7 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: (
         )
         is ContinueItem.MovieItem -> LandscapeCard(
             title = item.movie.name,
-            imageUrl = item.movie.posterUrl,
+            imageUrl = art ?: item.movie.posterUrl,
             subtitle = Format.timeLeft(item.resume.positionMs, item.resume.durationMs),
             progress = item.resume.fraction,
             onClick = onClick,
@@ -664,7 +797,7 @@ private fun ContinueCard(item: ContinueItem, onClick: () -> Unit, onLongClick: (
             val finished = p.resumePoint.fraction >= HomeViewModel.FINISHED_FRACTION
             LandscapeCard(
                 title = item.series.name,
-                imageUrl = item.series.posterUrl,
+                imageUrl = art ?: item.series.posterUrl,
                 subtitle = if (finished) "Next episode after $code" else "$code  ·  " + Format.timeLeft(p.positionMs, p.durationMs),
                 progress = if (finished) null else p.resumePoint.fraction,
                 onClick = onClick,

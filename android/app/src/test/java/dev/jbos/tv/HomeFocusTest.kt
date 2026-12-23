@@ -48,7 +48,7 @@ class HomeFocusTest {
         compose.awaitFocusOn("Home")
     }
 
-    /** The banner turns over with Right from its last button, and back with Left from its first. */
+    /** The banner turns over with Right from its last button; Left from its first goes to the rail. */
     @Test
     fun banner_rightAndLeft_stepThroughTheTitles() {
         var opened: Movie? = null
@@ -65,16 +65,11 @@ class HomeFocusTest {
         check(compose.waitFor(2_000) { opened != null })
         assertEquals(5011L, opened?.id)
 
-        // Back to Play, then Left: the first title again, and Details opens it.
-        opened = null
+        // Back to Play, then Left: the rail, whichever title is showing (not the title before).
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
         compose.awaitFocusOn("Play")
         compose.press(KeyEvent.KEYCODE_DPAD_LEFT)
-        compose.awaitFocusOn("Play")
-        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
-        check(compose.waitFor(2_000) { opened != null })
-        assertEquals(5012L, opened?.id)
+        compose.awaitFocusOn("Home")
     }
 
     @Test

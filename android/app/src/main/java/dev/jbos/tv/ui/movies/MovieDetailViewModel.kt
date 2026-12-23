@@ -124,6 +124,21 @@ class MovieDetailViewModel(
     private companion object { const val TAG = "MovieDetail" }
 
     /** Returns whether the movie is now a favourite. */
+    /** Watched to the end, or marked by hand. */
+    val isWatched: StateFlow<Boolean> = library.watchedMovieIds()
+        .map { streamId in it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Marks the film watched (its resume point goes, and it leaves the Watchlist) or not. Returns the new state. */
+    fun toggleWatched(): Boolean {
+        val now = !isWatched.value
+        viewModelScope.launch {
+            runCatching { library.setMovieWatched(streamId, now) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w(TAG, "Couldn't mark the film watched", it) }
+        }
+        return now
+    }
+
     fun toggleFavorite(): Boolean {
         val nowFavorite = !isFavorite.value
         viewModelScope.launch {

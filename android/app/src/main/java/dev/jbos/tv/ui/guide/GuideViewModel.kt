@@ -135,6 +135,20 @@ class GuideViewModel(
 
     private val windowStart = MutableStateFlow(floorToSlot(System.currentTimeMillis()))
 
+    /** The half hour that was "now" when the window last showed it; see [onClock]. */
+    private var nowSlot = windowStart.value
+
+    /**
+     * Each minute while the guide is open: a window that was showing now moves on with it, so the
+     * now line never runs off the end. One the viewer has moved stays where they put it.
+     */
+    fun onClock(now: Long) {
+        val slot = floorToSlot(now)
+        if (slot == nowSlot) return
+        if (windowStart.value == nowSlot) windowStart.value = slot
+        nowSlot = slot
+    }
+
     /** Start of the visible time window, as Compose state for the ruler. */
     val windowStartMs: StateFlow<Long> = windowStart
 
@@ -254,6 +268,7 @@ class GuideViewModel(
     fun resetToNow() {
         cursor = System.currentTimeMillis()
         windowStart.value = floorToSlot(cursor)
+        nowSlot = windowStart.value
     }
 
     companion object {

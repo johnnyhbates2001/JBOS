@@ -87,6 +87,7 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 import dev.jbos.tv.ui.theme.JbosType
 import dev.jbos.tv.ui.theme.JbosFocus
 import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.rememberMinuteClock
 import dev.jbos.tv.ui.components.withoutOverlaps
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.LiveBadge
@@ -166,6 +167,9 @@ fun GuideScreen(
     val gridEntry = rememberEntryFocus()
     var focusedChannel by remember { mutableStateOf<Channel?>(null) }
     val previewsOn by vm.livePreviews.collectAsStateWithLifecycle()
+    // The now line, the programme on now and its progress keep up while the guide stays open.
+    val now by rememberMinuteClock()
+    LaunchedEffect(now) { vm.onClock(now) }
 
     // A muted preview of the focused channel, once focus rests on it.
     val preview = rememberLivePreview()
@@ -250,6 +254,9 @@ fun GuideScreen(
                     video = { LivePreviewVideo(preview) },
                     programme = focusedChannel?.epgChannelId?.let { id -> vm.programmeAtCursor(currentPage?.programmes?.get(id), focusedChannel?.let(vm::archiveFrom)) },
                     catchup = focusedChannel?.let(vm::archiveFrom) != null,
+                    now = now,
+                    category = categories?.firstOrNull { it.id == selectedId }?.name,
+                    channelCount = channelList?.takeIf { it.categoryId == selectedId }?.channels?.size,
                     status = when {
                         guideState is GuideState.Updating -> if (noGuide) "Downloading the TV guide…" else "Updating the guide…"
                         guideState is GuideState.Failed -> if (noGuide) "Couldn't download the TV guide. Try again from Settings." else "The last guide update failed"
@@ -258,7 +265,7 @@ fun GuideScreen(
                     },
                 )
             }
-            TimeRuler(windowStart)
+            TimeRuler(windowStart, now)
 
             when {
                 list == null || list.categoryId != selectedId -> GuideRowsSkeleton(NameWidth, RowHeight)
@@ -333,6 +340,7 @@ fun GuideScreen(
                                 highlighted = if (focused) vm.programmeAtCursor(programmes, archive) else null,
                                 remindedStarts = reminders.startsOn(channel.id),
                                 catchup = archive != null,
+                                now = now,
                                 onClick = {
                                     // A programme that has finished, on a catch-up channel, plays from its start.
                                     val past = archive?.let { from ->
@@ -479,13 +487,20 @@ private fun InfoPanel(
     status: String?,
     /** The channel has catch-up: a finished programme can be played (TODO 1). */
     catchup: Boolean = false,
+    now: Long = System.currentTimeMillis(),
+    /** The selected category, and how many channels it has: shown while choosing one. */
+    category: String? = null,
+    channelCount: Int? = null,
 ) {
     Row(Modifier.fillMaxWidth().height(112.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (channel == null) {
             Column(Modifier.weight(1f)) {
-                Text("Live TV", style = JbosType.Headline)
+                Text(category ?: "Live TV", style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    status ?: "Pick a channel to see what's on. Select plays it; hold Select (or press ☰) for reminders and Favourites.",
+                    status ?: listOfNotNull(
+                        channelCount?.let { if (it == 1) "1 channel" else "%,d channels".format(it) },
+                        "Select plays a channel; hold OK (or press ☰) for reminders, Favourites and lists.",
+                    ).joinToString("  ·  "),
                     style = JbosType.Body,
                     color = JbosPalette.Secondary,
                     maxLines = 2,
@@ -515,7 +530,7 @@ private fun InfoPanel(
                     channel.name.takeIf { programme != null },
                     programme?.let { p -> (Format.relativeDay(p.startMs)?.let { "$it " }.orEmpty()) + Format.timeRange(p.startMs, p.stopMs) },
                     status ?: "No programme information".takeIf { programme == null },
-                    "OK plays it from the start".takeIf { catchup && programme != null && programme.stopMs <= System.currentTimeMillis() },
+                    "OK plays it from the start".takeIf { catchup && programme != null && programme.stopMs <= now },
                 ).joinToString("  ·  "),
                 style = JbosType.Meta,
                 color = JbosPalette.Secondary,
@@ -523,7 +538,6 @@ private fun InfoPanel(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            val now = System.currentTimeMillis()
             if (programme != null && now in programme.startMs until programme.stopMs) {
                 ProgressLine(
                     (now - programme.startMs).toFloat() / (programme.stopMs - programme.startMs),
@@ -542,9 +556,17 @@ private fun InfoPanel(
 private val PreviewWidth = 182.dp
 
 @Composable
-private fun TimeRuler(windowStartMs: Long) {
+private fun TimeRuler(windowStartMs: Long, now: Long) {
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-        Spacer(Modifier.width(NameWidth + 8.dp))
+        // Over the channel names: the keys that move the guide in time.
+        Text(
+            "◀◀ ▶▶ 2 hours  ·  ▶ now",
+            style = JbosType.Meta,
+            color = JbosPalette.Tertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(NameWidth + 8.dp).padding(start = 10.dp),
+        )
         BoxWithConstraints(Modifier.weight(1f)) {
             val slots = (GuideViewModel.WINDOW_MS / GuideViewModel.SLOT_MS).toInt()
             var afterDay = false
@@ -562,15 +584,15 @@ private fun TimeRuler(windowStartMs: Long) {
                     modifier = Modifier.offset(x = maxWidth * i / slots).padding(start = 6.dp),
                 )
             }
-            NowMarker(windowStartMs, Modifier.height(18.dp))
+            NowMarker(windowStartMs, now, Modifier.height(18.dp))
         }
     }
 }
 
 /** A thin red line at the current time, when it is inside the window. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.NowMarker(windowStartMs: Long, modifier: Modifier) {
-    val fraction = (System.currentTimeMillis() - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS
+private fun androidx.compose.foundation.layout.BoxWithConstraintsScope.NowMarker(windowStartMs: Long, now: Long, modifier: Modifier) {
+    val fraction = (now - windowStartMs).toFloat() / GuideViewModel.WINDOW_MS
     if (fraction in 0f..1f) {
         Box(modifier.offset(x = maxWidth * fraction).width(2.dp).background(JbosPalette.Live))
     }
@@ -599,6 +621,7 @@ private fun GuideRow(
     catchup: Boolean = false,
     /** Programmes with a reminder set (their start times): they get a bell. */
     remindedStarts: Set<Long> = emptySet(),
+    now: Long = System.currentTimeMillis(),
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused = interaction.shownFocused()
@@ -674,7 +697,6 @@ private fun GuideRow(
                         )
                     }
                 }
-                val now = System.currentTimeMillis()
                 for (spot in withoutOverlaps(visible, { it.startMs }, { it.stopMs })) {
                     val prog = spot.item
                     val start = maxOf(spot.startMs, windowStartMs)
@@ -714,7 +736,7 @@ private fun GuideRow(
                         }
                     }
                 }
-                NowMarker(windowStartMs, Modifier.fillMaxHeight())
+                NowMarker(windowStartMs, now, Modifier.fillMaxHeight())
             }
         }
     }

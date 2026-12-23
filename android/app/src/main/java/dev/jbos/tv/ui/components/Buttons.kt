@@ -89,6 +89,8 @@ fun JbosIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     large: Boolean = false,
+    /** On (a toggle that is set): an amber tint. */
+    selected: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused = interaction.shownFocused()
@@ -100,7 +102,7 @@ fun JbosIconButton(
         modifier = modifier.size(size).jbosFocus(JbosFocus.Surface, p),
         shape = JbosShapes.Pill,
         pressedScale = 0.97f,
-        containerColor = JbosPalette.GlassFill,
+        containerColor = if (selected) JbosPalette.Accent.copy(alpha = 0.45f) else JbosPalette.GlassFill,
         contentColor = JbosPalette.Text,
         focusedContainerColor = JbosPalette.Focus,
         focusedContentColor = JbosPalette.OnFocus,

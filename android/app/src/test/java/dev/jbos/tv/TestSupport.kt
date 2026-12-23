@@ -9,6 +9,7 @@ import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
 import android.os.Looper
 import org.robolectric.Shadows.shadowOf
 import java.time.Duration
@@ -125,8 +126,12 @@ private fun live(acc: String, id: Long, num: Int, name: String, cat: String, idx
     LiveStreamEntity(acc, id, num, name, name.lowercase(), null, cat, if (id in 1001L..1002L) "news${id - 1000}.uk" else null, null, false, idx, 1)
 
 /** Text of the currently focused node (merged semantics), for readable assertions. */
+/**
+ * The focused node's texts. With a dialog open, the screen behind keeps its own focused node too:
+ * the texts of each are returned.
+ */
 fun ComposeTestRule.focusedTexts(): List<String> =
-    onNode(isFocused()).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()
+    onAllNodes(isFocused()).fetchSemanticsNodes().flatMap { n -> n.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() }
 
 /**
  * Presses a remote button: a real Android KeyEvent (down + up) from a D-pad source, dispatched
@@ -232,4 +237,10 @@ fun AndroidComposeTestRule<*, out ComponentActivity>.showSection(
             }
         }
     }
+}
+
+/** Presses a button in a menu dialog once it shows (key presses go to the screen behind a dialog). */
+fun ComposeTestRule.clickInMenu(text: String, timeoutMs: Long = 5_000) {
+    awaitText(text, timeoutMs)
+    onNode(hasText(text)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
 }

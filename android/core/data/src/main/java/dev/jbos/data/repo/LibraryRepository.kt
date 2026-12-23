@@ -8,6 +8,7 @@ import dev.jbos.data.db.PlaybackPositionEntity
 import androidx.room.withTransaction
 import dev.jbos.data.db.SeriesProgressEntity
 import dev.jbos.data.db.WatchedEpisodeEntity
+import dev.jbos.data.db.WatchedMovieEntity
 import dev.jbos.data.db.ChannelFailureEntity
 import dev.jbos.data.db.toDomain
 import dev.jbos.data.log.JbosLog
@@ -221,7 +222,21 @@ class LibraryRepository(
     suspend fun markMovieWatched(movieId: Long) {
         val id = libraryId()
         db.playbackPositionDao().delete(id, ContentType.MOVIE.name, movieId)
+        db.watchedMovieDao().upsert(WatchedMovieEntity(id, movieId, System.currentTimeMillis()))
         if (db.favoriteDao().delete(id, ContentType.MOVIE.name, movieId) > 0) JbosLog.i(TAG, "Watched film $movieId: off the Watchlist")
+    }
+
+    /** Ids of the films watched to the end or marked by hand, for the tick on their posters. */
+    fun watchedMovieIds(): Flow<Set<Long>> = perLibrary(emptySet()) { id ->
+        db.watchedMovieDao().observeIds(id).map { it.toSet() }
+    }
+
+    /** Marks [movieId] watched (as if played to the end) or not watched; either way it starts from the beginning. */
+    suspend fun setMovieWatched(movieId: Long, watched: Boolean) {
+        if (watched) return markMovieWatched(movieId)
+        val id = libraryId()
+        db.playbackPositionDao().delete(id, ContentType.MOVIE.name, movieId)
+        db.watchedMovieDao().delete(id, movieId)
     }
 
     // ---- Series: per-episode resume points, and where the user is in each series ----
@@ -310,6 +325,20 @@ class LibraryRepository(
         db.playbackPositionDao().delete(id, EPISODE, episode.id)
         if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, episode.id, episode.seriesId, System.currentTimeMillis()))
         else db.watchedEpisodeDao().delete(id, episode.id)
+    }
+
+    /** Ticks or unticks several episodes at once (a season, or everything up to one), in one transaction. */
+    suspend fun setEpisodesWatched(episodes: List<Episode>, watched: Boolean) {
+        if (episodes.isEmpty()) return
+        val id = libraryId()
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            episodes.forEach { e ->
+                db.playbackPositionDao().delete(id, EPISODE, e.id)
+                if (watched) db.watchedEpisodeDao().upsert(WatchedEpisodeEntity(id, e.id, e.seriesId, now))
+                else db.watchedEpisodeDao().delete(id, e.id)
+            }
+        }
     }
 
     /**

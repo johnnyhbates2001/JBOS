@@ -129,6 +129,8 @@ fun SeriesDetailScreen(
     val selectedSeason by vm.selectedSeason.collectAsStateWithLifecycle()
     val toast = rememberToastState()
     val playFocus = remember { FocusRequester() }
+    /** Hold OK on an episode: its menu (the episode's code, and the actions). */
+    var episodeMenu by remember { mutableStateOf<Pair<String, List<dev.jbos.tv.ui.guide.ChannelMenuAction>>?>(null) }
     val retryFocus = remember { FocusRequester() }
     val seasonEntry = rememberEntryFocus()
     val seasonMemory = rememberFocusMemory()
@@ -341,9 +343,27 @@ fun SeriesDetailScreen(
                         val isCurrent = progress?.episodeId == episode.id
                         val watched = episode.id in watchedIds ||
                             (resume == null && isCurrent && (progress?.resumePoint?.fraction ?: 0f) >= 0.95f)
+                        // Hold OK: this episode, everything up to it, or the whole season, watched or not.
                         val toggleWatched = {
-                            val now = vm.toggleWatched(episode)
-                            toast.show(if (now) "✓ Marked ${episode.code} as watched" else "Marked ${episode.code} as not watched")
+                            val upToHere = seasons.filter { s -> s.number < episode.season }.flatMap { s -> details?.episodesIn(s.number).orEmpty() } + episodes.take(index + 1)
+                            val seasonDone = episodes.all { it.id in watchedIds }
+                            episodeMenu = episode.code to listOfNotNull(
+                                dev.jbos.tv.ui.guide.ChannelMenuAction(if (watched) "Mark as not watched" else "✓ Mark as watched") {
+                                    episodeMenu = null
+                                    val now = vm.toggleWatched(episode)
+                                    toast.show(if (now) "✓ Marked ${episode.code} as watched" else "Marked ${episode.code} as not watched")
+                                },
+                                dev.jbos.tv.ui.guide.ChannelMenuAction("✓ Mark everything up to here as watched") {
+                                    episodeMenu = null
+                                    vm.setWatched(upToHere, true)
+                                    toast.show("✓ Marked everything up to ${episode.code} as watched")
+                                }.takeIf { upToHere.size > 1 },
+                                dev.jbos.tv.ui.guide.ChannelMenuAction(if (seasonDone) "Mark the season as not watched" else "✓ Mark the season as watched") {
+                                    episodeMenu = null
+                                    vm.setWatched(episodes, !seasonDone)
+                                    toast.show(if (seasonDone) "Marked the season as not watched" else "✓ Marked the season as watched")
+                                }.takeIf { episodes.size > 1 },
+                            )
                         }
                         EpisodeCard(
                             episode = episode,
@@ -383,6 +403,7 @@ fun SeriesDetailScreen(
         ToastHost(toast)
         dev.jbos.tv.ui.common.RatePromptDialog(vm.rating) { toast.show(it) }
     }
+    episodeMenu?.let { (title, actions) -> dev.jbos.tv.ui.guide.ChannelMenu(name = title, actions = actions, onDismiss = { episodeMenu = null }) }
 }
 
 private val EpisodeCardWidth = 260.dp

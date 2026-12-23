@@ -121,6 +121,24 @@ class PosterBrowserViewModel(
         return next
     }
 
+    /** Picks a sort order from the menu; the grid goes back to the top. */
+    fun setSort(order: SortOrder) {
+        if (order == (lastAskedSort ?: sortOrder.value)) return
+        lastAskedSort = order
+        lastFocusedId = null
+        scrollToTop = true
+        save("save the sort order") { repo.setSortOrder(type, order) }
+    }
+
+    /** Films watched to the end or marked by hand: a tick on their posters (none for series). */
+    val watchedIds: StateFlow<Set<Long>> = (if (type == ContentType.MOVIE) library.watchedMovieIds() else flowOf(emptySet()))
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /** Marks a film watched or not (from its menu). */
+    fun setWatched(item: PosterItem, watched: Boolean) {
+        save("mark the film watched") { library.setMovieWatched(item.id, watched) }
+    }
+
     private val requestedCategory = MutableStateFlow<String?>(null)
 
     /** For you with neither picks (no Trakt yet) nor anything on the Watchlist; null until known. */

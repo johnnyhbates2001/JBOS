@@ -108,6 +108,14 @@ data class ChannelFailureEntity(
     val failedAtEpochMs: Long,
 )
 
+/** Films the user has watched (to the end, or marked by hand): the tick on their posters. */
+@Entity(tableName = "watched_movies", primaryKeys = ["accountId", "movieId"])
+data class WatchedMovieEntity(
+    val accountId: String,
+    val movieId: Long,
+    val watchedAtEpochMs: Long,
+)
+
 /** Episodes the user has watched (to the end, or ticked by hand). Survives re-syncs. */
 @Entity(tableName = "watched_episodes", primaryKeys = ["accountId", "episodeId"])
 data class WatchedEpisodeEntity(

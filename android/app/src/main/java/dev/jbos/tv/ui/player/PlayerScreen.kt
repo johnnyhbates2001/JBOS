@@ -11,6 +11,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +88,7 @@ import dev.jbos.tv.ui.components.JbosButton
 import dev.jbos.tv.ui.components.JbosIconButton
 import dev.jbos.tv.ui.components.JbosIcons
 import dev.jbos.tv.ui.components.ChannelLogo
+import dev.jbos.tv.ui.components.rememberMinuteClock
 import dev.jbos.tv.ui.components.GlassPanel
 import dev.jbos.tv.ui.components.LiveBadge
 import dev.jbos.tv.ui.components.ProgressLine
@@ -164,6 +169,8 @@ fun PlayerScreen(
     LaunchedEffect(panelVisible) { if (!panelVisible) panelCategories = false }
     /** The audio & subtitles dialog, and which column gets focus when it opens. */
     var showTracks by remember { mutableStateOf<TrackSection?>(null) }
+    /** The controls' More menu: picture, stream info and the sleep timer. */
+    var showMore by remember { mutableStateOf(false) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
     val toast = rememberToastState()
     /** Paused for a while: the picture is dimmed behind the title and time left. Any key wakes it. */
@@ -196,7 +203,7 @@ fun PlayerScreen(
             bannerVisible = false
         }
     }
-    LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false; panelStart = null } }
+    LaunchedEffect(state.error) { if (state.error != null) { controlsVisible = false; infoVisible = false; panelStart = null; showMore = false } }
     // The channel list closes by itself after a while without a key press.
     LaunchedEffect(panelVisible, lastInteraction) {
         if (panelVisible) {
@@ -265,7 +272,7 @@ fun PlayerScreen(
     LaunchedEffect(state.skipNotice) { state.skipNotice?.let { toast.show(it.text) } }
     // "Still watching?" must hear the answer: a dialog would take the keys, so it closes.
     val sleepWarning = sleep?.warningSecs != null
-    LaunchedEffect(sleepWarning) { if (sleepWarning) showTracks = null }
+    LaunchedEffect(sleepWarning) { if (sleepWarning) { showTracks = null; showMore = false } }
     // Fallback for when no Compose node has focus; normally Back is handled in onPreviewKeyEvent below.
     BackHandler(onBack = ::handleBack)
 
@@ -512,7 +519,8 @@ fun PlayerScreen(
             else if (shownScrub != null) { delay(1_200); shownScrub = null }
         }
         AnimatedVisibility(
-            visible = shownScrub != null && state.error == null,
+            // Not over the controls: their time bar shows the skip itself.
+            visible = shownScrub != null && state.error == null && !controlsVisible,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -560,15 +568,6 @@ fun PlayerScreen(
                     controlsVisible = false
                     infoVisible = true
                 },
-                onStreamInfo = {
-                    lastInteraction = System.currentTimeMillis()
-                    vm.toggleStreamInfo()
-                },
-                onPicture = {
-                    lastInteraction = System.currentTimeMillis()
-                    val mode = vm.cyclePictureMode()
-                    toast.show("Picture: ${mode.label}" + if (state.isLive) " for this channel" else "")
-                },
                 onToggleFavorite = {
                     lastInteraction = System.currentTimeMillis()
                     vm.toggleFavorite()?.let { added ->
@@ -577,22 +576,7 @@ fun PlayerScreen(
                 },
                 detailsLabel = detailsLabel,
                 onDetails = ::openDetails,
-                sleep = sleep,
-                onSleep = {
-                    lastInteraction = System.currentTimeMillis()
-                    val set = vm.cycleSleepTimer()
-                    toast.show(
-                        when {
-                            set == null -> "Sleep timer off"
-                            set.atEnd -> "Sleep timer: playback stops at the end of this " + when (route.kind) {
-                                dev.jbos.tv.ui.nav.PlayerKind.EPISODE -> "episode"
-                                dev.jbos.tv.ui.nav.PlayerKind.MOVIE -> "film"
-                                else -> "programme"
-                            }
-                            else -> "Sleep timer: playback stops in ${set.minutes} min"
-                        },
-                    )
-                },
+                onMore = { showMore = true },
             )
         }
 
@@ -641,6 +625,47 @@ fun PlayerScreen(
         // The sleep timer's last minute: over everything, until a key answers or time's up.
         sleep?.let { s -> s.warningSecs?.let { StillWatchingCard(it, s.reason) } }
         ToastHost(toast)
+    }
+
+    // More: picture, stream info and the sleep timer. It stays open, its labels following each
+    // press, so the picture or the timer can be stepped on without opening it again.
+    if (showMore) {
+        val sleepLabel = when {
+            sleep == null -> "Sleep: off"
+            sleep!!.atEnd -> "Sleep: at the end"
+            else -> "Sleep: ${sleep!!.minutesLeft(System.currentTimeMillis())} min"
+        }
+        dev.jbos.tv.ui.guide.ChannelMenu(
+            name = "More",
+            actions = listOf(
+                dev.jbos.tv.ui.guide.ChannelMenuAction("⛶  Picture: ${state.pictureMode.label}") {
+                    val mode = vm.cyclePictureMode()
+                    toast.show("Picture: ${mode.label}" + if (state.isLive) " for this channel" else "")
+                },
+                dev.jbos.tv.ui.guide.ChannelMenuAction(if (state.streamInfo != null) "Hide stream info" else "Stream info") {
+                    vm.toggleStreamInfo()
+                },
+                dev.jbos.tv.ui.guide.ChannelMenuAction(sleepLabel) {
+                    val set = vm.cycleSleepTimer()
+                    toast.show(
+                        when {
+                            set == null -> "Sleep timer off"
+                            set.atEnd -> "Sleep timer: playback stops at the end of this " + when (route.kind) {
+                                dev.jbos.tv.ui.nav.PlayerKind.EPISODE -> "episode"
+                                dev.jbos.tv.ui.nav.PlayerKind.MOVIE -> "film"
+                                else -> "programme"
+                            }
+                            else -> "Sleep timer: playback stops in ${set.minutes} min"
+                        },
+                    )
+                },
+            ),
+            onDismiss = {
+                showMore = false
+                showControls()
+            },
+            dismissLabel = "Done",
+        )
     }
 
     showTracks?.let { section ->
@@ -714,6 +739,8 @@ internal fun StillWatchingCard(secondsLeft: Int, reason: String? = null) {
 @Composable
 private fun ProgrammeInfoPanel(state: PlayerUiState) {
     val channel = state.channel ?: return
+    // It stays open until closed: its bar and time left keep up.
+    val clock by rememberMinuteClock()
     val now = state.nowNext?.now
     val next = state.nowNext?.next
     Bar {
@@ -742,10 +769,10 @@ private fun ProgrammeInfoPanel(state: PlayerUiState) {
                         Text(Format.timeRange(now.startMs, now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
                         Spacer(Modifier.width(14.dp))
                         val span = (now.stopMs - now.startMs).coerceAtLeast(1)
-                        val fraction = ((System.currentTimeMillis() - now.startMs).toFloat() / span).coerceIn(0f, 1f)
+                        val fraction = ((clock - now.startMs).toFloat() / span).coerceIn(0f, 1f)
                         ProgressLine(fraction, Modifier.width(160.dp), color = JbosPalette.Live)
                         Spacer(Modifier.width(12.dp))
-                        Text(Format.timeLeft(System.currentTimeMillis(), now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
+                        Text(Format.timeLeft(clock, now.stopMs), style = JbosType.Body, color = JbosPalette.Secondary)
                     }
                     now.description?.takeIf { it.isNotBlank() }?.let {
                         Text(it, style = JbosType.Body, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
@@ -914,23 +941,13 @@ private fun Controls(
     primaryFocus: FocusRequester,
     onTracks: (TrackSection) -> Unit,
     onInfo: () -> Unit,
-    onStreamInfo: () -> Unit,
-    onPicture: () -> Unit,
     onToggleFavorite: () -> Unit,
     /** "Film details" or "Series page", or null when there is no page to open. */
     detailsLabel: String? = null,
     onDetails: () -> Unit = {},
-    /** The sleep timer, when one is set; [onSleep] steps it on. */
-    sleep: SleepTimer.State? = null,
-    onSleep: () -> Unit = {},
+    /** Picture, stream info and the sleep timer, in a small menu. */
+    onMore: () -> Unit = {},
 ) {
-    val sleepLabel = when {
-        sleep == null -> "Sleep: off"
-        sleep.atEnd -> "Sleep: at the end"
-        else -> "Sleep: ${sleep.minutesLeft(System.currentTimeMillis())} min"
-    }
-    val pictureLabel = "⛶  ${state.pictureMode.label}"
-    val streamInfoLabel = if (state.streamInfo != null) "Hide stream info" else "Stream info"
     val subtitlesLabel = "Subtitles: " + (state.subtitleTracks.firstOrNull { it.selected }?.let { shortLabel(it) } ?: "Off")
     Bar(fromTop = state.isLive) {
         if (!state.isLive) {
@@ -943,7 +960,8 @@ private fun Controls(
                 Text(state.title, style = JbosType.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(14.dp))
-            Progress(player)
+            // The bar takes focus first: Left/Right skip, OK plays or pauses, Down to the buttons.
+            Progress(player, state.scrub, Modifier.focusRequester(primaryFocus))
             Spacer(Modifier.height(18.dp))
         }
         // Scrolls sideways if the buttons outgrow the screen; focus brings each one into view.
@@ -956,15 +974,13 @@ private fun Controls(
                 JbosButton("More info", onClick = onInfo, icon = JbosIcons.Info, modifier = Modifier.focusRequester(primaryFocus))
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 if (state.subtitleTracks.isNotEmpty()) JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
-                JbosButton(pictureLabel, onClick = onPicture)
-                JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
                 JbosButton(
                     if (state.isFavorite) "Favourite" else "Add to Favourites",
                     onClick = onToggleFavorite,
                     icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
-                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
+                JbosButton("More", onClick = onMore, icon = JbosIcons.More)
             } else {
                 JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
                 JbosIconButton(
@@ -972,16 +988,13 @@ private fun Controls(
                     if (state.isPlaying) "Pause" else "Play",
                     onClick = player::togglePlayPause,
                     large = true,
-                    modifier = Modifier.focusRequester(primaryFocus),
                 )
                 JbosIconButton(JbosIcons.Forward, "Forward 10 seconds", onClick = { player.seekBy(10_000) })
                 JbosButton("Audio (${state.audioTracks.size})", onClick = { onTracks(TrackSection.AUDIO) }, icon = JbosIcons.Audio)
                 JbosButton(subtitlesLabel, onClick = { onTracks(TrackSection.SUBTITLES) })
-                JbosButton(pictureLabel, onClick = onPicture)
-                JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
-                JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
                 detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
                 state.nextEpisodeTitle?.let { JbosButton("Next episode", onClick = { player.playNextEpisode() }, icon = JbosIcons.SkipNext) }
+                JbosButton("More", onClick = onMore, icon = JbosIcons.More)
             }
         }
         // Under the buttons, not after them: text takes no focus, so the row never scrolls to it.
@@ -993,8 +1006,13 @@ private fun Controls(
     }
 }
 
+/**
+ * The time bar of a film or episode, focusable: Left/Right skip (growing with quick presses, as
+ * with the controls hidden), OK plays or pauses (or plays from the spot skipped to). While
+ * skipping it shows where playback will go.
+ */
 @Composable
-private fun Progress(vm: PlayerViewModel) {
+private fun Progress(vm: PlayerViewModel, scrub: ScrubUi?, modifier: Modifier = Modifier) {
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -1004,10 +1022,37 @@ private fun Progress(vm: PlayerViewModel) {
             delay(500)
         }
     }
-    Column {
-        SeekLine(if (duration > 0) position.toFloat() / duration else 0f)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shownAt = scrub?.targetMs ?: position
+    Column(
+        modifier
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val repeat = e.nativeKeyEvent.repeatCount > 0
+                when (e.nativeKeyEvent.keyCode) {
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> { vm.skip(-1, repeat); true }
+                    AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> { vm.skip(+1, repeat); true }
+                    AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (!repeat) { if (vm.isScrubbing) vm.commitScrub(play = true) else vm.togglePlayPause() }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(interactionSource = interaction)
+            .semantics { contentDescription = "Time bar" },
+    ) {
+        SeekLine(if (duration > 0) shownAt.toFloat() / duration else 0f, focused = focused, originFraction = scrub?.let { s -> if (duration > 0) s.originMs.toFloat() / duration else null })
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text(Format.clock(position), style = JbosType.BodyStrong, color = JbosPalette.Text)
+            Text(
+                Format.clock(shownAt) + if (scrub != null) "  (" + (if (scrub.targetMs < scrub.originMs) "−" else "+") + Format.clock(kotlin.math.abs(scrub.targetMs - scrub.originMs)) + ")" else "",
+                style = JbosType.BodyStrong,
+                color = JbosPalette.Text,
+            )
+            if (focused) {
+                Text("   ◀ ▶ skip  ·  OK " + if (scrub != null) "plays from here" else "plays or pauses", style = JbosType.Body, color = JbosPalette.Secondary)
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 if (duration > 0) {
@@ -1023,17 +1068,23 @@ private fun Progress(vm: PlayerViewModel) {
 
 /** Where playback is: a thick track, the played part in the accent, and a round handle at the spot. */
 @Composable
-private fun SeekLine(fraction: Float) {
+private fun SeekLine(fraction: Float, focused: Boolean = false, originFraction: Float? = null) {
     val f = fraction.coerceIn(0f, 1f)
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f)))
-        Box(Modifier.fillMaxWidth(f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(JbosPalette.Accent))
+    // Focused: a thicker track and a bigger handle, so it reads as the thing the remote moves.
+    val track = if (focused) 8.dp else 6.dp
+    val handle = if (focused) 24.dp else 18.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(track).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = if (focused) 0.35f else 0.25f)))
+        Box(Modifier.fillMaxWidth(f).height(track).clip(RoundedCornerShape(4.dp)).background(JbosPalette.Accent))
+        // Where playback was before skipping, for reference.
+        originFraction?.let { o -> Box(Modifier.offset(x = maxWidth * o.coerceIn(0f, 1f)).width(3.dp).height(track + 6.dp).background(Color.White)) }
         Box(
             Modifier
-                .offset(x = (maxWidth * f - 9.dp).coerceIn(0.dp, maxWidth - 18.dp))
-                .size(18.dp)
+                .offset(x = (maxWidth * f - handle / 2).coerceIn(0.dp, maxWidth - handle))
+                .size(handle)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(Color.White),
+                .background(Color.White)
+                .then(if (focused) Modifier.border(3.dp, JbosPalette.Accent, androidx.compose.foundation.shape.CircleShape) else Modifier),
         )
     }
 }
