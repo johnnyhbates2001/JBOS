@@ -219,12 +219,9 @@ fun PlayerScreen(
         var wasPlaying = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    wasPlaying = vm.player.playWhenReady
-                    vm.player.pause()
-                    // Paused in the background already: no player to close when they come back.
-                    vm.cancelSleepTimer()
-                }
+                // (The sleep timer is turned off by the app's own ON_STOP, in JbosNavHost: this
+                // screen's also comes when it closes, and the timer carries on to the next one.)
+                Lifecycle.Event.ON_STOP -> { wasPlaying = vm.player.playWhenReady; vm.player.pause() }
                 Lifecycle.Event.ON_START -> if (wasPlaying) {
                     if (state.isLive) vm.player.seekToDefaultPosition() // jump back to the live edge
                     vm.player.play()

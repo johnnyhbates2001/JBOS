@@ -109,6 +109,18 @@ private fun JbosNavGraph(container: AppContainer) {
     }
     val startDestination = start ?: return LoadingState()
 
+    // Leaving the app (Home pressed) turns the sleep timer off: nothing plays out of sight. The app's
+    // own lifecycle, here outside the screens: a screen's stops each time another opens, and the
+    // timer must carry on from one player to the next.
+    val appLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(appLifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) container.sleepTimer.cancel()
+        }
+        appLifecycle.addObserver(observer)
+        onDispose { appLifecycle.removeObserver(observer) }
+    }
+
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val inPlayer = entry?.destination?.hasRoute<PlayerRoute>() == true
