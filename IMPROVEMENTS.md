@@ -48,6 +48,7 @@ This setup fix is not counted as a cycle.
 | 7 | UI polish + performance (owner's request) | Movies / Series grid | Categories beside 5 columns, 7 in the posters (the old design), switched in one layout pass and slid by drawing only; same poster size both ways | 23cdc01 | 452/0 | 0 errors | Pending: owner watching |
 | 8 | Small feature | Movies / Series grid | The header names the category and the poster's place in it ("Action · 5 of 340") | d37d029 | 455/0 | 0 errors | Pending: owner watching |
 | 9 | Bug (regression from 7) | For you Watchlist row | Row posters were ~61 dp (width and column count from different passes); now the grid's width, passed in | ed6fb21 | 455/0 | 0 errors | Pending: owner watching |
+| 10 | Performance | Player | Time bar and skip bar drawn with drawBehind instead of a BoxWithConstraints of boxes (no subcomposition or relayout per tick) | 92d349d | 456/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -210,6 +211,23 @@ This setup fix is not counted as a cycle.
 - **Build:** `assembleDebug` OK; suite 455/0; lint 0 errors.
 - **TV:** pending (owner watching).
 
+### 10. Player time bar drawn, not laid out (92d349d)
+
+- **Review:** the player controls (performance). `Progress` polls the position every 500 ms; each update
+  recomposed `SeekLine`, a `BoxWithConstraints` (subcomposition) of four boxes with offsets, which were measured
+  and laid out again over the playing video. `ScrubBar` did the same on every skip or scan step.
+- **Change:** both are one `Spacer` with `drawBehind`. The film bar draws the track, played part, skip origin
+  tick and handle (ring when focused), with the handle kept inside the ends as before. A position change now
+  only redraws. The time texts still recompose, as they must to change.
+- **Test:** new `SeekLineTest` renders the bar at 0, 40 %, 60 % (focused, with origin) and 100 %. Screenshot
+  `70_seek_lines` checked: handles inside at both ends, ring and thicker track when focused, origin tick placed.
+  Playback tests can't show the controls (the test host can't play).
+- **Build:** `assembleDebug` OK; suite 456/0; lint 0 errors.
+- **TV:** pending (owner watching). The `perf.sh` journey doesn't play video (Trakt), so this can only be judged
+  by reasoning; it removes work and adds none.
+- **Rejected:** polling the position only every second. The 500 ms tick keeps the clock text from skipping
+  a second now and then, and it's cheap now the bar is drawn.
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -221,6 +239,7 @@ This setup fix is not counted as a cycle.
 - Number-key channel entry in the guide (cycle 6 review): Fire TV remotes have no number keys.
 - Clearing Trakt's paused entry when marking a film watched (cycle 6): Trakt does it itself.
 - The category overlay over a 7-column grid, and a fixed panel with 5 columns (cycle 7): the owner prefers the 5/7 swap.
+- A 1 s position poll in the player (cycle 10): the clock would skip seconds; the bar is cheap now.
 
 ## Blocked / skipped
 
