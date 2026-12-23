@@ -35,6 +35,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -160,6 +161,8 @@ fun PosterBrowserScreen(
     val forYou = !sport && selectedId == Category.FOR_YOU_ID
     val watchlistState by vm.watchlist.collectAsStateWithLifecycle()
     val watchlist = if (forYou) watchlistState.orEmpty() else emptyList()
+    // The list as it is when a Remove runs (after its menu has closed), not when the menu opened.
+    val currentWatchlist by rememberUpdatedState(watchlist)
     val watchlistMemory = rememberFocusMemory()
     val firstWatchlistEntry = rememberEntryFocus()
     val canEnterGrid = movieList.let { it != null && it.categoryId == selectedId && (it.items.isNotEmpty() || watchlist.isNotEmpty()) }
@@ -339,17 +342,19 @@ fun PosterBrowserScreen(
                                             focusedItem = item
                                             setBackdrop(item.posterUrl)
                                         },
-                                        onMenu = { item, index ->
+                                        onMenu = { item, _ ->
                                             favouriteMenu = item to {
                                                 // The poster is about to disappear: move focus off it first.
+                                                val now = currentWatchlist
+                                                val index = now.indexOfFirst { it.id == item.id }
                                                 when {
-                                                    index < watchlist.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
+                                                    index in 0 until now.lastIndex -> focusManager.moveFocus(FocusDirection.Right)
                                                     index > 0 -> focusManager.moveFocus(FocusDirection.Left)
                                                     list.items.isNotEmpty() -> firstPosterEntry.tryFocus()
                                                     else -> categoryEntry.tryFocus()
                                                 }
-                                                vm.removeFavorite(item)
-                                                toast.show("Removed ${DisplayTitle.of(item.name)} from your Watchlist", undo = vm::undoFavoriteRemoval)
+                                                val undoable = vm.removeFavorite(item)
+                                                toast.show("Removed ${DisplayTitle.of(item.name)} from your Watchlist", undo = if (undoable) vm::undoFavoriteRemoval else null)
                                             }
                                         },
                                         onMove = { item, delta -> vm.moveFavorite(item, delta, watchlist) },

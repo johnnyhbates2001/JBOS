@@ -177,7 +177,8 @@ class PosterBrowserViewModel(
     fun toggleFavorite(item: PosterItem): Boolean = favourites.toggle(item.id)
 
     /** Takes [item] off the Watchlist (its Remove): never adds it, whatever has loaded yet. */
-    fun removeFavorite(item: PosterItem) = favourites.remove(item.id)
+    /** Returns whether Undo puts [item] back (see [FavouriteToggles.remove]). */
+    fun removeFavorite(item: PosterItem): Boolean = favourites.remove(item.id)
 
     /** Puts back the favourite removed last, in its old place. */
     fun undoFavoriteRemoval() = favourites.undo()

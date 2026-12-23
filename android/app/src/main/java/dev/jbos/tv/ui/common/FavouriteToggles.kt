@@ -48,11 +48,15 @@ class FavouriteToggles(
         scope.launch { saves.withLock { safely(id, "add") { library.setFavorite(type, id, true) } } }
     }
 
-    /** Takes [id] out (the Watchlist's Remove): never puts it in. */
-    fun remove(id: Long) {
-        if (pending[id] == false) return // on its way out already: keep the Undo for that removal
+    /**
+     * Takes [id] out (the Watchlist's Remove): never puts it in. Returns whether Undo now puts
+     * back [id]; false when it was on its way out already (Undo stays with that removal's toast).
+     */
+    fun remove(id: Long): Boolean {
+        if (pending[id] == false) return lastRemoval?.first == id
         pending[id] = false
         lastRemoval = id to scope.async { saves.withLock { safely(id, "remove") { library.removeFavorite(type, id) } } }
+        return true
     }
 
     /** Puts back the favourite removed last, in its old place. */

@@ -65,6 +65,20 @@ class FavouriteTogglesTest {
         assertTrue(toggles.isFavourite(7))
     }
 
+    @Test fun removingAgain_afterAnotherRemoval_offersNoUndo() {
+        toggles.add(7); toggles.add(8)
+        savedSoon { it.containsAll(listOf(7L, 8L)) }
+        assertTrue(toggles.remove(7))
+        assertTrue(toggles.remove(8))
+        // 7 again, still on its way out: Undo is 8's now, so this Remove offers none.
+        assertFalse(toggles.remove(7))
+        assertTrue(toggles.remove(8)) // the last removal: its Undo stands
+        savedSoon { 7L !in it && 8L !in it }
+        toggles.undo()
+        savedSoon { 8L in it }
+        assertFalse(7L in saved.value)
+    }
+
     @Test fun removeBeforeTheListHasLoaded_neverAdds() {
         toggles.remove(8) // not a favourite, and nothing loaded to say so
         compose.waitFor(1_000) { false }
