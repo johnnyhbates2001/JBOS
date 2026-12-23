@@ -865,7 +865,6 @@ private fun Controls(
                     icon = if (state.isFavorite) JbosIcons.Star else JbosIcons.StarOutline,
                     selected = state.isFavorite,
                 )
-                Text("Up / Down to change channel · OK for the channel list", style = JbosType.Body, color = JbosPalette.Secondary)
             } else {
                 JbosIconButton(JbosIcons.Rewind, "Back 10 seconds", onClick = { player.seekBy(-10_000) })
                 JbosIconButton(
@@ -881,11 +880,14 @@ private fun Controls(
                 JbosButton(pictureLabel, onClick = onPicture)
                 JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
                 detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
-                state.nextEpisodeTitle?.let { next ->
-                    JbosButton("Next episode ▸", onClick = player::playNextEpisode)
-                    Text(next, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                state.nextEpisodeTitle?.let { JbosButton("Next episode ▸", onClick = player::playNextEpisode) }
             }
+        }
+        // Under the buttons, not after them: text takes no focus, so the row never scrolls to it.
+        val hint = if (state.isLive) "Up / Down to change channel  ·  OK for the channel list"
+        else state.nextEpisodeTitle?.let { "Next: $it" }
+        hint?.let {
+            Text(it, style = JbosType.Body, color = JbosPalette.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
