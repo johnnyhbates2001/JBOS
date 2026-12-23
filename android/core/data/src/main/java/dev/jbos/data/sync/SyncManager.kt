@@ -79,6 +79,15 @@ class SyncManager(
     }
 
     /** Runs a sync (or joins the one running) and returns how it ended. For the nightly background sync. */
+    /** Waits for a sync that is running, if any (starting none), and returns the state. */
+    suspend fun awaitCurrent(): SyncState {
+        job?.join()
+        return _state.value
+    }
+
+    /** Whether a sync is running now. */
+    val isRunning: Boolean get() = job?.isActive == true
+
     suspend fun syncAndWait(): SyncState {
         start()
         job?.join()
