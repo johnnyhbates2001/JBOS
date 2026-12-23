@@ -1364,8 +1364,9 @@ private fun SkipPill(label: String) {
 @Composable
 internal fun NextUpCard(nextUp: NextUpUi) {
     val total = nextUp.countdownSecs.coerceAtLeast(1)
-    // The seconds tick once a second; the bar glides between them.
-    val left by animateFloatAsState(
+    // The seconds tick once a second; the bar glides between them. Read only while drawing the bar, so
+    // the card (picture and texts) isn't recomposed and laid out each frame over the playing video.
+    val left = animateFloatAsState(
         targetValue = ((nextUp.secondsLeft - 1).coerceAtLeast(0).toFloat() / total),
         animationSpec = tween(durationMillis = 1_000, easing = LinearEasing),
         label = "nextUpCountdown",
@@ -1403,15 +1404,14 @@ internal fun NextUpCard(nextUp: NextUpUi) {
             ) {
                 Text("▶", style = JbosType.BodyStrong, color = JbosPalette.Text)
             }
-            if (nextUp.autoplay) Box(
+            if (nextUp.autoplay) Spacer(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
                     .height(4.dp)
-                    .background(JbosPalette.Base.copy(alpha = 0.6f)),
-            ) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(left.coerceIn(0f, 1f)).background(JbosPalette.Accent))
-            }
+                    .background(JbosPalette.Base.copy(alpha = 0.6f))
+                    .drawBehind { drawRect(JbosPalette.Accent, size = size.copy(width = size.width * left.value.coerceIn(0f, 1f))) },
+            )
         }
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {

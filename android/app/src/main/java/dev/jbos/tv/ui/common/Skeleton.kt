@@ -46,15 +46,16 @@ import dev.jbos.tv.ui.theme.JbosSpacing
 
 /** A placeholder block: [shape] filled with a sweeping highlight. */
 fun Modifier.skeleton(shape: Shape = JbosShapes.Small): Modifier = composed {
-    val sweep = if (JbosMotion.ambient) {
+    // The sweep's state is read only while drawing: each frame redraws the blocks, and none of them
+    // recomposes (a loading grid has dozens, every frame, while the page is busiest).
+    val sweepState = if (JbosMotion.ambient) {
         val t = rememberInfiniteTransition(label = "skeleton")
-        val x by t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1_400, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
-        x
+        t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1_400, easing = LinearEasing), RepeatMode.Restart), label = "sweep")
     } else {
         null
     }
     clip(shape).background(JbosPalette.PanelHigh.copy(alpha = 0.7f)).drawBehind {
-        if (sweep == null) return@drawBehind
+        val sweep = sweepState?.value ?: return@drawBehind
         val w = size.width
         drawRect(
             Brush.linearGradient(
