@@ -44,6 +44,8 @@ This setup fix is not counted as a cycle.
 | 3 | Small feature | Home | See all at the end of Recently added movies / TV shows, opening that category | 441f4dd | 448/0 | 0 errors | Skipped: owner watching |
 | 4 | Performance | Live guide | Guide rows place programmes with a small Layout instead of a BoxWithConstraints (subcomposition) per row | 577d6e4 | 449/0 | 0 errors | Pending: owner watching; to measure when free |
 | 5 | UI polish | Film page | Action row centred; the round watched button says what it does when focused | 1277bc9 | 450/0 | 0 errors | Skipped: TV offline (asleep) |
+| 6 | Bug | Films / Trakt | Films marked watched or not by hand are sent to Trakt, as episodes are | 4ecc464 | 451/0 | 0 errors | Skipped: TV offline |
+| 7 | UI polish + performance (owner's request) | Movies / Series grid | Categories beside 5 columns, 7 in the posters (the old design), switched in one layout pass and slid by drawing only; same poster size both ways | 23cdc01 | 452/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -140,6 +142,46 @@ This setup fix is not counted as a cycle.
   unbounded row runs off screen (about 1030 dp of 960). (b) Search channel cards showing the same initials
   ("N1") for News 1, 10 and 11: real channels have logos, so this only shows in test data.
 
+### 6. Films marked watched reach Trakt (4ecc464)
+
+- **Review:** the film page and its view model (bugs). The new "Mark as watched" for films (film page, grid and
+  Search menus, Continue watching) only wrote the local tick. Episodes marked by hand go to Trakt, so a film
+  marked in JBOS stayed unwatched on Trakt. That skews For you (Trakt leaves out what you've watched) and every
+  other app.
+- **Change:** `TraktClient.setMoviesWatched` (`/sync/history` or `/history/remove` with a `movies` list) and
+  `TraktRepository.setMovieWatched` (queued after earlier events, every watcher on Household, never throws). A
+  shared app helper `FilmWatched(catalog, library, trakt)` writes the local tick, then Trakt. It is used by the
+  film page, the Movies grid menu, the Search menu and Continue watching's "Mark as watched". A film the player
+  sees to the end is left alone: the scrobble already records it.
+- **Test:** new `TraktTest.tickingAFilmByHand_isSentToTrakt` (one add with `watched_at`, then one remove without).
+- **Build:** `assembleDebug` OK; suite 451/0; lint 0 errors.
+- **TV:** skipped (Stick offline). JBOS Test mustn't write to the owner's Trakt history anyway.
+- **Rejected:** removing the film from Trakt's paused list on Mark as watched. Trakt drops a paused entry once
+  the title is in history, so the extra call adds nothing.
+
+### 7. The category panel: the 5 / 7 column design, smooth (23cdc01)
+
+- **Asked for by the owner.** The UX review (74df2d8) had replaced the side panel, which shrank the grid from 7
+  to 5 columns, with a panel fading over a fixed 7-column grid to stop the jank. The owner found the overlay
+  ugly and preferred the old design. First try: a fixed panel beside a fixed 5-column grid, dimmed in the
+  posters. The owner then asked for the 5/7 swap itself, without jank, and that is what shipped.
+- **Why the old design was janky:** (1) the panel's width was an `animateDpAsState`, so the whole screen was
+  remeasured and relaid out on every frame of the transition (about 15 frames); (2) going from 5 to 7 columns
+  changed every poster's size, so Coil (which sizes requests from layout) decoded each visible image again.
+- **Change:** the panel width and the column count switch in one layout pass. After it, a `graphicsLayer`
+  slide (from `panelShown`, read only while drawing) draws the grid from where it was to where it is, and
+  fades and slides the panel, as before. `panelSpaceFor(width)` gives the panel exactly the room that makes a
+  poster as wide in 5 columns beside it as in 7 without (about 228 dp on the TV). The swap then moves posters
+  and never resizes or reloads one. The header spans the full width again.
+- **Tests:** new `PanelSpaceTest` (equal poster widths at three widths). Every grid test class passes. The
+  screenshots `43_genres_movies` (categories and 5 columns) and `27_sorted_grid` (7 columns) both show 188 px
+  posters and full header titles.
+- **Build:** `assembleDebug` OK; suite 452/0; lint 0 errors.
+- **TV:** pending. The owner is watching on the real JBOS. The `perf.sh` journey enters and leaves the Movies
+  and Series grids, so it covers this; compare with the baseline when the TV is free.
+- **Rejected:** (a) the overlay as it was: the owner found it ugly. (b) A fixed panel with a fixed 5-column
+  grid: steady, but the owner prefers 7 columns once in the posters.
+
 ## Rejected ideas (not to be revisited)
 
 - Search row headers saying "Hold OK for options" (cycle 1): clutter; the grid teaches the gesture.
@@ -148,6 +190,9 @@ This setup fix is not counted as a cycle.
 - Guide timeline drawn by hand with TextMeasurer (cycle 4): complexity for an unproven gain.
 - A permanently labelled watched pill on the film page (cycle 5): overflows the row in the worst case.
 - Search channel-card initials collisions (cycle 5): only visible with logo-less test data.
+- Number-key channel entry in the guide (cycle 6 review): Fire TV remotes have no number keys.
+- Clearing Trakt's paused entry when marking a film watched (cycle 6): Trakt does it itself.
+- The category overlay over a 7-column grid, and a fixed panel with 5 columns (cycle 7): the owner prefers the 5/7 swap.
 
 ## Blocked / skipped
 
@@ -156,8 +201,10 @@ This setup fix is not counted as a cycle.
 - Cycle 3 TV step: owner watching. Cycle 3 took the feature slot ahead of performance for that reason.
 - Cycle 4 TV step: owner watching.
 - Cycle 5 TV step: Stick offline (asleep); not woken.
+- Cycle 6 TV step: Stick offline.
+- Cycle 7 TV step: owner watching.
 
 ## Pending measurements
 
-- Cycles 1–4 were not measured on the TV. When it is free: install HEAD as JBOS Test and run `perf.sh 4`
+- Cycles 1–7 were not measured on the TV (cycle 7, the grid, matters most). When it is free: install HEAD as JBOS Test and run `perf.sh 4`
   (first run is a warm-up), compare with the baseline, and look at the guide, Search and Home See all on screen.
