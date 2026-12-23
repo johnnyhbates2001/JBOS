@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -73,13 +74,24 @@ class ProfilesViewModel(private val repo: ProfileRepository) : ViewModel() {
     val profiles: StateFlow<List<Profile>> = repo.profiles.stateIn(viewModelScope, SharingStarted.Eagerly, listOf(Profile.HOUSEHOLD))
     val active: StateFlow<Profile> = repo.active.stateIn(viewModelScope, SharingStarted.Eagerly, Profile.HOUSEHOLD)
 
-    fun switchTo(profile: Profile) { viewModelScope.launch { repo.switchTo(profile.id) } }
-    fun add(name: String, thenUse: Boolean = false) {
-        viewModelScope.launch { repo.add(name)?.let { if (thenUse) repo.switchTo(it.id) } }
+    fun switchTo(profile: Profile) = save("switch profile") { repo.switchTo(profile.id) }
+    fun add(name: String, thenUse: Boolean = false) = save("add a profile") { repo.add(name)?.let { if (thenUse) repo.switchTo(it.id) } }
+    fun rename(profile: Profile, name: String) = save("rename the profile") { repo.rename(profile.id, name) }
+    fun nextColor(profile: Profile) = save("change the colour") { repo.setColor(profile.id, profile.colorIndex + 1) }
+    fun delete(profile: Profile) = save("delete the profile") { repo.delete(profile.id) }
+
+    /** From a key press: a failure (no account any more, a database error) is logged, not thrown, which would crash the app. */
+    private fun save(what: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dev.jbos.data.log.JbosLog.w("Profiles", "Couldn't $what", e)
+            }
+        }
     }
-    fun rename(profile: Profile, name: String) { viewModelScope.launch { repo.rename(profile.id, name) } }
-    fun nextColor(profile: Profile) { viewModelScope.launch { repo.setColor(profile.id, profile.colorIndex + 1) } }
-    fun delete(profile: Profile) { viewModelScope.launch { repo.delete(profile.id) } }
 }
 
 /** A round coloured badge with the profile's first letter. */
@@ -146,7 +158,14 @@ fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Who's watching?", style = JbosType.Display, color = JbosPalette.Text)
                 Spacer(Modifier.height(48.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.Top) {
+                // Up to eight people: more than the screen's width holds, so the row scrolls, keeping the
+                // focused one clear of the edge.
+                dev.jbos.tv.ui.components.EdgeMarginScroll(96.dp) {
+                Row(
+                    Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 48.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(36.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
                     profiles.forEach { profile ->
                         ProfileTile(
                             profile,
@@ -155,6 +174,7 @@ fun ProfilePicker(profiles: List<Profile>, active: Profile, onPick: (Profile) ->
                             modifier = if (profile.id == active.id) Modifier.focusRequester(first) else Modifier,
                         )
                     }
+                }
                 }
                 Spacer(Modifier.height(48.dp))
                 Text(

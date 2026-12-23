@@ -107,6 +107,22 @@ class ProfilesTest {
         compose.screenshot("profile_picker")
     }
 
+    @Test fun picker_reachesTheLastOfEightPeople() {
+        val people = listOf(Profile.HOUSEHOLD) + (2L..8L).map { Profile(id = it, name = "Person $it", colorIndex = it.toInt()) }
+        var picked: Profile? = null
+        compose.setContent {
+            dev.jbos.tv.ui.theme.JbosTheme {
+                dev.jbos.tv.ui.profiles.ProfilePicker(people, Profile.HOUSEHOLD, onPick = { picked = it })
+            }
+        }
+        compose.awaitFocusOn("Household")
+        compose.press(KeyEvent.KEYCODE_DPAD_RIGHT, times = 7)
+        compose.awaitFocusOn("Person 8")
+        compose.screenshot("profile_picker_eight")
+        compose.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(compose.waitFor(2_000) { picked?.name == "Person 8" })
+    }
+
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun switchFromTheRail() {
         runBlocking { container.profileRepository.add("Sam") }

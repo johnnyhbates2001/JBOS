@@ -155,6 +155,11 @@ fun SettingsScreen(
     // Deleting a profile removes the focused button: focus then goes to "Add profile…", not nowhere.
     val addProfileFocus = remember { FocusRequester() }
     var refocusAfterDelete by remember { mutableStateOf(false) }
+    // Delete pressed once: which profile is waiting for the second OK, for a few seconds.
+    var confirmDeleteId by remember { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(confirmDeleteId) {
+        if (confirmDeleteId != null) { kotlinx.coroutines.delay(5_000); confirmDeleteId = null }
+    }
     androidx.compose.runtime.LaunchedEffect(profiles.size) {
         if (refocusAfterDelete) {
             refocusAfterDelete = false
@@ -310,7 +315,29 @@ fun SettingsScreen(
                                     Row(Modifier.padding(start = 40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         JbosButton("Rename", onClick = { renamingProfile = profile })
                                         JbosButton("Colour", onClick = { profilesVm.nextColor(profile) })
-                                        JbosButton("Delete", onClick = { refocusAfterDelete = true; profilesVm.delete(profile) })
+                                        // Deleting takes everything the person saved, for good: a second OK confirms.
+                                        val confirming = confirmDeleteId == profile.id
+                                        JbosButton(
+                                            if (confirming) "OK again to delete" else "Delete",
+                                            onClick = {
+                                                if (confirming) {
+                                                    confirmDeleteId = null
+                                                    refocusAfterDelete = true
+                                                    profilesVm.delete(profile)
+                                                } else {
+                                                    confirmDeleteId = profile.id
+                                                }
+                                            },
+                                            selected = confirming,
+                                        )
+                                    }
+                                    if (confirmDeleteId == profile.id) {
+                                        Text(
+                                            "Deletes ${profile.name}'s favourites, Watchlist and Continue watching.",
+                                            style = JbosType.Meta,
+                                            color = JbosPalette.Error,
+                                            modifier = Modifier.padding(start = 40.dp),
+                                        )
                                     }
                                 }
                             }
