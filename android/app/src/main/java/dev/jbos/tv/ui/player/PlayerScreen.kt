@@ -348,6 +348,15 @@ fun PlayerScreen(
                         if (state.isLive) { vm.zap(+1); true } else false
                     AndroidKeyEvent.KEYCODE_CHANNEL_DOWN, AndroidKeyEvent.KEYCODE_PAGE_DOWN ->
                         if (state.isLive) { vm.zap(-1); true } else false
+                    // Remotes with ⏭ / ⏮: channels on live TV; the next episode in a series.
+                    AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> when {
+                        repeat -> true
+                        state.isLive -> { vm.zap(+1); true }
+                        state.nextEpisodeTitle != null -> { vm.playNextEpisode(); true }
+                        else -> false
+                    }
+                    AndroidKeyEvent.KEYCODE_MEDIA_PREVIOUS ->
+                        if (state.isLive) { if (!repeat) vm.zap(-1); true } else false
                     // Up = next channel, as on most set-top boxes.
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> when {
                         state.isLive -> { vm.zap(+1); true }

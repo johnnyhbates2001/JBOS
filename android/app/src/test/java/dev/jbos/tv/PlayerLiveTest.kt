@@ -58,6 +58,16 @@ class PlayerLiveTest {
     }
 
     @Test
+    fun mediaNextAndPrevious_changeChannel() {
+        play(1001, "1")
+        compose.awaitText("1  News 1", 5_000)
+        compose.press(KeyEvent.KEYCODE_MEDIA_NEXT, settleMs = 600)
+        compose.awaitText("2  News 2")
+        compose.press(KeyEvent.KEYCODE_MEDIA_PREVIOUS, settleMs = 600)
+        compose.awaitText("1  News 1")
+    }
+
+    @Test
     fun previous_canBeAChannelFromAnotherCategory() {
         // Sport 3 was watched before (e.g. picked from the guide), then News 4 is opened.
         runBlocking { container.catalogRepository.setLastChannel(2003) }
