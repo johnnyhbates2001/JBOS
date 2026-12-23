@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
@@ -1068,25 +1069,35 @@ private fun Progress(vm: PlayerViewModel, scrub: ScrubUi?, modifier: Modifier = 
 
 /** Where playback is: a thick track, the played part in the accent, and a round handle at the spot. */
 @Composable
-private fun SeekLine(fraction: Float, focused: Boolean = false, originFraction: Float? = null) {
+internal fun SeekLine(fraction: Float, focused: Boolean = false, originFraction: Float? = null) {
     val f = fraction.coerceIn(0f, 1f)
     // Focused: a thicker track and a bigger handle, so it reads as the thing the remote moves.
     val track = if (focused) 8.dp else 6.dp
     val handle = if (focused) 24.dp else 18.dp
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.fillMaxWidth().height(track).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = if (focused) 0.35f else 0.25f)))
-        Box(Modifier.fillMaxWidth(f).height(track).clip(RoundedCornerShape(4.dp)).background(JbosPalette.Accent))
-        // Where playback was before skipping, for reference.
-        originFraction?.let { o -> Box(Modifier.offset(x = maxWidth * o.coerceIn(0f, 1f)).width(3.dp).height(track + 6.dp).background(Color.White)) }
-        Box(
-            Modifier
-                .offset(x = (maxWidth * f - handle / 2).coerceIn(0.dp, maxWidth - handle))
-                .size(handle)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(Color.White)
-                .then(if (focused) Modifier.border(3.dp, JbosPalette.Accent, androidx.compose.foundation.shape.CircleShape) else Modifier),
-        )
-    }
+    val rest = Color.White.copy(alpha = if (focused) 0.35f else 0.25f)
+    // Drawn, not laid out: the position moves twice a second while the controls show, and each move
+    // only redraws this (it was a BoxWithConstraints of four boxes, recomposed and relaid out).
+    Spacer(
+        Modifier.fillMaxWidth().height(24.dp).drawBehind {
+            val t = track.toPx()
+            val top = (size.height - t) / 2
+            val corner = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+            drawRoundRect(rest, androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, t), corner)
+            if (f > 0f) drawRoundRect(JbosPalette.Accent, androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size(size.width * f, t), corner)
+            // Where playback was before skipping, for reference.
+            originFraction?.let { o ->
+                val h = t + 6.dp.toPx()
+                drawRect(Color.White, androidx.compose.ui.geometry.Offset(size.width * o.coerceIn(0f, 1f), (size.height - h) / 2), androidx.compose.ui.geometry.Size(3.dp.toPx(), h))
+            }
+            val radius = handle.toPx() / 2
+            val centre = androidx.compose.ui.geometry.Offset((size.width * f).coerceIn(radius, size.width - radius), size.height / 2)
+            drawCircle(Color.White, radius, centre)
+            if (focused) {
+                val ring = 3.dp.toPx()
+                drawCircle(JbosPalette.Accent, radius - ring / 2, centre, style = androidx.compose.ui.graphics.drawscope.Stroke(ring))
+            }
+        },
+    )
 }
 
 
@@ -1115,15 +1126,16 @@ private fun ScrubBar(scrub: ScrubUi, title: String) {
         }
         val duration = scrub.durationMs
         if (duration != null) {
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f)),
-            ) {
-                val target = (scrub.targetMs.toFloat() / duration).coerceIn(0f, 1f)
-                val origin = (scrub.originMs.toFloat() / duration).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth(target).fillMaxHeight().background(JbosPalette.Accent))
-                // Where playback was, for reference.
-                Box(Modifier.offset(x = maxWidth * origin).width(3.dp).fillMaxHeight().background(Color.White))
-            }
+            val target = (scrub.targetMs.toFloat() / duration).coerceIn(0f, 1f)
+            val origin = (scrub.originMs.toFloat() / duration).coerceIn(0f, 1f)
+            // Drawn, not laid out: it moves with every skip and scan step.
+            Spacer(
+                Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.25f)).drawBehind {
+                    drawRect(JbosPalette.Accent, size = androidx.compose.ui.geometry.Size(size.width * target, size.height))
+                    // Where playback was, for reference.
+                    drawRect(Color.White, androidx.compose.ui.geometry.Offset(size.width * origin, 0f), androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
+                },
+            )
         }
         if (scrub.mode == Scrubber.Mode.SCAN) {
             Text(
