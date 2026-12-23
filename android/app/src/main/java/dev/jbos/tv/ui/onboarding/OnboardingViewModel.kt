@@ -63,7 +63,13 @@ class OnboardingViewModel(private val accounts: AccountRepository) : ViewModel()
         viewModelScope.launch {
             try {
                 val (creds, status) = accounts.validate(s.serverUrl, s.username, s.password)
-                _state.update { it.copy(checking = false, validated = creds, status = status, serverUrl = creds.serverUrl) }
+                _state.update {
+                    // A field edited while it was checking: this result is for the old values.
+                    if (it.serverUrl != s.serverUrl || it.username != s.username || it.password != s.password) it.copy(checking = false)
+                    else it.copy(checking = false, validated = creds, status = status, serverUrl = creds.serverUrl)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(checking = false, error = Format.error(e)) }
             }
@@ -74,7 +80,15 @@ class OnboardingViewModel(private val accounts: AccountRepository) : ViewModel()
         val creds = _state.value.validated ?: return
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
-            accounts.save(creds)
+            try {
+                accounts.save(creds)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                dev.jbos.data.log.JbosLog.w("Onboarding", "Couldn't save the login", e)
+                _state.update { it.copy(saving = false, error = "Couldn't save the login: " + Format.error(e)) }
+                return@launch
+            }
             onSaved()
         }
     }
