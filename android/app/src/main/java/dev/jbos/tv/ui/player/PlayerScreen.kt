@@ -1373,7 +1373,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
     )
     Row(
         Modifier
-            .width(560.dp)
+            .width(600.dp) // room for both key hints in the text column ("Keep watching  Back" was cut to "Bac")
             .background(JbosPalette.Panel.copy(alpha = 0.94f), JbosShapes.Panel)
             .border(1.dp, JbosPalette.GlassStroke, JbosShapes.Panel)
             .padding(14.dp),
@@ -1381,7 +1381,7 @@ internal fun NextUpCard(nextUp: NextUpUi) {
     ) {
         Box(
             Modifier
-                .width(208.dp)
+                .width(192.dp)
                 .aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(10.dp))
                 .background(JbosPalette.PanelHigh),

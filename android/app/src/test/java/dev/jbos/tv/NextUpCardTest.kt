@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import dev.jbos.tv.ui.player.NextUpCard
 import dev.jbos.tv.ui.player.NextUpUi
 import dev.jbos.tv.ui.theme.JbosTheme
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,9 +31,21 @@ class NextUpCardTest {
     }
 
     @Test fun autoplay_countsDown() {
-        show(NextUpUi(title = "What the Gulls Saw", secondsLeft = 7, code = "S1 E4"))
+        show(NextUpUi(title = "What the Gulls Saw", secondsLeft = 7, code = "S1 E4", showName = "Harbour Lights"))
         compose.awaitText("NEXT EPISODE IN 7")
         compose.awaitText("Play now")
+        // Both key hints fit whole: "Keep watching  Back" was once cut to "Bac".
+        for (text in listOf("Play now", "OK", "Keep watching", "Back")) {
+            assertFalse("\"$text\" is cut off", isCut(text))
+        }
+    }
+
+    /** Whether [text]'s laid-out line overflows the room it was given. */
+    private fun isCut(text: String): Boolean {
+        val node = compose.onNode(androidx.compose.ui.test.hasText(text)).fetchSemanticsNode()
+        val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.single().hasVisualOverflow
     }
 
     @Test fun autoplayOff_waitsForOk_evenAtTheEnd() {
