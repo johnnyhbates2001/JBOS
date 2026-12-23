@@ -138,7 +138,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                 onClick = {
                                     vm.toggleGroup(group)
                                     val hiding = if (group.key.isEmpty()) group.hiddenCount < group.total else !group.groupHidden
-                                    toast.show(if (hiding) "Hid ${group.label}" else "Showing ${group.label}")
+                                    toast.show(if (hiding) "${group.label} hidden" else "Showing ${group.label}")
                                 },
                                 onLongClick = showOnly,
                                 modifier = Modifier
@@ -200,7 +200,7 @@ fun CategoryManagerScreen(type: ContentType, onBack: () -> Unit) {
                                         toast.show("Show ${selectedGroup.label} first, on the left")
                                     } else {
                                         vm.toggleCategory(item)
-                                        toast.show(if (item.hidden) "Showing ${item.displayName}" else "Hid ${item.displayName}")
+                                        toast.show(if (item.hidden) "Showing ${item.displayName}" else "${item.displayName} hidden")
                                     }
                                 },
                                 modifier = Modifier
