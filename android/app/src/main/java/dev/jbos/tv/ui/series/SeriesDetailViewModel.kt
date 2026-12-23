@@ -204,7 +204,10 @@ class SeriesDetailViewModel(
 
     fun toggleFavorite(): Boolean {
         val now = !isFavorite.value
-        viewModelScope.launch { library.setFavorite(ContentType.SERIES, seriesId, now) }
+        viewModelScope.launch {
+            runCatching { library.setFavorite(ContentType.SERIES, seriesId, now) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; JbosLog.w(TAG, "Couldn't save the favourite", it) }
+        }
         return now
     }
 

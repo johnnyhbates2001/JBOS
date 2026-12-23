@@ -65,15 +65,27 @@ class MovieDetailViewModel(
         rating.refresh()
     }
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+    /** TMDB's extras were asked for (once a film is known: from the catalog, else from the details). */
+    private var extrasAsked = false
+
+    private fun askExtras(movie: Movie) {
+        if (extrasAsked || titleExtras == null) return
+        extrasAsked = true
+        viewModelScope.launch { titleExtras.movie(movie)?.let { _extras.value = it } }
+    }
+
     fun load() {
+        // Retry pressed again: the load before it mustn't finish late and put its error back.
+        loadJob?.cancel()
         _state.update { it.copy(loading = true, error = null) }
         val started = System.nanoTime()
         // The catalog row first, so the page shows at once; the other copies and get_vod_info
         // then arrive side by side, neither waiting for the other.
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val cached = runCatching { repo.movie(streamId) }.getOrNull()
             if (cached != null) _state.update { it.copy(movie = it.movie ?: cached) }
-            if (cached != null && titleExtras != null) launch { titleExtras.movie(cached)?.let { _extras.value = it } }
+            if (cached != null) askExtras(cached)
             dev.jbos.data.log.JbosLog.i(TAG, "Film from catalog in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
             launch {
                 val versions = runCatching { repo.movieVersions(streamId) }.getOrDefault(emptyList())
@@ -84,6 +96,13 @@ class MovieDetailViewModel(
                 val details = repo.movieDetails(streamId)
                 _state.update { it.copy(details = details, movie = details.movie, loading = false) }
                 dev.jbos.data.log.JbosLog.i(TAG, "Details in ${dev.jbos.data.log.JbosLog.msSince(started)} ms")
+                // Not in the catalog (yet): the film is only known now, for TMDB and its Trakt rating.
+                if (cached == null) {
+                    askExtras(details.movie)
+                    rating.refresh()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = Format.error(e)) }
             }
@@ -93,7 +112,13 @@ class MovieDetailViewModel(
     /** The user chose another copy: the Movies grid shows it for this title from now on. */
     fun pickVersion(version: MovieVersion) {
         val versions = _state.value.versions
-        viewModelScope.launch { repo.pickMovieVersion(version.movie.id, versions) }
+        // The page closes straight away (it reopens on the copy chosen): the save mustn't go with it.
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { repo.pickMovieVersion(version.movie.id, versions) }
+                    .onFailure { dev.jbos.data.log.JbosLog.w(TAG, "Couldn't save the version picked", it) }
+            }
+        }
     }
 
     private companion object { const val TAG = "MovieDetail" }
@@ -101,7 +126,10 @@ class MovieDetailViewModel(
     /** Returns whether the movie is now a favourite. */
     fun toggleFavorite(): Boolean {
         val nowFavorite = !isFavorite.value
-        viewModelScope.launch { library.setFavorite(ContentType.MOVIE, streamId, nowFavorite) }
+        viewModelScope.launch {
+            runCatching { library.setFavorite(ContentType.MOVIE, streamId, nowFavorite) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; dev.jbos.data.log.JbosLog.w(TAG, "Couldn't save the favourite", it) }
+        }
         return nowFavorite
     }
 }
