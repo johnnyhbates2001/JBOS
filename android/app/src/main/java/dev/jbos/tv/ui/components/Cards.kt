@@ -193,10 +193,22 @@ private const val FALLBACK_AFTER_MS = 1_500L
  * without a poster still looks designed. Also the card's text for tests and TalkBack.
  */
 @Composable
-fun ArtFallback(title: String, modifier: Modifier = Modifier, year: Int? = null, large: Boolean = false) {
+fun ArtFallback(
+    title: String,
+    modifier: Modifier = Modifier,
+    year: Int? = null,
+    large: Boolean = false,
+    /** Off where the title is shown beside it anyway (the Home banner, under a Continue watching card). */
+    showTitle: Boolean = true,
+) {
     val colors = remember(title) { fallbackColors(title) }
     Box(modifier.fillMaxSize().background(Brush.linearGradient(colors))) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+        // Not drawn, but still the card's text for tests and TalkBack.
+        if (!showTitle) {
+            Box(Modifier.matchParentSize().semantics { text = AnnotatedString(title) })
+            return@Box
+        }
         // "Roma - Milan · 15 Apr 2026": the match large, the date under it (still one text for tests and TalkBack).
         val cut = title.lastIndexOf(" · ").takeIf { it > 0 && it + 3 < title.length }
         Column(
@@ -291,7 +303,7 @@ fun LandscapeCard(
             if (isLogo) {
                 ChannelLogo(title, imageUrl, Modifier.align(Alignment.Center).fillMaxSize().padding(horizontal = 36.dp, vertical = 22.dp))
             } else {
-                PhotoOver(imageUrl) { ArtFallback(shown) }
+                PhotoOver(imageUrl) { ArtFallback(shown, showTitle = false) }
             }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp))

@@ -144,7 +144,7 @@ fun HomeHero(
                         modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = zoom.value; scaleY = zoom.value },
                     )
                 } else {
-                    ArtFallback(DisplayTitle.of(s.item.name), Modifier.fillMaxSize(), large = true)
+                    ArtFallback(DisplayTitle.of(s.item.name), Modifier.fillMaxSize(), large = true, showTitle = false)
                 }
                 Box(Modifier.fillMaxSize().background(artScrim()))
                 Box(Modifier.fillMaxSize().background(bottomScrim()))
