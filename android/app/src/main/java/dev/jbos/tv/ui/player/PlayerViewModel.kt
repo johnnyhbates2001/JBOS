@@ -365,7 +365,7 @@ class PlayerViewModel(
                         PlayerKind.EPISODE -> episode?.let { ep ->
                             val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 1L
                             viewModelScope.launch { library.markEpisodeWatched(ep, duration) }
-                            playNextEpisode()
+                            autoplayNextEpisode(fromCredits = false)
                         }
                         PlayerKind.LIVE, PlayerKind.CATCHUP -> {
                             // A live channel never ends: the provider dropped it. Tune it again, as after an error.
@@ -629,6 +629,29 @@ class PlayerViewModel(
     /** Still watching: turns the sleep timer off. */
     fun cancelSleepTimer() = sleepTimer.cancel()
 
+    /** Episodes that started by themselves since the last key press. */
+    private var autoplayedInARow = 0
+
+    /** A key was pressed: someone is watching. */
+    fun noteInteraction() { autoplayedInARow = 0 }
+
+    /**
+     * The next episode, started by itself (the countdown ran out, or the episode ended). After
+     * [AUTOPLAY_CHECK_AFTER] in a row with no key pressed, it asks "Still watching?" too: nobody
+     * answering stops playback rather than playing on all night.
+     */
+    private fun autoplayNextEpisode(fromCredits: Boolean) {
+        val before = episode
+        playNextEpisode(fromCredits)
+        if (episode === before) return // the last one: nothing played
+        autoplayedInARow++
+        if (autoplayedInARow >= AUTOPLAY_CHECK_AFTER) {
+            JbosLog.i(TAG, "$autoplayedInARow episodes in a row with no key pressed: asking if still watching")
+            sleepTimer.warnNow(autoplayedInARow)
+            autoplayedInARow = 0
+        }
+    }
+
     // ---------- Trakt (TODO 26) ----------
 
     /** Whether Trakt was last told this film or episode is playing. */
@@ -798,7 +821,7 @@ class PlayerViewModel(
         _state.update { it.copy(skipIntro = skipIntro, skipRecap = skipRecap, nextUp = countdown?.let { s -> nextUpUi(nextTitle!!, s) }) }
         if (countdown == 0L && player.isPlaying) {
             JbosLog.i(TAG, "Countdown finished: next episode")
-            playNextEpisode(fromCredits = true)
+            autoplayNextEpisode(fromCredits = true)
         }
     }
 
@@ -1567,6 +1590,8 @@ class PlayerViewModel(
         fun nearlyDone(positionMs: Long, durationMs: Long): Boolean =
             durationMs > 0 && positionMs >= durationMs / 2 && (positionMs >= durationMs - 10 * 60_000L || positionMs >= durationMs * 0.9)
         const val SAVE_INTERVAL_MS = 15_000L
+        /** Episodes in a row playing by themselves before "Still watching?" is asked. */
+        const val AUTOPLAY_CHECK_AFTER = 3
         const val ZAP_DEBOUNCE_MS = 350L
         /** How often downloaded subtitles check the position: well under a frame of reading time. */
         const val SUBTITLE_TICK_MS = 100L

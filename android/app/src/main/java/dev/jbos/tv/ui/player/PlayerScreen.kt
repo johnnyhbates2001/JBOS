@@ -291,7 +291,10 @@ fun PlayerScreen(
             .background(Color.Black)
             .onFocusChanged { playerHasFocus = it.hasFocus }
             .onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown) lastInteraction = System.currentTimeMillis()
+                if (it.type == KeyEventType.KeyDown) {
+                    lastInteraction = System.currentTimeMillis()
+                    vm.noteInteraction()
+                }
                 // Any key wakes the pause screen and does nothing else, except ▶, which also plays.
                 val code = it.nativeKeyEvent.keyCode
                 val play = code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || code == AndroidKeyEvent.KEYCODE_MEDIA_PLAY
@@ -300,7 +303,7 @@ fun PlayerScreen(
                     vm.cancelSleepTimer()
                     pauseScreen = false
                     wakeKey = code
-                    toast.show("Sleep timer off")
+                    toast.show(if (sleep?.episodesInARow != null) "Carrying on" else "Sleep timer off")
                     return@onPreviewKeyEvent true
                 }
                 if (pauseScreen && it.type == KeyEventType.KeyDown) {
@@ -611,7 +614,7 @@ fun PlayerScreen(
                 ?.let { (it - vm.player.currentPosition).coerceAtLeast(0) },
         )
         // The sleep timer's last minute: over everything, until a key answers or time's up.
-        sleep?.warningSecs?.let { StillWatchingCard(it) }
+        sleep?.let { s -> s.warningSecs?.let { StillWatchingCard(it, s.episodesInARow) } }
         ToastHost(toast)
     }
 
@@ -660,13 +663,21 @@ fun PlayerScreen(
 
 /** The sleep timer's last minute: any key keeps watching; at 0 playback stops and the player closes. */
 @Composable
-internal fun StillWatchingCard(secondsLeft: Int) {
+internal fun StillWatchingCard(secondsLeft: Int, episodesInARow: Int? = null) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.widthIn(max = 560.dp), strong = true) {
             Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Still watching?", style = JbosType.Headline, color = JbosPalette.Text)
                 Spacer(Modifier.height(12.dp))
-                Text("Sleep timer: stopping in $secondsLeft s", style = JbosType.BodyStrong, color = JbosPalette.Accent)
+                if (episodesInARow != null) {
+                    Text("$episodesInARow episodes have played in a row.", style = JbosType.Body, color = JbosPalette.Text)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    if (episodesInARow != null) "Stopping in $secondsLeft s" else "Sleep timer: stopping in $secondsLeft s",
+                    style = JbosType.BodyStrong,
+                    color = JbosPalette.Accent,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text("Press any button to keep watching.", style = JbosType.Body, color = JbosPalette.Secondary)
             }

@@ -19,8 +19,12 @@ class SleepTimer(
     private val now: () -> Long = System::currentTimeMillis,
     private val onTimeUp: () -> Unit,
 ) {
-    /** Set for [minutes], ending at [endsAtMs]; [warningSecs] counts down the last minute. */
-    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null) {
+    /**
+     * Set for [minutes], ending at [endsAtMs]; [warningSecs] counts down the last minute.
+     * [episodesInARow]: not a timer the user set, but [warnNow] after that many episodes played
+     * by themselves (minutes is then 0).
+     */
+    data class State(val minutes: Int, val endsAtMs: Long, val warningSecs: Int? = null, val episodesInARow: Int? = null) {
         /** Whole minutes left, rounded up: "Sleep: 23 min". */
         fun minutesLeft(now: Long): Int = (((endsAtMs - now).coerceAtLeast(0) + 59_999) / 60_000).toInt()
     }
@@ -47,13 +51,27 @@ class SleepTimer(
         _state.value = State(minutes, now() + total)
         job = scope.launch {
             delay(total - WARNING_MS)
-            for (left in (WARNING_MS / 1000).toInt() downTo 1) {
-                _state.update { it?.copy(warningSecs = left) }
-                delay(1_000)
-            }
-            _state.value = null
-            onTimeUp()
+            countDown()
         }
+    }
+
+    /**
+     * Asks "Still watching?" straight away (any timer set is replaced): [episodes] played one
+     * after another with no key pressed.
+     */
+    fun warnNow(episodes: Int) {
+        job?.cancel()
+        _state.value = State(0, now() + WARNING_MS, episodesInARow = episodes)
+        job = scope.launch { countDown() }
+    }
+
+    private suspend fun countDown() {
+        for (left in (WARNING_MS / 1000).toInt() downTo 1) {
+            _state.update { it?.copy(warningSecs = left) }
+            delay(1_000)
+        }
+        _state.value = null
+        onTimeUp()
     }
 
     fun cancel() = set(null)

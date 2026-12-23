@@ -33,4 +33,15 @@ class StillWatchingCardTest {
         compose.awaitText("Sleep timer: stopping in 42 s")
         compose.screenshot("62_still_watching")
     }
+
+    @Test fun afterEpisodesInARow_saysSo() {
+        compose.setContent {
+            JbosTheme {
+                Box(Modifier.fillMaxSize().background(Color(0xFF203040))) { StillWatchingCard(42, episodesInARow = 3) }
+            }
+        }
+        compose.awaitText("3 episodes have played in a row.")
+        compose.awaitText("Stopping in 42 s")
+        compose.screenshot("62_still_watching_episodes")
+    }
 }

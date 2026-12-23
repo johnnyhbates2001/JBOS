@@ -56,6 +56,24 @@ class SleepTimerTest {
         assertNull(t.state.value)
     }
 
+    @Test fun warnNow_asksStraightAway_andStopsAfterAMinute() = runTest {
+        var stopped = 0
+        val t = timer { stopped++ }
+        t.set(90) // replaced by the question
+        t.warnNow(3)
+        runCurrent()
+        assertEquals(60, t.state.value?.warningSecs)
+        assertEquals(3, t.state.value?.episodesInARow)
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(1, stopped)
+        assertNull(t.state.value)
+        // Nothing left over from the 90 minutes.
+        advanceTimeBy(120 * 60_000L)
+        runCurrent()
+        assertEquals(1, stopped)
+    }
+
     @Test fun choosingAgain_startsTheTimeAfresh() = runTest {
         var stopped = 0
         val t = timer { stopped++ }
