@@ -430,7 +430,7 @@ fun PlayerScreen(
             },
             update = { view ->
                 // Awake while playing (or about to); paused or stuck on an error, the TV's screensaver may come.
-                view.keepScreenOn = state.playWhenReady && state.error == null
+                view.keepScreenOn = state.playWhenReady && !state.ended && state.error == null
                 view.subtitleView?.setFractionalTextSize(subtitleTextSize(state.subtitlePrefs.size))
                 view.resizeMode = when (state.pictureMode) {
                     PictureMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT

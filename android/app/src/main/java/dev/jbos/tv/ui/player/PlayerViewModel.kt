@@ -127,6 +127,8 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     /** False once the user paused (as opposed to waiting for data). */
     val playWhenReady: Boolean = true,
+    /** Played to its end (or the stream stopped): nothing is moving, so the screen may sleep. */
+    val ended: Boolean = false,
     val error: PlayerError? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
@@ -348,7 +350,7 @@ class PlayerViewModel(
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            _state.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING, ended = playbackState == Player.STATE_ENDED) }
             when (playbackState) {
                 Player.STATE_READY -> {
                     if (mediaSetAt != 0L) {
@@ -391,8 +393,15 @@ class PlayerViewModel(
                             val last = seriesDetails?.nextAfter(ep) == null
                             when {
                                 last -> { finished(); endSleepTimer() }
-                                // The sleep timer was set for this episode: stop here.
-                                sleepTimer.endReached() -> JbosLog.i(TAG, "Sleep timer: the episode ended, stopping")
+                                // The sleep timer was set for this episode: stop here, if it really
+                                // ended (a stream that stopped early stays, as a film's does).
+                                sleepAtEnd -> if (nearlyDone(player.currentPosition, duration)) {
+                                    JbosLog.i(TAG, "Sleep timer: the episode ended, stopping")
+                                    sleepTimer.endReached()
+                                } else {
+                                    JbosLog.w(TAG, "Ended at ${Format.clock(player.currentPosition)} of ${Format.clock(duration)} with the sleep timer at the end: staying")
+                                    updateEpisodeMarkers()
+                                }
                                 autoplayNext -> autoplayNextEpisode(fromCredits = false)
                                 else -> updateEpisodeMarkers()
                             }
@@ -807,6 +816,12 @@ class PlayerViewModel(
     fun playNextEpisode(fromCredits: Boolean = false) {
         val current = episode ?: return
         val next = seriesDetails?.nextAfter(current) ?: return
+        // Only ever by hand with "at the end of this episode" set (it stops autoplay): someone's awake
+        // and moving on, and the episode it was for is done with.
+        if (sleepAtEnd) {
+            JbosLog.i(TAG, "Sleep timer at the end: off, the next episode was chosen")
+            sleepTimer.cancel()
+        }
         val duration = durationOrNull()
         val remaining = duration?.let { it - player.currentPosition }
         val inCredits = fromCredits || (remaining != null && remaining <= EpisodeMarkers.MAX_CREDITS_MS)
