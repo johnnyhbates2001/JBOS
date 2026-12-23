@@ -46,6 +46,8 @@ This setup fix is not counted as a cycle.
 | 5 | UI polish | Film page | Action row centred; the round watched button says what it does when focused | 1277bc9 | 450/0 | 0 errors | Skipped: TV offline (asleep) |
 | 6 | Bug | Films / Trakt | Films marked watched or not by hand are sent to Trakt, as episodes are | 4ecc464 | 451/0 | 0 errors | Skipped: TV offline |
 | 7 | UI polish + performance (owner's request) | Movies / Series grid | Categories beside 5 columns, 7 in the posters (the old design), switched in one layout pass and slid by drawing only; same poster size both ways | 23cdc01 | 452/0 | 0 errors | Pending: owner watching |
+| 8 | Small feature | Movies / Series grid | The header names the category and the poster's place in it ("Action · 5 of 340") | d37d029 | 455/0 | 0 errors | Pending: owner watching |
+| 9 | Bug (regression from 7) | For you Watchlist row | Row posters were ~61 dp (width and column count from different passes); now the grid's width, passed in | ed6fb21 | 455/0 | 0 errors | Pending: owner watching |
 
 ## Cycle details
 
@@ -181,6 +183,32 @@ This setup fix is not counted as a cycle.
   and Series grids, so it covers this; compare with the baseline when the TV is free.
 - **Rejected:** (a) the overlay as it was: the owner found it ugly. (b) A fixed panel with a fixed 5-column
   grid: steady, but the owner prefers 7 columns once in the posters.
+
+### 8. Grid header: category and position (d37d029)
+
+- **Review:** the grid after cycle 7. In the posters (7 columns) the categories are hidden, so nothing said which
+  one was open; and in a category of hundreds there was no sense of where you were.
+- **Change:** with a poster focused, the header's facts line ends with `placeLabel`: the category and "N of M".
+  Posters in the For you Watchlist row show only the category. One `indexOfFirst` per focus change, inside
+  the header's own recompose scope.
+- **Test:** new `PlaceLabelTest`. Screenshot `27_sorted_grid` reads "2022 · ★ 6.5 · Action · 1 of 12".
+- **Build:** `assembleDebug` OK (the first try hit a transient Gradle analytics-service error and passed on
+  rerun); suite 455/0; lint 0 errors.
+- **TV:** pending (owner watching).
+
+### 9. Watchlist row posters the grid's size (ed6fb21)
+
+- **Review:** the For you screenshot after cycle 7. The Watchlist poster was tiny, and its placeholder title
+  broke mid-word. A debug print showed the row computing `(maxWidth - gaps) / columns` with the new column
+  count (7) and the old width (548 dp), giving 61 dp. That is a pass with the wrong size and a needless
+  image decode each time focus enters or leaves the posters, and in the test it was still the size on screen.
+- **Change:** `gridPosterWidth(width)` (the poster width, the same in 5 and 7 columns by cycle 7's design) is
+  worked out once in the screen and passed to `WatchlistRow`. The row drops its `BoxWithConstraints`, one
+  subcomposition fewer. `panelSpaceFor` uses the same function.
+- **Test:** `WatchlistTest.forYou_showsTheWatchlistRow` now checks that the focused Watchlist poster is over
+  88 dp wide. The screenshot `60_for_you_watchlist` shows it at full size.
+- **Build:** `assembleDebug` OK; suite 455/0; lint 0 errors.
+- **TV:** pending (owner watching).
 
 ## Rejected ideas (not to be revisited)
 
