@@ -965,7 +965,7 @@ private fun Controls(
                 JbosButton(streamInfoLabel, onClick = onStreamInfo, selected = state.streamInfo != null)
                 JbosButton(sleepLabel, onClick = onSleep, selected = sleep != null)
                 detailsLabel?.let { JbosButton(it, onClick = onDetails, icon = JbosIcons.Info) }
-                state.nextEpisodeTitle?.let { JbosButton("Next episode ▸", onClick = player::playNextEpisode) }
+                state.nextEpisodeTitle?.let { JbosButton("Next episode", onClick = { player.playNextEpisode() }, icon = JbosIcons.SkipNext) }
             }
         }
         // Under the buttons, not after them: text takes no focus, so the row never scrolls to it.
